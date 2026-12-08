@@ -4,6 +4,10 @@
 
 A story mode trainer for **GTA VI on PC**, as a mod for [darner](#what-are-darner-and-larp) or [larp](#what-are-darner-and-larp), the programs that run GTA VI's Xbox Series version on Windows. It has a solid, rounded menu with an animated logo (or a see-through hologram, if you prefer), favorites, recent options, profiles, search and a help line for every option.
 
+| The menu in game | The launcher |
+|---|---|
+| ![ViceX's menu open in GTA VI](docs/images/in-game-menu.jpg) | ![The ViceX launcher](docs/images/launcher.jpg) |
+
 > [!WARNING]
 > ViceX runs its options through GTA VI's own code on the game's thread. Tried in the game so far: God mode, Never wanted, Wanted level, Heal and armor, Weather, Spawn vehicle, Time, Freeze time, the speedometer and the FPS counter. The other options (player, vehicles, weapons, world, teleport, the other character, NPCs, police, the criminal profile, ESP, camera and HUD), and every fix since 1.1.0-beta, haven't been tried in the game yet, and **one that goes wrong can freeze the game**; **Make it mine and the criminal profile change your save**. Back up your saves first (in darner: <kbd>F1</kbd>, Tools, Export save) and say on the [Fluxer community](https://fluxer.gg/h3nLqh5s) which options work. [docs/PORTING.md](docs/PORTING.md) says how each one works and what can't be done yet.
 >

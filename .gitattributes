@@ -3,3 +3,4 @@
 *.ico binary
 *.wasm binary
 *.woff2 binary
+*.jpg binary
