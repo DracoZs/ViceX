@@ -549,7 +549,8 @@ int LauncherUi::UpdateCount() const {
 }
 
 bool LauncherUi::Draw(const launcher::LauncherView& view, double t, std::int64_t unixNow) {
-    view_ = &view;
+    if (&view != &viewCopy_) viewCopy_ = view;
+    view_ = &viewCopy_;
     t_ = t;
     now_ = unixNow;
     animating_ = false;

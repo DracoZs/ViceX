@@ -1,5 +1,14 @@
 # Changelog
 
+## Launcher 2.1.1 (2026-12-08)
+
+A fix for the launcher only. ViceX's own version stays 1.1.0.
+
+- **Choosing Series S no longer closes the launcher.** On the LARP page, *Start with › Series S* froze the launcher and closed it a few seconds later, wherever larp was installed. The window kept a pointer to the state it had last drawn, which was gone by the time a click ran, so the click read freed memory. The window now keeps its own copy of what it drew, which also covers the other clicks that read it.
+- **Known issue in ViceX 1.1.0:** *Player › Money › Add bank money* says "no bank account in the inventory yet" for some players even with money in the bank. It's being looked into; Add cash isn't affected.
+- Tried: reproduced the crash with 2.1.0 (Windows recorded an access violation in the launcher), then with 2.1.1 switched Series X and Series S seven times on a real install: the choice is saved and the window keeps responding. The unit suites (launcher 29 groups), `tests/launcher_integration.mjs` (71 checks) and `tests/setup_integration.mjs` (49 checks) pass.
+- Not code-signed, as before: SmartScreen may warn; check the file against the release's `SHA256SUMS.txt`.
+
 ## Launcher 2.1.0 (2026-12-08)
 
 The launcher gets an installer, a first-start welcome, a reworked window, and it now tells you when darner or larp itself has a newer release. ViceX's own version stays 1.1.0.

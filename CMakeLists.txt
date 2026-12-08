@@ -288,7 +288,7 @@ if(VICEX_BUILD_TESTS)
   # (tests/launcher_integration.mjs): two test builds that may talk to it,
   # the second one a launcher version newer, for the self-update.
   vicex_add_launcher(vicex_launcher_it VICEX_TEST_ENDPOINTS)
-  vicex_add_launcher(vicex_launcher_it_next VICEX_TEST_ENDPOINTS VICEX_LAUNCHER_VERSION_PATCH=1)
+  vicex_add_launcher(vicex_launcher_it_next VICEX_TEST_ENDPOINTS VICEX_LAUNCHER_VERSION_PATCH=99)
   set_target_properties(vicex_launcher_it PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/launcher-it/$<CONFIG>")
   set_target_properties(vicex_launcher_it_next PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/launcher-it-next/$<CONFIG>")
   find_program(VICEX_NODE_EXE NAMES node)

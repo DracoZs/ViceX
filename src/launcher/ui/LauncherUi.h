@@ -212,7 +212,10 @@ private:
     std::wstring userName_;
     std::string launcherVersion_;
 
-    const launcher::LauncherView* view_ = nullptr;
+    // The last frame's view, kept here: clicks and keys run their actions after
+    // Draw returns, when the view the caller passed may already be gone.
+    launcher::LauncherView viewCopy_;
+    const launcher::LauncherView* view_ = nullptr;  // &viewCopy_ once the first frame is drawn
     double t_ = 0;
     std::int64_t now_ = 0;
     bool animating_ = false;  // a transition: draw again at the display's rate
