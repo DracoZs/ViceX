@@ -1,0 +1,49 @@
+# Build output and the download (npm run package)
+build/
+out/
+release/
+node_modules/
+
+# Local settings and secrets: never commit these
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+
+# What trying the mod leaves behind
+settings.ini
+vicex.dev
+*.log
+
+# Editors and tools
+.vs/
+.vscode/
+.idea/
+.claude/
+CMakeSettings.json
+CMakeUserPresets.json
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Never in this repository: binaries, the game's files and game-derived data.
+# ViceX's downloads carry those lists; the source never does.
+*.exe
+*.dll
+*.pdb
+*.obj
+*.lib
+*.zip
+*.7z
+*.bin
+*.dmp
+*.rpf
+*.xvd
+*.xvc
+*.msixvc
+vehicles.txt
+body.txt
+outfits.txt
+probe/

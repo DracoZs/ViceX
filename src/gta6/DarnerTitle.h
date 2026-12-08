@@ -1,0 +1,50 @@
+// The frame rate the host measures, which it adds to the game window's
+// title: darner writes "Americas | Darner v2026.12.03.01 35 fps ..." (or
+// " | darner " in its post-merge builds), larp writes " | larp 35 fps ...".
+// With frame generation, "... 35 fps (frame gen 70 fps) ...".
+#pragma once
+
+#include <cwchar>
+#include <string>
+
+namespace vicex::gta6 {
+
+namespace detail {
+// The number that ends just before `at` (digits and a point), or -1.
+inline float NumberBefore(const std::wstring& text, std::size_t at) {
+    std::size_t start = at;
+    while (start > 0 && (iswdigit(text[start - 1]) || text[start - 1] == L'.')) --start;
+    if (start == at) return -1.0f;
+    return static_cast<float>(std::wcstod(text.c_str() + start, nullptr));
+}
+
+inline std::size_t FindHostTag(const std::wstring& title) {
+    std::size_t found = std::wstring::npos;
+    for (const wchar_t* tag : {L" | Darner ", L" | darner ", L" | larp "}) {
+        const std::size_t at = title.find(tag);
+        if (at != std::wstring::npos && (found == std::wstring::npos || at < found)) found = at;
+    }
+    return found;
+}
+}  // namespace detail
+
+// The frames per second shown on screen (frame generation's when it's on),
+// or -1 when the title has no rate from the host.
+inline float FpsFromDarnerTitle(const std::wstring& title) {
+    const std::size_t host = detail::FindHostTag(title);
+    if (host == std::wstring::npos) return -1.0f;
+    const std::size_t rendered = title.find(L" fps", host);
+    if (rendered == std::wstring::npos) return -1.0f;
+    const std::wstring gen = L"(frame gen ";
+    const std::size_t shown = title.find(gen, rendered);
+    if (shown != std::wstring::npos) {
+        const std::size_t end = title.find(L" fps", shown);
+        if (end != std::wstring::npos) {
+            const float value = detail::NumberBefore(title, end);
+            if (value >= 0.0f) return value;
+        }
+    }
+    return detail::NumberBefore(title, rendered);
+}
+
+}  // namespace vicex::gta6

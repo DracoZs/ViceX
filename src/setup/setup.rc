@@ -1,0 +1,41 @@
+// Windows resources for ViceX-Setup.exe: manifest (no administrator rights),
+// icon, version, and the ViceX.exe it installs. The files are found on the
+// resource compiler's include path (/i): src, src/setup, branding/app and the
+// folder holding ViceX-payload.exe, the copy of the launcher to embed
+// (build\build-setup.bat and CMake put it there).
+#include <windows.h>
+
+#include "launcher/LauncherVersion.h"
+#include "setup/resource.h"
+
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "setup.manifest"
+
+IDI_VICEX ICON "vicex.ico"
+IDR_SETUP_PAYLOAD RCDATA "ViceX-payload.exe"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION VICEX_LAUNCHER_VERSION_MAJOR, VICEX_LAUNCHER_VERSION_MINOR, VICEX_LAUNCHER_VERSION_PATCH, 0
+ PRODUCTVERSION VICEX_LAUNCHER_VERSION_MAJOR, VICEX_LAUNCHER_VERSION_MINOR, VICEX_LAUNCHER_VERSION_PATCH, 0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "ViceX Setup: installs the ViceX launcher for the current user"
+            VALUE "FileVersion", VICEX_LAUNCHER_VERSION_TEXT
+            VALUE "InternalName", "ViceX-Setup"
+            VALUE "OriginalFilename", "ViceX-Setup.exe"
+            VALUE "ProductName", "ViceX"
+            VALUE "ProductVersion", VICEX_LAUNCHER_VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -1,0 +1,47 @@
+// Windows resources for ViceX.exe, the unified launcher: manifest, icon,
+// the brand images it draws, and its version (LauncherVersion.h).
+// CMake fills in the @...@ folders (configure_file), so the resource compiler
+// finds every file whatever folder it runs in.
+#include <windows.h>
+
+#include "@VICEX_SOURCE_DIR@/src/launcher/LauncherVersion.h"
+#include "@VICEX_SOURCE_DIR@/src/launcher/resource.h"
+
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "@VICEX_SOURCE_DIR@/src/launcher/launcher.manifest"
+
+IDI_VICEX ICON "@VICEX_SOURCE_DIR@/branding/app/vicex.ico"
+IDR_LOGO RCDATA "@VICEX_SOURCE_DIR@/branding/app/launcher-logo.png"
+IDR_TILE RCDATA "@VICEX_SOURCE_DIR@/branding/app/launcher-tile.png"
+IDR_MARK RCDATA "@VICEX_SOURCE_DIR@/branding/app/launcher-mark.png"
+IDR_WORDMARK RCDATA "@VICEX_SOURCE_DIR@/branding/app/launcher-wordmark.png"
+
+#define VICEX_STR2(x) #x
+#define VICEX_STR(x) VICEX_STR2(x)
+#define VICEX_VERSION_STRING VICEX_STR(VICEX_LAUNCHER_VERSION_MAJOR) "." VICEX_STR(VICEX_LAUNCHER_VERSION_MINOR) "." VICEX_STR(VICEX_LAUNCHER_VERSION_PATCH)
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION VICEX_LAUNCHER_VERSION_MAJOR, VICEX_LAUNCHER_VERSION_MINOR, VICEX_LAUNCHER_VERSION_PATCH, 0
+ PRODUCTVERSION VICEX_LAUNCHER_VERSION_MAJOR, VICEX_LAUNCHER_VERSION_MINOR, VICEX_LAUNCHER_VERSION_PATCH, 0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "ViceX launcher: installs, updates and loads ViceX for darner and larp"
+            VALUE "FileVersion", VICEX_VERSION_STRING
+            VALUE "InternalName", "ViceX"
+            VALUE "OriginalFilename", "ViceX.exe"
+            VALUE "ProductName", "ViceX"
+            VALUE "ProductVersion", VICEX_VERSION_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

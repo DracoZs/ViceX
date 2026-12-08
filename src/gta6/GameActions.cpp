@@ -1,0 +1,3263 @@
+#include "gta6/GameActions.h"
+#include "gta6/Temperament.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace vicex::gta6 {
+
+namespace {
+
+// How a place's site is read from where its pattern was found.
+enum class Take : std::uint8_t {
+    At,      // the address `a` bytes into the pattern
+    Back,    // `a` bytes before the pattern: its function's start (a multiple of 16)
+    Rel,     // where the 32-bit displacement at `a` points, counted from `b`
+    Number,  // the 32-bit number at `a`
+};
+
+struct Taken {
+    Site site;
+    Take take;
+    int a;
+    int b;
+};
+
+struct Place {
+    const char* what;
+    const char* pattern;
+    std::vector<Taken> takes;
+};
+
+// The places, as the mandy project documented them for build 1.0.2.1 (`??`:
+// any byte, what another build may change).
+const std::vector<Place>& Places() {
+    static const std::vector<Place> kPlaces{
+        {"the update step that reads typed cheats",
+         // sub rsp,28h; call +7; mov al,1; add rsp,28h; ret; push rsi; push rdi; push rbx; sub rsp,30h; mov esi,[..
+         "48 83 EC 28 E8 07 00 00 00 B0 01 48 83 C4 28 C3 56 57 53 48 83 EC 30 8B 35",
+         {{Site::HookCall, Take::At, 4, 0}, {Site::CheatsUpdate, Take::At, 16, 0}}},
+        {"the deferred call of a typed cheat",
+         // mov ecx,4; lea r9,[copy]; mov byte [x],1; mov [rdx],rax; mov [rdx+8],r8; lea r8,[..]; mov [rdx+10h],r9;
+         // mov dword [rax],0; mov [rdx+18h],r8; call defer
+         "B9 04 00 00 00 4C 8D 0D ?? ?? ?? ?? C6 05 ?? ?? ?? ?? 01 48 89 02 4C 89 42 08 4C 8D 05 ?? ?? ?? ?? "
+         "4C 89 4A 10 C7 00 00 00 00 00 4C 89 42 18 E8 ?? ?? ?? ??",
+         {{Site::Defer, Take::Rel, 48, 52}}},
+        {"the cheat dispatcher",
+         // mov eax,[rcx]; lea rcx,[rax-10h]; cmp rcx,3; jae; lea rcx,[toggles]; xor byte [rax+rcx],1; ret;
+         // lea rcx,[table]; jmp [rcx+rax*8]
+         "8B 01 48 8D 48 F0 48 83 F9 03 73 0C 48 8D 0D ?? ?? ?? ?? 80 34 08 01 C3 48 8D 0D ?? ?? ?? ?? 48 FF 24 C1",
+         {{Site::CheatDispatch, Take::At, 0, 0}, {Site::CheatTable, Take::Rel, 27, 31}}},
+        {"the function that gives the player's position",
+         // sub rsp,38h; mov rax,[player]; mov rdx,rcx; test rax,rax; je; vmovaps xmm0,[rax+70h]
+         "48 83 EC 38 48 8B 05 ?? ?? ?? ?? 48 89 CA 48 85 C0 74 1B C5 F8 28 40 70",
+         {{Site::PlayerPed, Take::Rel, 7, 11}}},
+        {"the function that sets a ped's wanted level",
+         // 39 bytes in: mov ebx,[rsi+9Ch]; ...; call (wanted state); test rax,rax; je; mov r12d,[rax+level]
+         "8B 9E 9C 00 00 00 40 8A AC 24 ?? ?? ?? ?? 89 D7 45 89 C7 45 89 CD 89 D9 E8 ?? ?? ?? ?? 48 85 C0 "
+         "0F 84 ?? ?? ?? ?? 44 8B A0 ?? ?? 00 00",
+         {{Site::WantedSet, Take::Back, 39, 0},
+          {Site::WantedGet, Take::Rel, 25, 29},
+          {Site::WantedLevelAt, Take::Number, 41, 0}}},
+        {"the function that forces a weather type",
+         "56 57 48 83 EC 28 39 0D ?? ?? ?? ?? 76 ?? 89 D6 89 CF E8 ?? ?? ?? ?? 89 F2 89 F9 C7 05 ?? ?? ?? ?? "
+         "00 00 00 00 83 E2 02 D1 EA E8 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? "
+         "89 3D ?? ?? ?? ?? 89 3D ?? ?? ?? ?? 89 3D ?? ?? ?? ??",
+         {{Site::WeatherForce, Take::At, 0, 0}, {Site::Weather, Take::Rel, 8, 12}}},
+        {"the function that lets the weather run again",
+         "48 83 EC 28 C5 F0 57 C9 B9 FF FF FF FF 41 B0 01 C7 05 ?? ?? ?? ?? FF FF FF FF E8",
+         {{Site::WeatherClear, Take::At, 0, 0}}},
+        {"a read of the current weather type's name",
+         "48 8B 0D ?? ?? ?? ?? 48 8D 54 24 ?? 66 41 B8 00 80 C5 F8 2E 05 ?? ?? ?? ?? 0F 97 C0 48 81 C6 ?? ?? ?? ?? "
+         "8B 84 87 ?? ?? 00 00 48 6B C0 38 8B 04 01",
+         {{Site::WeatherTypes, Take::Rel, 3, 7}}},
+        {"the function that records the vehicle the player is in",
+         "56 57 48 83 EC 38 48 89 CE 48 8D 0D ?? ?? ?? ?? 48 89 F2 E8 ?? ?? ?? ?? 48 85 F6 0F 84 ?? ?? ?? ?? "
+         "48 89 F1 E8 ?? ?? ?? ?? 84 C0 0F 85",
+         {{Site::PlayerVehicle, Take::Rel, 12, 16}}},
+        {"the function that releases the natives' lock",
+         // mov rax,[rcx]; dec dword [rcx+10h]; jne; mov r8,0FFFFFFFF00000000h; lea r9d,[rax-1]; mov rdx,rax;
+         // or r9,r8; lock cmpxchg [rcx],r9
+         "48 8B 01 FF 49 10 75 ?? 49 B8 00 00 00 00 FF FF FF FF 44 8D 48 FF 48 89 C2 4D 09 C1 F0 4C 0F B1",
+         {{Site::NativeUnlock, Take::At, 0, 0}}},
+    };
+    return kPlaces;
+}
+
+std::vector<int> Parse(const char* text) {
+    std::vector<int> bytes;
+    for (const char* p = text; *p != '\0';) {
+        if (*p == ' ') {
+            ++p;
+            continue;
+        }
+        if (p[0] == '?' && p[1] == '?') {
+            bytes.push_back(-1);
+        } else {
+            char hex[3] = {p[0], p[1], '\0'};
+            bytes.push_back(static_cast<int>(std::strtoul(hex, nullptr, 16)));
+        }
+        p += 2;
+    }
+    return bytes;
+}
+
+std::uint32_t U32(const std::uint8_t* p) {
+    std::uint32_t v = 0;
+    std::memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+// The game's thread: the hook and the deferred call, through the stub.
+std::atomic<GameActions*> g_actions{nullptr};
+std::atomic<std::uintptr_t> g_original{0};
+
+using UpdateFn = void (*)(void*, void*, void*, void*);
+using DeferFn = void (*)(std::uint32_t, const void*);
+
+extern "C" void ViceXUpdateHook(void* a, void* b, void* c, void* d) {
+    GameActions* self = g_actions.load();
+    if (self != nullptr) {
+        self->OnUpdate(a, b, c, d);
+    } else if (const auto original = g_original.load()) {
+        reinterpret_cast<UpdateFn>(original)(a, b, c, d);
+    }
+}
+
+extern "C" void ViceXDeferred(void*) {
+    if (GameActions* self = g_actions.load()) self->OnDeferred();
+}
+
+// Called from the start of PLAYER_PED_ID's handler, in whichever of the
+// game's script threads called it.
+extern "C" void ViceXScript() {
+    if (GameActions* self = g_actions.load()) self->OnScript();
+}
+
+// The stub, near the game's code (a call reaches 2 GB): the hook's entry,
+// the deferred call's function and a function that does nothing, each
+// through a pointer ViceX clears when it stops, so a call that comes late
+// does nothing of ViceX's (and the update still runs).
+constexpr std::size_t kStubSize = 0x1000;
+constexpr std::size_t kEntryAt = 0x00;
+constexpr std::size_t kDeferredAt = 0x20;
+constexpr std::size_t kNothingAt = 0x40;
+constexpr std::size_t kHookSlot = 0x80;
+constexpr std::size_t kOriginalSlot = 0x88;
+constexpr std::size_t kDeferredSlot = 0x90;
+
+void PutRel(std::uint8_t* stub, std::size_t at, std::size_t next, std::size_t target) {
+    const std::int32_t rel = static_cast<std::int32_t>(static_cast<std::int64_t>(target) - static_cast<std::int64_t>(next));
+    std::memcpy(stub + at, &rel, sizeof(rel));
+}
+
+void WriteStub(std::uint8_t* s) {
+    std::memset(s, 0xCC, 0x80);
+    // mov rax,[hook]; test rax,rax; jnz +7; mov rax,[original]; jmp rax
+    const std::uint8_t entry[] = {0x48, 0x8B, 0x05, 0, 0, 0, 0, 0x48, 0x85, 0xC0, 0x75, 0x07,
+                                  0x48, 0x8B, 0x05, 0, 0, 0, 0, 0xFF, 0xE0};
+    std::memcpy(s + kEntryAt, entry, sizeof(entry));
+    PutRel(s, kEntryAt + 3, kEntryAt + 7, kHookSlot);
+    PutRel(s, kEntryAt + 15, kEntryAt + 19, kOriginalSlot);
+    // mov rax,[deferred]; test rax,rax; jz +2; jmp rax; ret
+    const std::uint8_t deferred[] = {0x48, 0x8B, 0x05, 0, 0, 0, 0, 0x48, 0x85, 0xC0, 0x74, 0x02, 0xFF, 0xE0, 0xC3};
+    std::memcpy(s + kDeferredAt, deferred, sizeof(deferred));
+    PutRel(s, kDeferredAt + 3, kDeferredAt + 7, kDeferredSlot);
+    s[kNothingAt] = 0xC3;
+}
+
+// The script hook's stub: saves the handler's argument, calls ViceX through
+// a slot (cleared when ViceX stops), then runs the seven bytes the jump
+// replaced (push rsi; push rdi; push rbx; sub rsp,30h) and goes back.
+constexpr std::size_t kScriptCallSlot = 0x80;
+constexpr std::size_t kScriptBackSlot = 0x88;
+constexpr std::uint8_t kPlayerPedStart[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30};
+
+void WriteScriptStub(std::uint8_t* s) {
+    std::memset(s, 0xCC, 0x80);
+    // push rcx; sub rsp,20h; mov rax,[call]; test rax,rax; jz +2; call rax; add rsp,20h; pop rcx
+    const std::uint8_t call[] = {0x51, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x05, 0, 0, 0, 0, 0x48, 0x85, 0xC0,
+                                 0x74, 0x02, 0xFF, 0xD0, 0x48, 0x83, 0xC4, 0x20, 0x59};
+    std::memcpy(s, call, sizeof(call));
+    PutRel(s, 8, 12, kScriptCallSlot);
+    std::memcpy(s + 24, kPlayerPedStart, sizeof(kPlayerPedStart));
+    // jmp [back]
+    s[31] = 0xFF;
+    s[32] = 0x25;
+    PutRel(s, 33, 37, kScriptBackSlot);
+}
+
+void SetSlot(std::uint8_t* stub, std::size_t slot, std::uintptr_t value) {
+    reinterpret_cast<std::atomic<std::uintptr_t>*>(stub + slot)->store(value);
+}
+
+// Free memory within reach of `site` (±2 GB less a margin), for the stub.
+std::uint8_t* AllocateNear(std::uintptr_t site) {
+    SYSTEM_INFO info{};
+    GetSystemInfo(&info);
+    const std::uintptr_t granularity = info.dwAllocationGranularity;
+    const std::uintptr_t reach = 0x7FF00000;
+    const std::uintptr_t low = site > reach ? site - reach : granularity;
+    const std::uintptr_t high = site + reach;
+    MEMORY_BASIC_INFORMATION m{};
+    for (std::uintptr_t at = low; at < high;) {
+        if (VirtualQuery(reinterpret_cast<void*>(at), &m, sizeof(m)) == 0) break;
+        const auto start = reinterpret_cast<std::uintptr_t>(m.BaseAddress);
+        const std::uintptr_t end = start + m.RegionSize;
+        if (m.State == MEM_FREE) {
+            const std::uintptr_t aligned = (std::max(start, low) + granularity - 1) & ~(granularity - 1);
+            if (aligned + kStubSize <= end && aligned + kStubSize < high) {
+                if (void* p = VirtualAlloc(reinterpret_cast<void*>(aligned), kStubSize, MEM_RESERVE | MEM_COMMIT,
+                                           PAGE_EXECUTE_READWRITE)) {
+                    return static_cast<std::uint8_t*>(p);
+                }
+            }
+        }
+        if (end <= at) break;
+        at = end;
+    }
+    return nullptr;
+}
+
+// Writes the 4 bytes of a call's displacement at `at` in one store, when
+// they sit in one aligned 8 or 16 bytes; expects `before` there.
+bool SwapRel32(std::uintptr_t at, std::int32_t before, std::int32_t after) {
+    DWORD old = 0;
+    if (!VirtualProtect(reinterpret_cast<void*>(at & ~std::uintptr_t{0xF}), 32, PAGE_EXECUTE_READWRITE, &old)) return false;
+    bool done = false;
+    const std::uintptr_t q8 = at & ~std::uintptr_t{7};
+    const std::uintptr_t q16 = at & ~std::uintptr_t{15};
+    if (at + 4 <= q8 + 8) {
+        auto* p = reinterpret_cast<volatile LONG64*>(q8);
+        const LONG64 now = *p;
+        std::int32_t current = 0;
+        std::memcpy(&current, reinterpret_cast<const std::uint8_t*>(&now) + (at - q8), 4);
+        if (current == before) {
+            LONG64 next = now;
+            std::memcpy(reinterpret_cast<std::uint8_t*>(&next) + (at - q8), &after, 4);
+            done = InterlockedCompareExchange64(p, next, now) == now;
+        }
+    } else if (at + 4 <= q16 + 16) {
+        alignas(16) LONG64 now[2];
+        std::memcpy(now, reinterpret_cast<const void*>(q16), 16);
+        std::int32_t current = 0;
+        std::memcpy(&current, reinterpret_cast<const std::uint8_t*>(now) + (at - q16), 4);
+        if (current == before) {
+            alignas(16) LONG64 next[2] = {now[0], now[1]};
+            std::memcpy(reinterpret_cast<std::uint8_t*>(next) + (at - q16), &after, 4);
+            done = InterlockedCompareExchange128(reinterpret_cast<volatile LONG64*>(q16), next[1], next[0], now) != 0;
+        }
+    }
+    VirtualProtect(reinterpret_cast<void*>(at & ~std::uintptr_t{0xF}), 32, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), 4);
+    return done;
+}
+
+struct Closure {
+    const void* data;
+    const void* call;
+    const void* copy;
+    const void* drop;
+};
+
+// A native's call context, as its handler reads it.
+struct alignas(16) Slots {
+    std::uint64_t v[32];
+};
+struct CallContext {
+    std::uint64_t* args;
+    std::uint64_t* ret;
+    std::int32_t count;
+    std::uint32_t rest[23];
+};
+using NativeFn = void (*)(CallContext*);
+
+std::uint32_t g_ticket = 0;
+
+// Keeps up god mode this many updates apart, and looks at the wanted level
+// this often (the update runs about 30 times a second).
+constexpr unsigned long long kGodEvery = 60;
+constexpr unsigned long long kWantedEvery = 15;
+constexpr unsigned long long kWaypointEvery = 30;
+
+std::uint64_t FloatBits(float f) {
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &f, sizeof(bits));
+    return bits;
+}
+
+// A float a native returned or took: the low (half 0) or high half of a slot.
+float AsFloat(std::uint64_t slot, int half = 0) {
+    const auto bits = static_cast<std::uint32_t>(half == 0 ? slot : slot >> 32);
+    float f = 0.0f;
+    std::memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+
+// A number a native returned, as an int or as a float's bits (health is
+// either, depending on the native); -1 when it's neither.
+float AsNumber(std::uint64_t slot) {
+    const auto i = static_cast<std::int32_t>(slot);
+    if (i >= 0 && i <= 1000000) return static_cast<float>(i);
+    const float f = AsFloat(slot);
+    return std::isfinite(f) && f >= 0.0f && f <= 1000000.0f ? f : -1.0f;
+}
+
+// A place as natives take it: x and y in one slot, z in the next.
+std::uint64_t PackXy(float x, float y) { return FloatBits(x) | FloatBits(y) << 32; }
+
+bool Sane(const float at[3]) {
+    for (int i = 0; i < 3; ++i) {
+        if (!std::isfinite(at[i]) || std::fabs(at[i]) > 100000.0f) return false;
+    }
+    return true;
+}
+
+// The game's wallet and paint code, where worldsmith (by its author's leave)
+// calls it; build 1.0.2.1. Each place is checked by its code bytes first.
+//
+// Cash: a character's inventory owner comes from its ped's id; the wallet is
+// at +0x198 of it. The add takes (wallet, &transaction, kind, amount, reason,
+// &flag): an amount of 0 or less only writes the "no transaction" id, and a
+// different id back means the game took the money.
+constexpr std::uint32_t kAddCashRva = 0x11FC930;
+constexpr std::uint32_t kInventoryOwnerRva = 0x50AB0D0;
+constexpr std::uint32_t kNoTransactionRva = 0xAB3CD80;
+constexpr std::uint32_t kWalletAt = 0x198;
+constexpr std::uint32_t kCashKind = 0x7C407083;
+constexpr std::uint32_t kCashReason = 0xBC9403C8;
+// "test r9,r9; jg <add>; mov eax,[rip -> kNoTransactionRva]; mov [rdx],eax; ret"
+constexpr const char* kAddCashCode = "4D 85 C9 0F 8F ?? ?? ?? ?? 8B 05 41 04 94 09 89 02 C3";
+// "sub rsp,28h; call <lookup>; test rax,rax; je; mov rax,[rax+18h]; add rsp,28h; ret"
+constexpr const char* kInventoryOwnerCode = "48 83 EC 28 E8 ?? ?? ?? ?? 48 85 C0 74 09 48 8B 40 18 48 83 C4 28 C3";
+// Paint: the body of a vehicle is at +0x28 of it; its paint is the body's
+// extension 0x15, which keeps the primary colour as three floats (0 to 1) at
+// +0x124 and the secondary at +0x134.
+constexpr std::uint32_t kPaintRva = 0x4F56F90;
+constexpr std::uint32_t kBodyAt = 0x28;
+constexpr std::uint32_t kPrimaryAt = 0x124;
+constexpr std::uint32_t kSecondaryAt = 0x134;
+// "add rcx,18h; mov edx,15h; jmp <extension>"
+constexpr const char* kPaintCode = "48 83 C1 18 BA 15 00 00 00 E9";
+
+// Trackers: a vehicle's item container comes from its id; it lists its items
+// (count at +0x304, pointers at +0x308). An item's key is at +0x20 and its
+// handle at +0xC of the object at +0x10. The removal takes (container,
+// handle); worldsmith then tells the game with (container+0x10, vehicle, 0xB,
+// container+0x60). An item key's type comes from the game's type objects:
+// their vtable is one of two, the key is at +8 and the type at +0xC.
+constexpr std::uint32_t kVehicleItemsRva = 0x4E68150;
+constexpr std::uint32_t kRemoveItemRva = 0x4691A0;
+constexpr std::uint32_t kItemsChangedRva = 0x82C970;
+constexpr std::uint32_t kTypeVtableRvas[] = {0x63E2240, 0x63E21F0};
+constexpr std::uint32_t kAdvancedTracker = 0x8C570222;
+constexpr std::uint32_t kItemCountAt = 0x304, kItemsAt = 0x308;
+// "mov eax,ecx; and eax,3E0000h; cmp eax,40000h; jne"
+constexpr const char* kVehicleItemsCode = "89 C8 25 00 00 3E 00 3D 00 00 04 00 75";
+// "push r15 ... sub rsp,68h; mov r12d,[rcx+304h]"
+constexpr const char* kRemoveItemCode = "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 68 44 8B A1 04 03 00 00";
+// "push rbp; push r15 ... mov eax,1038h; call"
+constexpr const char* kItemsChangedCode = "55 41 57 41 56 41 55 41 54 56 57 53 B8 38 10 00 00 E8";
+
+// Make it mine, as worldsmith does it. A character's inventory keeps its items
+// in a table at [inventory+0x10]: groups of 16 at +0x68 (how many at +0x60),
+// 0x190 bytes each: 16 control bytes (high bit: empty), then 16 entries of
+// 0x18 bytes, the item's pointer 0x10 into each. An item's key is the 16 bytes
+// at +0x20, its parent item at +0x30, its type at +8 of the object at +0x38,
+// its slot at +0x40, and a car record's data the 0x38 bytes at +0x50 (whose
+// character at +8 of them, the car's id at +0xC), active or parked at +0x44.
+// An item is made or dropped in a transaction of the inventory:
+// begin(inventory, reason, 0, 0); then request(...) and add(transaction,
+// request, 0), and the request's end; or drop(transaction, op, 0); then
+// commit(inventory, &0, &transaction). The item shows up a little later.
+constexpr std::uint32_t kStoreAt = 0x10, kGroupsAt = 0x60, kTableAt = 0x68, kGroupSize = 0x190;
+constexpr std::uint32_t kKeyAt = 0x20, kParentAt = 0x30, kTypeAt = 0x38, kSlotAt = 0x40, kActiveAt = 0x44, kDataAt = 0x50;
+constexpr std::uint32_t kBeginRva = 0x2EC2410, kRequestRva = 0x2EBA520, kAddRequestRva = 0x15A4F20;
+constexpr std::uint32_t kEndRequestRva = 0xBFE920, kCommitRva = 0xDAABA0, kDropRva = 0x1D82990;
+constexpr std::uint32_t kMakeReason = 0xBC9403C8, kDropReason = 0x3B8F078A;
+// "sub rsp,28h; mov eax,edx; lea rdx,[rsp+27h]; mov [rdx],r8b; mov r8d,eax; call"
+constexpr const char* kBeginCode = "48 83 EC 28 89 D0 48 8D 54 24 27 44 88 02 41 89 C0 E8";
+// "push r15 ... sub rsp,148h; mov r10d,[rsp+1B0h]; mov rsi,rcx; mov rcx,[rsp+1B8h]"
+constexpr const char* kRequestCode = "41 57 41 56 56 57 55 53 48 81 EC 48 01 00 00 44 8B 94 24 B0 01 00 00 48 89 CE 48 8B 8C 24 B8 01 00 00";
+// "push r14 ... sub rsp,218h; lea rbx,[rsp+30h]; mov rsi,rcx; lea rdi,[rsp+2Fh]"
+constexpr const char* kAddRequestCode = "41 56 56 57 53 48 81 EC 18 02 00 00 48 8D 5C 24 30 48 89 CE 48 8D 7C 24 2F";
+// "push r15 ... sub rsp,20h; lea rax,[vtable]; mov rsi,rcx; mov [rcx],rax; xor eax,eax"
+constexpr const char* kEndRequestCode = "41 57 41 56 56 57 53 48 83 EC 20 48 8D 05 ?? ?? ?? ?? 48 89 CE 48 89 01 31 C0 89 41 08";
+// "push rsi ... sub rsp,20h; mov rsi,rdx; mov rdx,[r8]; lea rbx,[...]; test rdx,rdx; je; cmp dword [rdx+16Ch],0"
+constexpr const char* kCommitCode = "56 57 53 48 83 EC 20 48 89 D6 49 8B 10 48 8D 1D ?? ?? ?? ?? 48 85 D2 74 1F 83 BA 6C 01 00 00 00";
+// "push r14 ... sub rsp,68h; lea rax,[rsp+2Fh]; mov rsi,rcx; mov [rax],r8b; lea r8,[rsp+30h]; mov rcx,[rdx+8]"
+constexpr const char* kDropCode = "41 56 56 57 53 48 83 EC 68 48 8D 44 24 2F 48 89 CE 44 88 00 4C 8D 44 24 30 48 8B 4A 08";
+// The type of the character's personal storage; the story's two characters;
+// the ids worldsmith hands the character natives; the decorators on a car
+// (its record id, and that it is the player's); the data's last word.
+constexpr std::uint32_t kPersonalStorage = 0x9D966C16;
+constexpr std::uint32_t kJason = 0x072B3FF4, kLucia = 0xD058819F;
+constexpr std::uint32_t kJasonCars = 0x0D37D8C8, kLuciaCars = 0xD283E361;
+constexpr std::uint32_t kRecordDecor = 0x45EEBD7D, kPlayersDecor = 0x05C88851;
+constexpr std::uint32_t kRecordEnd = 0xA9A65866;
+constexpr int kVehicleSlots = 40;  // "slotid_vehicle_0" to 39
+
+// A heap pointer as the game keeps them (the check worldsmith makes).
+bool Plausible(std::uintptr_t p) { return p >= 0x10000 && ((p - 0x10000) >> 16) < 0x7FFFFFFF && (p & 3) == 0; }
+
+// Whether the code at `rva` is `pattern` (?? is any byte).
+bool CodeAt(const GameImage& image, std::uint32_t rva, const char* pattern) {
+    const std::vector<int> want = Parse(pattern);
+    if (rva + want.size() > image.size) return false;
+    std::vector<std::uint8_t> got(want.size());
+    if (ReadMemory(image.base + rva, got.data(), got.size()) != got.size()) return false;
+    for (std::size_t i = 0; i < want.size(); ++i) {
+        if (want[i] >= 0 && got[i] != want[i]) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+bool PointOnRay(const float from[3], const float dir[3], float reach, const float* floats, float out[3]) {
+    const float candidates[2][3] = {{floats[0], floats[1], floats[2]}, {floats[0], floats[2], floats[4]}};
+    for (const auto& c : candidates) {
+        if (!std::isfinite(c[0]) || !std::isfinite(c[1]) || !std::isfinite(c[2])) continue;
+        const float v[3] = {c[0] - from[0], c[1] - from[1], c[2] - from[2]};
+        const float t = v[0] * dir[0] + v[1] * dir[1] + v[2] * dir[2];
+        if (t < 0.3f || t > reach + 1.0f) continue;
+        const float off[3] = {v[0] - t * dir[0], v[1] - t * dir[1], v[2] - t * dir[2]};
+        const float miss = std::sqrt(off[0] * off[0] + off[1] * off[1] + off[2] * off[2]);
+        if (miss > std::max(0.75f, t * 0.02f)) continue;
+        out[0] = c[0];
+        out[1] = c[1];
+        out[2] = c[2];
+        return true;
+    }
+    return false;
+}
+
+void CameraDirection(float pitchDegrees, float headingDegrees, float dir[3]) {
+    constexpr float kDegrees = 3.14159265f / 180.0f;
+    const float p = pitchDegrees * kDegrees, h = headingDegrees * kDegrees;
+    dir[0] = -std::sin(h) * std::cos(p);
+    dir[1] = std::cos(h) * std::cos(p);
+    dir[2] = std::sin(p);
+}
+
+// ---------- Finding the places ----------
+
+SiteSearch::SiteSearch() {
+    for (const auto& place : Places()) {
+        patterns_.push_back(Parse(place.pattern));
+        longest_ = std::max(longest_, patterns_.back().size());
+    }
+    hits_.resize(patterns_.size());
+}
+
+void SiteSearch::Scan(const std::uint8_t* code, std::size_t size, std::size_t starts, std::uint32_t codeRva) {
+    for (std::size_t p = 0; p < patterns_.size(); ++p) {
+        const auto& pattern = patterns_[p];
+        const int first = pattern[0];
+        for (std::size_t at = 0; at < starts && at + pattern.size() <= size; ++at) {
+            if (code[at] != first) continue;
+            bool same = true;
+            for (std::size_t i = 1; i < pattern.size() && same; ++i) same = pattern[i] < 0 || code[at + i] == pattern[i];
+            if (!same) continue;
+            Hit& hit = hits_[p];
+            if (++hit.count == 1) {
+                hit.rva = codeRva + static_cast<std::uint32_t>(at);
+                hit.bytes.assign(code + at, code + at + pattern.size());
+            }
+        }
+    }
+}
+
+void SiteSearch::Finish(std::uint32_t imageSize) {
+    found_.fill(0);
+    missing_.clear();
+    const auto& places = Places();
+    for (std::size_t p = 0; p < places.size(); ++p) {
+        const Hit& hit = hits_[p];
+        if (hit.count != 1) {
+            missing_.push_back(std::string(places[p].what) + (hit.count == 0 ? ": not found" : ": found more than once"));
+            continue;
+        }
+        std::array<std::uint32_t, kSiteCount> taken{};
+        bool good = true;
+        for (const Taken& t : places[p].takes) {
+            std::uint32_t value = 0;
+            switch (t.take) {
+                case Take::At:
+                    value = hit.rva + static_cast<std::uint32_t>(t.a);
+                    break;
+                case Take::Back:
+                    value = hit.rva - static_cast<std::uint32_t>(t.a);
+                    good = good && hit.rva > static_cast<std::uint32_t>(t.a) && value % 16 == 0;
+                    break;
+                case Take::Rel: {
+                    const std::int64_t target = static_cast<std::int64_t>(hit.rva) + t.b +
+                                                static_cast<std::int32_t>(U32(hit.bytes.data() + t.a));
+                    good = good && target > 0 && target < imageSize;
+                    value = static_cast<std::uint32_t>(target);
+                    break;
+                }
+                case Take::Number:
+                    value = U32(hit.bytes.data() + t.a);
+                    good = good && value != 0;
+                    break;
+            }
+            taken[static_cast<std::size_t>(t.site)] = value;
+        }
+        if (!good) {
+            missing_.push_back(std::string(places[p].what) + ": doesn't lead where it should");
+            continue;
+        }
+        for (const Taken& t : places[p].takes) found_[static_cast<std::size_t>(t.site)] = taken[static_cast<std::size_t>(t.site)];
+    }
+}
+
+bool SiteSearch::Has(std::initializer_list<Site> sites) const {
+    return std::all_of(sites.begin(), sites.end(), [this](Site s) { return Get(s) != 0; });
+}
+
+// ---------- Natives ----------
+
+std::int64_t ErrorBlockTarget(const std::uint8_t* code, std::size_t size, std::size_t at) {
+    for (std::size_t k = at + 4; k < at + 14 && k + 1 < size; ++k) {
+        if (code[k] == 0x78) return static_cast<std::int64_t>(k + 2) + static_cast<std::int8_t>(code[k + 1]);
+        if (code[k] == 0x0F && code[k + 1] == 0x88) {
+            if (k + 6 > size) return INT64_MIN;
+            return static_cast<std::int64_t>(k + 6) + static_cast<std::int32_t>(U32(code + k + 2));
+        }
+    }
+    return INT64_MIN;
+}
+
+std::uintptr_t HandlerLock(const std::uint8_t* code, std::size_t size, std::uintptr_t address) {
+    for (std::size_t at = 0; at + 7 <= size; ++at) {
+        // lea r64,[rip+disp32]: REX.W (48 or 4C), 8D, a ModRM of mod 00 and r/m 101.
+        if ((code[at] != 0x48 && code[at] != 0x4C) || code[at + 1] != 0x8D || (code[at + 2] & 0xC7) != 0x05) continue;
+        std::int32_t disp = 0;
+        std::memcpy(&disp, code + at + 3, sizeof(disp));
+        for (std::size_t next = at + 7; next < at + 7 + 12 && next < size; ++next) {
+            if (code[next] == 0xE8) return address + at + 7 + static_cast<std::intptr_t>(disp);
+        }
+    }
+    return 0;
+}
+
+bool ErrorBlockHash(const std::uint8_t* b, std::uint64_t& hash) {
+    // mov rax,[r] (no displacement, not rsp or rbp)
+    const bool load = b[0] == 0x48 && b[1] == 0x8B && (b[2] & 0xF8) == 0 && b[2] != 4 && b[2] != 5;
+    // mov r2,imm64
+    const bool movabs = b[3] == 0x48 && b[4] >= 0xB8 && b[4] <= 0xBF;
+    // mov [rax],r2
+    const bool store = b[13] == 0x48 && b[14] == 0x89 && (b[15] & 0xC7) == 0 && (b[15] >> 3) == b[4] - 0xB8;
+    if (!load || !movabs || !store) return false;
+    std::memcpy(&hash, b + 5, sizeof(hash));
+    return true;
+}
+
+NativeScan::NativeScan(std::vector<std::pair<std::uint32_t, std::uint32_t>> functions) : functions_(std::move(functions)) {
+    std::sort(functions_.begin(), functions_.end());
+}
+
+void NativeScan::Add(std::uint64_t hash, std::uint32_t checkRva) {
+    // The function holding the check, which must start at most 0x20 bytes before it.
+    auto it = std::upper_bound(functions_.begin(), functions_.end(), std::make_pair(checkRva, UINT32_MAX));
+    if (it == functions_.begin()) return;
+    --it;
+    if (checkRva >= it->second || checkRva - it->first > 0x20) return;
+    list_.emplace_back(hash, it->first);
+}
+
+void NativeScan::Finish() {
+    std::sort(list_.begin(), list_.end());
+    list_.erase(std::unique(list_.begin(), list_.end()), list_.end());
+    // A hash at two handlers names neither.
+    std::vector<std::pair<std::uint64_t, std::uint32_t>> once;
+    for (std::size_t i = 0; i < list_.size();) {
+        std::size_t j = i + 1;
+        while (j < list_.size() && list_[j].first == list_[i].first) ++j;
+        if (j == i + 1) once.push_back(list_[i]);
+        i = j;
+    }
+    list_.swap(once);
+}
+
+std::uint32_t NativeScan::Find(std::uint64_t hash) const {
+    auto it = std::lower_bound(list_.begin(), list_.end(), std::make_pair(hash, std::uint32_t{0}));
+    return it != list_.end() && it->first == hash ? it->second : 0;
+}
+
+// ---------- Names ----------
+
+std::uint32_t Joaat(const std::string& name) {
+    std::uint32_t h = 0;
+    for (unsigned char c : name) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<unsigned char>(c - 'A' + 'a');
+        h += c;
+        h += h << 10;
+        h ^= h >> 6;
+    }
+    h += h << 3;
+    h ^= h >> 11;
+    return h + (h << 15);
+}
+
+namespace {
+std::uint64_t Rotl(std::uint64_t x, int r) { return (x << r) | (x >> (64 - r)); }
+std::uint64_t Mix(std::uint64_t k) {
+    k ^= k >> 33;
+    k *= 0xFF51AFD7ED558CCDull;
+    k ^= k >> 33;
+    k *= 0xC4CEB9FE1A85EC53ull;
+    k ^= k >> 33;
+    return k;
+}
+}  // namespace
+
+std::uint64_t ModelKey(const std::string& name) {
+    std::string data = name;
+    for (char& c : data) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    constexpr std::uint64_t c1 = 0x87C37B91114253D5ull, c2 = 0x4CF5AD432745937Full;
+    std::uint64_t h1 = 0, h2 = 0;
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(data.data());
+    const std::size_t blocks = data.size() / 16;
+    for (std::size_t i = 0; i < blocks; ++i) {
+        std::uint64_t k1 = 0, k2 = 0;
+        std::memcpy(&k1, bytes + i * 16, 8);
+        std::memcpy(&k2, bytes + i * 16 + 8, 8);
+        k1 *= c1;
+        k1 = Rotl(k1, 31);
+        k1 *= c2;
+        h1 ^= k1;
+        h1 = Rotl(h1, 27);
+        h1 += h2;
+        h1 = h1 * 5 + 0x52DCE729;
+        k2 *= c2;
+        k2 = Rotl(k2, 33);
+        k2 *= c1;
+        h2 ^= k2;
+        h2 = Rotl(h2, 31);
+        h2 += h1;
+        h2 = h2 * 5 + 0x38495AB5;
+    }
+    const std::uint8_t* tail = bytes + blocks * 16;
+    const std::size_t rest = data.size() & 15;
+    std::uint64_t k1 = 0, k2 = 0;
+    for (std::size_t i = rest; i > 8; --i) k2 ^= static_cast<std::uint64_t>(tail[i - 1]) << ((i - 9) * 8);
+    if (rest > 8) {
+        k2 *= c2;
+        k2 = Rotl(k2, 33);
+        k2 *= c1;
+        h2 ^= k2;
+    }
+    for (std::size_t i = std::min<std::size_t>(rest, 8); i > 0; --i) k1 ^= static_cast<std::uint64_t>(tail[i - 1]) << ((i - 1) * 8);
+    if (rest > 0) {
+        k1 *= c1;
+        k1 = Rotl(k1, 31);
+        k1 *= c2;
+        h1 ^= k1;
+    }
+    h1 ^= data.size();
+    h2 ^= data.size();
+    h1 += h2;
+    h2 += h1;
+    h1 = Mix(h1);
+    h2 = Mix(h2);
+    return h1 + h2;
+}
+
+// ---------- Starting and stopping ----------
+
+bool GameActions::Start(const GameImage& image, std::vector<std::string>& log) {
+    image_ = image;
+    const auto sections = ReadSections(image);
+    // The unwind table: where functions start, for the natives.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> functions;
+    for (const auto& s : sections) {
+        if (std::strcmp(s.name, ".pdata") != 0) continue;
+        std::vector<std::uint8_t> pdata(s.size);
+        const std::size_t got = ReadMemory(image.base + s.rva, pdata.data(), pdata.size());
+        for (std::size_t i = 0; i + 12 <= got; i += 12) {
+            const std::uint32_t begin = U32(&pdata[i]), end = U32(&pdata[i + 4]);
+            if (begin < end) functions.emplace_back(begin, end);
+        }
+    }
+    NativeScan natives(std::move(functions));
+    const std::size_t overlap = std::max<std::size_t>(sites_.Overlap(), 32);
+    constexpr std::size_t kPiece = 4u << 20;
+    std::vector<std::uint8_t> buffer(kPiece + overlap);
+    for (const auto& s : sections) {
+        if (!s.executable) continue;
+        for (std::size_t off = 0; off < s.size; off += kPiece) {
+            const std::size_t want = std::min(kPiece + overlap, static_cast<std::size_t>(s.size) - off);
+            const std::size_t got = ReadMemory(image.base + s.rva + off, buffer.data(), want);
+            const std::size_t starts = std::min(kPiece, got);
+            const std::uint32_t rva = s.rva + static_cast<std::uint32_t>(off);
+            sites_.Scan(buffer.data(), got, starts, rva);
+            natives.Scan(buffer.data(), got, starts, rva, [&](std::uint32_t at, std::uint8_t* out) {
+                return at < image.size && ReadMemory(image.base + at, out, 16) == 16;
+            });
+        }
+    }
+    sites_.Finish(image.size);
+    natives.Finish();
+    natives_ = natives.List();
+    int used = 0;
+    for (std::uint64_t hash : {native::kPlayerPedId, native::kSetEntityInvincible, native::kSetEntityCoords,
+                               native::kClearPlayerWantedLevel, native::kGetEntityCoords}) {
+        used += natives.Find(hash) != 0 ? 1 : 0;
+    }
+    log.push_back("Game actions: " + std::to_string(natives.Size()) + " natives found (" + std::to_string(used) +
+                  " of the first 5 ViceX checks)");
+    // The lock most handlers take first: the one to release if a native faults.
+    std::vector<std::uintptr_t> locks;
+    for (const auto& n : natives_) {
+        std::uint8_t head[64];
+        if (ReadMemory(image.base + n.second, head, sizeof(head)) != sizeof(head)) continue;
+        if (const std::uintptr_t lock = HandlerLock(head, sizeof(head), image.base + n.second)) locks.push_back(lock);
+    }
+    std::sort(locks.begin(), locks.end());
+    std::size_t most = 0;
+    for (std::size_t i = 0; i < locks.size();) {
+        std::size_t j = i;
+        while (j < locks.size() && locks[j] == locks[i]) ++j;
+        if (j - i > most) {
+            most = j - i;
+            nativeLock_ = locks[i];
+        }
+        i = j;
+    }
+    if (most * 2 < natives_.size() || nativeLock_ < image.base || nativeLock_ + 0x18 > image.base + image.size ||
+        At(Site::NativeUnlock) == 0) {
+        nativeLock_ = 0;
+        log.push_back("Game actions: the natives' lock wasn't found; a native that faults would stop the game");
+    } else {
+        char at[24];
+        std::snprintf(at, sizeof(at), "+0x%llx", static_cast<unsigned long long>(nativeLock_ - image.base));
+        log.push_back(std::string("Game actions: the natives' lock is at ") + at + " (taken by " + std::to_string(most) +
+                      " handlers)");
+    }
+    for (const auto& line : sites_.Missing()) log.push_back("Game actions: " + line);
+    cashOk_ = CodeAt(image, kAddCashRva, kAddCashCode) && CodeAt(image, kInventoryOwnerRva, kInventoryOwnerCode);
+    paintOk_ = CodeAt(image, kPaintRva, kPaintCode);
+    trackerOk_ = CodeAt(image, kVehicleItemsRva, kVehicleItemsCode) && CodeAt(image, kRemoveItemRva, kRemoveItemCode) &&
+                 CodeAt(image, kItemsChangedRva, kItemsChangedCode);
+    for (std::uint32_t rva : kTypeVtableRvas) {
+        // A vtable: its first entry is in the game's code.
+        std::uint64_t first = 0;
+        trackerOk_ = trackerOk_ && rva + 8 <= image.size &&
+                     ReadMemory(image.base + rva, &first, sizeof(first)) == sizeof(first) && first > image.base &&
+                     first < image.base + rva;
+    }
+    ownOk_ = CodeAt(image, kInventoryOwnerRva, kInventoryOwnerCode) && CodeAt(image, kBeginRva, kBeginCode) &&
+             CodeAt(image, kRequestRva, kRequestCode) && CodeAt(image, kAddRequestRva, kAddRequestCode) &&
+             CodeAt(image, kEndRequestRva, kEndRequestCode) && CodeAt(image, kCommitRva, kCommitCode) &&
+             CodeAt(image, kDropRva, kDropCode);
+    for (std::uint64_t hash : {native::kGetPlayerIndex, native::kPlayerCharacterHash, native::kDecorExistOn,
+                               native::kDecorGetInt, native::kDecorSetInt, native::kDecorSetBool, native::kVehicleRecord,
+                               native::kCharacterVehicle, native::kCharacterVehicleState, native::kCharacterVehicleOn}) {
+        ownOk_ = ownOk_ && natives.Find(hash) != 0;
+    }
+    if (!ownOk_) {
+        log.push_back("Game actions: the inventory code or natives aren't what ViceX expects (build 1.0.2.1); "
+                      "Make it mine only marks the vehicle as yours");
+    }
+    if (!cashOk_) log.push_back("Game actions: the wallet's code isn't where ViceX looks (build 1.0.2.1); Add cash stays off");
+    if (!paintOk_) log.push_back("Game actions: the paint's code isn't where ViceX looks (build 1.0.2.1); Paint stays off");
+    if (!trackerOk_) {
+        log.push_back("Game actions: the item code isn't where ViceX looks (build 1.0.2.1); Remove tracker stays off");
+    }
+    {
+        const int good = direct_.Check(image);
+        log.push_back("Game actions: " + std::to_string(good) + " of " + std::to_string(direct::kFnCount) +
+                      " of the game's own functions are what ViceX expects (menyoo-dx12's findings, build 1.0.2.1)");
+        if (good < direct::kFnCount) log.push_back("Game actions: not as expected, their options stay off: " + direct_.Missing());
+    }
+    if (!sites_.Has({Site::HookCall, Site::CheatsUpdate, Site::Defer})) {
+        log.push_back("Game actions: the game's update or its deferred call wasn't found; they stay off");
+        return false;
+    }
+    if (!Install()) {
+        log.push_back("Game actions: couldn't hook the game's update; they stay off");
+        return false;
+    }
+    log.push_back("Game actions: on (the game's cheat update goes through ViceX)");
+    log.push_back(scriptStub_ != nullptr
+                      ? "Game actions: the script hook is on (PLAYER_PED_ID's handler); Spawn person can be asked"
+                      : "Game actions: PLAYER_PED_ID's handler isn't what ViceX expects; no script hook, no Spawn person");
+    return true;
+}
+
+bool GameActions::Install() {
+    callSite_ = At(Site::HookCall);
+    std::uint8_t call[5] = {};
+    if (ReadMemory(callSite_, call, sizeof(call)) != sizeof(call) || call[0] != 0xE8 || U32(call + 1) != 7) return false;
+    std::uint8_t* stub = AllocateNear(callSite_);
+    if (stub == nullptr) return false;
+    WriteStub(stub);
+    SetSlot(stub, kOriginalSlot, At(Site::CheatsUpdate));
+    SetSlot(stub, kHookSlot, reinterpret_cast<std::uintptr_t>(&ViceXUpdateHook));
+    SetSlot(stub, kDeferredSlot, reinterpret_cast<std::uintptr_t>(&ViceXDeferred));
+    FlushInstructionCache(GetCurrentProcess(), stub, kStubSize);
+    g_original = At(Site::CheatsUpdate);
+    g_actions = this;
+    const auto distance = static_cast<std::int32_t>(reinterpret_cast<std::intptr_t>(stub + kEntryAt) -
+                                                    static_cast<std::intptr_t>(callSite_ + 5));
+    if (!SwapRel32(callSite_ + 1, 7, distance)) {
+        g_actions = nullptr;
+        VirtualFree(stub, 0, MEM_RELEASE);
+        return false;
+    }
+    stub_ = stub;
+    InstallScriptHook();
+    return true;
+}
+
+bool GameActions::InstallScriptHook() {
+    const auto it = std::lower_bound(natives_.begin(), natives_.end(), std::make_pair(native::kPlayerPedId, std::uint32_t{0}));
+    if (it == natives_.end() || it->first != native::kPlayerPedId) return false;
+    const std::uintptr_t site = image_.base + it->second;
+    std::uint64_t before = 0;
+    if ((site & 7) != 0 || ReadMemory(site, &before, sizeof(before)) != sizeof(before) ||
+        std::memcmp(&before, kPlayerPedStart, sizeof(kPlayerPedStart)) != 0) {
+        return false;
+    }
+    std::uint8_t* stub = AllocateNear(site);
+    if (stub == nullptr) return false;
+    const std::int64_t rel = reinterpret_cast<std::intptr_t>(stub) - static_cast<std::intptr_t>(site + 5);
+    if (rel != static_cast<std::int32_t>(rel)) {
+        VirtualFree(stub, 0, MEM_RELEASE);
+        return false;
+    }
+    WriteScriptStub(stub);
+    SetSlot(stub, kScriptCallSlot, reinterpret_cast<std::uintptr_t>(&ViceXScript));
+    SetSlot(stub, kScriptBackSlot, site + sizeof(kPlayerPedStart));
+    FlushInstructionCache(GetCurrentProcess(), stub, kStubSize);
+    // jmp rel32 over the first five bytes, written as one aligned store.
+    std::uint64_t after = before;
+    auto* bytes = reinterpret_cast<std::uint8_t*>(&after);
+    bytes[0] = 0xE9;
+    const auto rel32 = static_cast<std::int32_t>(rel);
+    std::memcpy(bytes + 1, &rel32, sizeof(rel32));
+    DWORD old = 0;
+    if (!VirtualProtect(reinterpret_cast<void*>(site), 8, PAGE_EXECUTE_READWRITE, &old)) {
+        VirtualFree(stub, 0, MEM_RELEASE);
+        return false;
+    }
+    const bool done = InterlockedCompareExchange64(reinterpret_cast<volatile LONG64*>(site), static_cast<LONG64>(after),
+                                                   static_cast<LONG64>(before)) == static_cast<LONG64>(before);
+    VirtualProtect(reinterpret_cast<void*>(site), 8, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(site), 8);
+    if (!done) {
+        VirtualFree(stub, 0, MEM_RELEASE);
+        return false;
+    }
+    scriptStub_ = stub;
+    scriptSite_ = site;
+    scriptBefore_ = before;
+    scriptAfter_ = after;
+    return true;
+}
+
+void GameActions::Remove() {
+    if (typeThread_ != nullptr) {
+        stopping_ = true;
+        WaitForSingleObject(typeThread_, INFINITE);
+        CloseHandle(typeThread_);
+        typeThread_ = nullptr;
+    }
+    if (scriptStub_ != nullptr) {
+        // The handler's own bytes back; a call already in the stub finds the slot empty.
+        DWORD old = 0;
+        if (VirtualProtect(reinterpret_cast<void*>(scriptSite_), 8, PAGE_EXECUTE_READWRITE, &old)) {
+            InterlockedCompareExchange64(reinterpret_cast<volatile LONG64*>(scriptSite_), static_cast<LONG64>(scriptBefore_),
+                                         static_cast<LONG64>(scriptAfter_));
+            VirtualProtect(reinterpret_cast<void*>(scriptSite_), 8, old, &old);
+            FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(scriptSite_), 8);
+        }
+        SetSlot(scriptStub_, kScriptCallSlot, 0);
+        scriptStub_ = nullptr;
+    }
+    if (stub_ == nullptr) return;
+    const auto distance = static_cast<std::int32_t>(reinterpret_cast<std::intptr_t>(stub_ + kEntryAt) -
+                                                    static_cast<std::intptr_t>(callSite_ + 5));
+    SwapRel32(callSite_ + 1, distance, 7);
+    // A call already on its way through the stub, or a deferred call still
+    // queued, now does nothing of ViceX's. The stub stays: it's never freed.
+    SetSlot(stub_, kHookSlot, 0);
+    SetSlot(stub_, kDeferredSlot, 0);
+    Sleep(50);
+    for (int i = 0; i < 100 && inside_.load() != 0; ++i) Sleep(20);
+    g_actions = nullptr;
+    Sleep(20);
+    stub_ = nullptr;
+}
+
+// ---------- Asking (any thread) ----------
+
+bool GameActions::CanWanted() const {
+    return Hooked() && sites_.Has({Site::WantedSet, Site::WantedGet, Site::WantedLevelAt, Site::PlayerPed});
+}
+bool GameActions::CanHeal() const { return Hooked() && sites_.Has({Site::CheatDispatch, Site::CheatTable, Site::PlayerPed}); }
+bool GameActions::CanWeather() const {
+    return Hooked() && sites_.Has({Site::WeatherForce, Site::WeatherClear, Site::Weather, Site::WeatherTypes});
+}
+bool GameActions::CanSpawn() const { return CanHeal(); }
+bool GameActions::CanGod() const {
+    auto has = [this](std::uint64_t h) {
+        return std::binary_search(natives_.begin(), natives_.end(), std::make_pair(h, std::uint32_t{0}),
+                                  [](const auto& a, const auto& b) { return a.first < b.first; });
+    };
+    return Hooked() && has(native::kPlayerPedId) && has(native::kSetEntityInvincible);
+}
+bool GameActions::CanTeleport() const {
+    auto has = [this](std::uint64_t h) {
+        return std::binary_search(natives_.begin(), natives_.end(), std::make_pair(h, std::uint32_t{0}),
+                                  [](const auto& a, const auto& b) { return a.first < b.first; });
+    };
+    return Hooked() && has(native::kPlayerPedId) && has(native::kSetEntityCoords);
+}
+bool GameActions::CanPlayerVehicle() const { return sites_.Get(Site::PlayerVehicle) != 0; }
+
+bool GameActions::HasNative(std::uint64_t hash) const {
+    auto it = std::lower_bound(natives_.begin(), natives_.end(), std::make_pair(hash, std::uint32_t{0}));
+    return Hooked() && it != natives_.end() && it->first == hash;
+}
+
+GameActions::Arg GameActions::Float(float f) {
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &f, sizeof(bits));
+    return {Arg::Kind::Value, bits};
+}
+
+void GameActions::Call(std::uint64_t hash, std::initializer_list<Arg> args, bool log) {
+    Call(hash, std::vector<Arg>(args), log);
+}
+
+void GameActions::Call(std::uint64_t hash, const std::vector<Arg>& args, bool log) {
+    if (!HasNative(hash) || args.size() > static_cast<std::size_t>(kMostArgs)) return;
+    Request r;
+    r.kind = Kind::Native;
+    r.call.hash = hash;
+    r.call.count = static_cast<int>(args.size());
+    std::copy(args.begin(), args.end(), r.call.args.begin());
+    r.call.log = log;
+    Ask(r);
+}
+
+void GameActions::Keep(int id, std::uint64_t hash, std::initializer_list<Arg> args, int every) {
+    Keep(id, hash, std::vector<Arg>(args), every);
+}
+
+void GameActions::Keep(int id, std::uint64_t hash, const std::vector<Arg>& args, int every) {
+    if (!HasNative(hash) || args.size() > static_cast<std::size_t>(kMostArgs) || id == 0) return;
+    AcquireSRWLockExclusive(&lock_);
+    KeptCall* slot = nullptr;
+    for (auto& k : kept_) {
+        if (k.id == id) slot = &k;
+    }
+    for (auto& k : kept_) {
+        if (slot == nullptr && k.id == 0) slot = &k;
+    }
+    if (slot != nullptr) {
+        const bool fresh = slot->id != id;
+        slot->id = id;
+        slot->call.hash = hash;
+        slot->call.count = static_cast<int>(args.size());
+        std::copy(args.begin(), args.end(), slot->call.args.begin());
+        slot->every = std::max(1, every);
+        if (fresh) slot->last = 0;
+    }
+    int count = 0;
+    for (const auto& k : kept_) count += k.id != 0 ? 1 : 0;
+    keptCount_ = count;
+    ReleaseSRWLockExclusive(&lock_);
+}
+
+void GameActions::Stop(int id) {
+    AcquireSRWLockExclusive(&lock_);
+    int count = 0;
+    for (auto& k : kept_) {
+        if (k.id == id) k.id = 0;
+        count += k.id != 0 ? 1 : 0;
+    }
+    keptCount_ = count;
+    ReleaseSRWLockExclusive(&lock_);
+}
+
+bool GameActions::Kept(int id) {
+    AcquireSRWLockShared(&lock_);
+    bool found = false;
+    for (const auto& k : kept_) found = found || k.id == id;
+    ReleaseSRWLockShared(&lock_);
+    return found;
+}
+
+void GameActions::Info() {
+    Request r;
+    r.kind = Kind::Info;
+    Ask(r);
+}
+
+void GameActions::Ask(const Request& request) {
+    AcquireSRWLockExclusive(&lock_);
+    if (queued_ < queue_.size()) queue_[queued_++] = request;
+    ReleaseSRWLockExclusive(&lock_);
+}
+
+void GameActions::SetWanted(int level) {
+    Request r;
+    r.kind = Kind::Wanted;
+    r.number = std::clamp(level, 0, 5);
+    Ask(r);
+}
+
+void GameActions::KeepWantedAt(int level) { keepWanted_ = level < 0 ? -1 : std::min(level, 5); }
+
+void GameActions::Watch(float range, bool people, bool vehicles) {
+    if (!Recent(watchAt_)) {
+        // What was seen before the last pause isn't shown again.
+        AcquireSRWLockExclusive(&lock_);
+        seen_.clear();
+        ReleaseSRWLockExclusive(&lock_);
+    }
+    watchRange_ = range;
+    watchWhat_ = (people ? 1 : 0) | (vehicles ? 2 : 0);
+    watchAt_ = GetTickCount64();
+}
+
+void GameActions::TakeSeen(std::vector<Seen>& out, float aspect) {
+    AcquireSRWLockShared(&lock_);
+    out = seen_;
+    ReleaseSRWLockShared(&lock_);
+    // Each put on the screen again from where it is now and where the camera
+    // is now, so the boxes keep up with the game between looks.
+    direct::Camera camera;
+    if (aspect <= 0.0f || out.empty() || !direct::ReadCamera(image_.base, camera)) return;
+    for (Seen& s : out) {
+        float at[3];
+        if (s.entity == 0 || !direct::EntityPosition(s.entity, at)) continue;
+        // A person's position is their hips; a vehicle's its middle.
+        const float top[3] = {at[0], at[1], at[2] + (s.vehicle ? 1.3f : 0.85f)};
+        const float bottom[3] = {at[0], at[1], at[2] - (s.vehicle ? 0.7f : 1.0f)};
+        s.onScreen = direct::ProjectPoint(camera, aspect, top, s.head) && direct::ProjectPoint(camera, aspect, bottom, s.foot);
+        for (int i = 0; i < 3; ++i) s.world[i] = at[i];
+    }
+}
+
+GameActions::Vitals GameActions::LastVitals() {
+    AcquireSRWLockShared(&lock_);
+    const Vitals v = vitals_;
+    ReleaseSRWLockShared(&lock_);
+    return v;
+}
+
+void GameActions::Nearby(NearbyOp op, bool vehicles, float radius) {
+    Request r;
+    r.kind = Kind::Nearby;
+    r.number = static_cast<int>(op);
+    r.value = vehicles ? 1 : 0;
+    r.place[0] = radius;
+    Ask(r);
+}
+
+void GameActions::Launch(float up, float forward) {
+    Request r;
+    r.kind = Kind::Launch;
+    r.place[0] = up;
+    r.place[1] = forward;
+    Ask(r);
+}
+
+void GameActions::RestoreVitals() {
+    Request r;
+    r.kind = Kind::Vitals;
+    Ask(r);
+}
+
+void GameActions::SecondCharacter(bool bring) {
+    Request r;
+    r.kind = Kind::Second;
+    r.number = bring ? 1 : 0;
+    Ask(r);
+}
+
+void GameActions::BringLastVehicle() {
+    Request r;
+    r.kind = Kind::BringLast;
+    Ask(r);
+}
+
+void GameActions::AddCash(std::uint64_t amount) {
+    Request r;
+    r.kind = Kind::Cash;
+    r.value = amount;
+    Ask(r);
+}
+
+void GameActions::RemoveTracker() {
+    if (!CanRemoveTracker()) return;
+    if (trackerTypes_.load() == kTypesKnown) {
+        Request r;
+        r.kind = Kind::Tracker;
+        Ask(r);
+        return;
+    }
+    int expected = kTypesUnknown;
+    if (!trackerTypes_.compare_exchange_strong(expected, kTypesLooking)) return;  // already looking
+    if (typeThread_ != nullptr) {
+        WaitForSingleObject(typeThread_, INFINITE);
+        CloseHandle(typeThread_);
+    }
+    typeThread_ = CreateThread(
+        nullptr, 0,
+        [](void* self) -> DWORD {
+            static_cast<GameActions*>(self)->FindTrackerTypes();
+            return 0;
+        },
+        this, 0, nullptr);
+    if (typeThread_ == nullptr) trackerTypes_ = kTypesUnknown;
+}
+
+void GameActions::Paint(float red, float green, float blue, bool quiet) {
+    Request r;
+    r.kind = Kind::Paint;
+    r.place[0] = red;
+    r.place[1] = green;
+    r.place[2] = blue;
+    r.number = quiet ? 1 : 0;
+    Ask(r);
+}
+
+void GameActions::Own() {
+    if (!CanOwn()) return;
+    Request r;
+    r.kind = Kind::Own;
+    Ask(r);
+}
+
+void GameActions::SetVehicleNames(const std::vector<std::string>& names) {
+    std::vector<std::pair<std::uint32_t, std::string>> byHash;
+    for (const auto& name : names) {
+        std::string lower = name;
+        for (char& c : lower) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+        byHash.emplace_back(Joaat(lower), lower);
+    }
+    std::sort(byHash.begin(), byHash.end());
+    AcquireSRWLockExclusive(&lock_);
+    vehicleNames_ = std::move(byHash);
+    ReleaseSRWLockExclusive(&lock_);
+}
+
+int GameActions::WantedLevel() {
+    if (frames_.load() >= wantedAskedAt_.load() + kWantedEvery) {
+        wantedAskedAt_ = frames_.load();
+        wantedSample_ = true;
+    }
+    return wanted_.load();
+}
+
+void GameActions::Heal() {
+    Request r;
+    r.kind = Kind::Heal;
+    Ask(r);
+}
+
+void GameActions::SetGod(bool on) {
+    if (on) {
+        if (!god_.exchange(true)) godAt_ = 0;
+    } else if (god_.exchange(false)) {
+        godOffAsked_ = true;
+    }
+}
+
+void GameActions::ForceWeather(std::uint32_t nameHash) {
+    Request r;
+    r.kind = Kind::Weather;
+    r.value = nameHash;
+    Ask(r);
+}
+
+void GameActions::FreeWeather() {
+    Request r;
+    r.kind = Kind::WeatherFree;
+    Ask(r);
+}
+
+void GameActions::Teleport(float x, float y, float z) {
+    Request r;
+    r.kind = Kind::Teleport;
+    r.place[0] = x;
+    r.place[1] = y;
+    r.place[2] = z;
+    Ask(r);
+}
+
+void GameActions::TeleportToWaypoint() {
+    Request r;
+    r.kind = Kind::Waypoint;
+    Ask(r);
+}
+
+void GameActions::Spawn(std::uint64_t modelKey, bool inside) {
+    Request r;
+    r.kind = Kind::Spawn;
+    r.value = modelKey;
+    r.number = inside ? 1 : 0;
+    Ask(r);
+}
+
+std::uintptr_t GameActions::PlayerVehicle() const {
+    std::uint64_t vehicle = 0;
+    if (!CanPlayerVehicle() || ReadMemory(At(Site::PlayerVehicle), &vehicle, sizeof(vehicle)) != sizeof(vehicle)) return 0;
+    return vehicle > 0x10000 ? static_cast<std::uintptr_t>(vehicle) : 0;
+}
+
+void GameActions::TakeLog(std::vector<std::string>& out) {
+    AcquireSRWLockExclusive(&lock_);
+    for (auto& line : notes_) out.push_back(std::move(line));
+    notes_.clear();
+    ReleaseSRWLockExclusive(&lock_);
+}
+
+// ---------- The game's thread ----------
+
+void GameActions::OnUpdate(void* a, void* b, void* c, void* d) {
+    ++inside_;
+    reinterpret_cast<UpdateFn>(At(Site::CheatsUpdate))(a, b, c, d);
+    const unsigned long long frame = ++frames_;
+    bool waits = false;
+    if (!broken_.load()) {
+        AcquireSRWLockShared(&lock_);
+        waits = queued_ != 0;
+        ReleaseSRWLockShared(&lock_);
+        const unsigned long long now = GetTickCount64();
+        waits = waits || owning_.load() || personWatch_.load() || wantedSample_.load() || godOffAsked_.load() || spawning_.key != 0 || trip_.on ||
+                flying_.on || now - flyAt_.load() < 750 || now - superJumpAt_.load() < 750 || jumpFrames_ != 0 ||
+                (trip_.safeUntil != 0 && frame >= trip_.safeUntil) ||
+                frame >= waypointAt_ + kWaypointEvery ||
+                (keepWanted_.load() >= 0 && frame % kWantedEvery == 0) ||
+                (god_.load() && frame >= godAt_.load() + kGodEvery) || Recent(watchAt_) || Recent(forceAt_) ||
+                Recent(shotAt_[0]) || Recent(shotAt_[1]) || Recent(shotAt_[2]) || Recent(vitalsAt_) ||
+                Recent(vitalsWatchAt_) || Recent(hornAt_) || Recent(arrestAt_) || Recent(airJumpAt_);
+        for (int h = 0; h < kHoldCount && !waits; ++h) waits = holdOn_[h] || Recent(holdAt_[h]);
+        if (!waits && keptCount_.load() > 0) {
+            AcquireSRWLockShared(&lock_);
+            for (const auto& k : kept_) waits = waits || (k.id != 0 && frame >= k.last + static_cast<unsigned>(k.every));
+            ReleaseSRWLockShared(&lock_);
+        }
+    }
+    if (waits) {
+        // As the game's cheat input does for a typed cheat: queue 4, a closure
+        // of four words, copied before the call returns.
+        const Closure closure{&g_ticket, stub_ + kDeferredAt, stub_ + kNothingAt, stub_ + kNothingAt};
+        reinterpret_cast<DeferFn>(At(Site::Defer))(4, &closure);
+    }
+    --inside_;
+}
+
+namespace {
+// Where an access violation happened and the address it touched.
+int Caught(EXCEPTION_POINTERS* info, std::uintptr_t* at, std::uintptr_t* address) {
+    const EXCEPTION_RECORD* record = info->ExceptionRecord;
+    if (record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
+    *at = reinterpret_cast<std::uintptr_t>(record->ExceptionAddress);
+    *address = record->NumberParameters >= 2 ? static_cast<std::uintptr_t>(record->ExceptionInformation[1]) : 0;
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+// Runs ViceX's work; false if it faulted (no C++ objects here, for __try).
+bool Guarded(GameActions* self, void (*work)(GameActions*), std::uintptr_t* at, std::uintptr_t* address) {
+    __try {
+        work(self);
+        return true;
+    } __except (Caught(GetExceptionInformation(), at, address)) {
+        return false;
+    }
+}
+
+// The game's unlock of the natives' lock, once; false if it faulted.
+bool Unlock(std::uintptr_t unlock, std::uintptr_t lock) {
+    __try {
+        reinterpret_cast<void (*)(std::uintptr_t)>(unlock)(lock);
+        return true;
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        return false;
+    }
+}
+}  // namespace
+
+void GameActions::OnDeferred() {
+    ++inside_;
+    // One piece of ViceX's work at a time: a script thread may be in it
+    // (then this update's turn is skipped; the next one comes a frame later).
+    bool idle = false;
+    if (working_.compare_exchange_strong(idle, true)) {
+        std::uintptr_t at = 0, address = 0;
+        if (!broken_.load() && !Guarded(this, [](GameActions* self) { self->Work(); }, &at, &address) &&
+            !Recover(at, address)) {
+            broken_ = true;
+            NoteHex("Game actions: ViceX's work in the game faulted; game actions stop until the game restarts (at, address)",
+                    at >= image_.base && at < image_.base + image_.size ? at - image_.base : at, address);
+        }
+        working_ = false;
+    }
+    --inside_;
+}
+
+void GameActions::OnScript() {
+    // Called all the time: nothing but this check when nothing is asked.
+    if (scriptAsked_.load(std::memory_order_relaxed) == 0 || broken_.load()) return;
+    ++inside_;
+    bool idle = false;
+    if (working_.compare_exchange_strong(idle, true)) {
+        std::uintptr_t at = 0, address = 0;
+        if (!Guarded(this, [](GameActions* self) { self->ScriptWork(); }, &at, &address) && !Recover(at, address)) {
+            broken_ = true;
+            NoteHex("Game actions: ViceX's work in a script thread faulted; game actions stop until the game restarts "
+                    "(at, address)",
+                    at >= image_.base && at < image_.base + image_.size ? at - image_.base : at, address);
+        }
+        working_ = false;
+    }
+    --inside_;
+}
+
+bool GameActions::Recover(std::uintptr_t faultAt, std::uintptr_t faultAddress) {
+    const Flight flight = flight_;
+    flight_.on = false;
+    if (!flight.on) return false;
+    faulted_.push_back(flight.hash);
+    // The lock: the owner's thread id in the high half of its first word
+    // (all ones when free) and how many times the owner holds it at +0x10.
+    // Release what the native took: all of it if the lock wasn't this
+    // thread's before the call, back to the count it had if it was.
+    int released = 0;
+    const std::uintptr_t unlock = At(Site::NativeUnlock);
+    if (flight.lock != 0 && unlock != 0) {
+        const auto owner = [](std::uint64_t word) { return static_cast<std::uint32_t>(word >> 32); };
+        const volatile std::uint64_t* word = reinterpret_cast<const volatile std::uint64_t*>(flight.lock);
+        const volatile std::int32_t* count = reinterpret_cast<const volatile std::int32_t*>(flight.lock + 0x10);
+        const std::uint32_t holder = owner(*word);
+        if (holder != 0xFFFFFFFFu) {
+            const std::int32_t keep = holder == owner(flight.word) ? flight.count : 0;
+            while (released < 8 && *count > keep && owner(*word) == holder && Unlock(unlock, flight.lock)) ++released;
+        }
+    }
+    const std::uintptr_t inImage = faultAt >= image_.base && faultAt < image_.base + image_.size ? faultAt - image_.base : faultAt;
+    NoteHex("Game actions: a native faulted and won't be called again (hash, at, address, locks released)", flight.hash,
+            inImage, faultAddress, static_cast<std::uint64_t>(released));
+    return true;
+}
+
+void GameActions::Note(const char* text, long long a, long long b) {
+    std::string line(text);
+    if (a != 0 || b != 0) line += " (" + std::to_string(a) + ", " + std::to_string(b) + ")";
+    AcquireSRWLockExclusive(&lock_);
+    if (notes_.size() < 64) notes_.push_back(std::move(line));
+    ReleaseSRWLockExclusive(&lock_);
+}
+
+void GameActions::NoteHex(const char* text, std::uint64_t a, std::uint64_t b, std::uint64_t c, std::uint64_t d) {
+    std::string line(text);
+    for (std::uint64_t v : {a, b, c, d}) {
+        char hex[20];
+        int n = 0;
+        do {
+            hex[n++] = "0123456789abcdef"[v & 15];
+            v >>= 4;
+        } while (v != 0);
+        line += " 0x";
+        while (n > 0) line += hex[--n];
+    }
+    AcquireSRWLockExclusive(&lock_);
+    if (notes_.size() < 64) notes_.push_back(std::move(line));
+    ReleaseSRWLockExclusive(&lock_);
+}
+
+bool GameActions::PlayerRef(Refs& refs) {
+    if (!refs.looked) {
+        refs.looked = true;
+        std::uint64_t out[4] = {};
+        if (Native(native::kPlayerPedId, nullptr, 0, out)) {
+            refs.me[0] = out[0];
+            refs.me[1] = out[1];
+        }
+    }
+    return refs.me[0] != 0;
+}
+
+bool GameActions::CarRef(Refs& refs) {
+    if (!refs.carLooked) {
+        refs.carLooked = true;
+        if (PlayerRef(refs)) {
+            std::uint64_t in[4] = {};
+            const std::uint64_t args[5] = {refs.me[0], refs.me[1], 0, 0, 0};
+            if (Native(native::kIsPedInAnyVehicle, args, 5, in) && (in[0] & 0xFF) != 0) {
+                std::uint64_t out[4] = {};
+                const std::uint64_t using_[3] = {refs.me[0], refs.me[1], 0};
+                if (Native(native::kGetVehiclePedIsUsing, using_, 3, out)) {
+                    refs.car[0] = out[0];
+                    refs.car[1] = out[1];
+                }
+            }
+        }
+    }
+    return refs.car[0] != 0;
+}
+
+bool GameActions::RunCall(const NativeCall& call, Refs& refs) {
+    std::uint64_t args[32] = {};
+    int n = 0;
+    bool wrote = false;
+    for (int i = 0; i < call.count && n < 30; ++i) {
+        const Arg& a = call.args[i];
+        const std::uint64_t* two = nullptr;
+        switch (a.kind) {
+            case Arg::Kind::Value:
+                args[n++] = a.value;
+                continue;
+            case Arg::Kind::Player:
+                if (!PlayerRef(refs)) return false;
+                two = refs.me;
+                break;
+            case Arg::Kind::Vehicle:
+                if (!CarRef(refs)) return false;
+                two = refs.car;
+                break;
+            case Arg::Kind::LastVehicle:
+                if (!LastCarRef(refs)) return false;
+                two = refs.last;
+                break;
+            case Arg::Kind::Spawned:
+                if (spawned_[0] == 0) return false;
+                two = spawned_;
+                break;
+            case Arg::Kind::Position:
+                if (!PositionOf(refs)) return false;
+                two = refs.pos;
+                break;
+            case Arg::Kind::VehicleAddress:
+                if (!CarRef(refs)) return false;
+                args[n++] = reinterpret_cast<std::uint64_t>(refs.car);
+                continue;
+            case Arg::Kind::Out:
+                std::memset(refs.out, 0, sizeof(refs.out));
+                args[n++] = reinterpret_cast<std::uint64_t>(refs.out);
+                wrote = true;
+                continue;
+            case Arg::Kind::Partner:
+                if (!PartnerRef(refs)) return false;
+                two = refs.partner;
+                break;
+            case Arg::Kind::PlayerIndex: {
+                std::uint64_t id[4] = {};
+                if (!Native(native::kGetPlayerIndex, nullptr, 0, id)) return false;
+                args[n++] = id[0] & 0xFFFFFFFFull;
+                continue;
+            }
+        }
+        args[n++] = two[0];
+        args[n++] = two[1];
+    }
+    std::uint64_t out[4] = {};
+    if (!Native(call.hash, args, n, out)) return false;
+    if (call.log) NoteHex("native", call.hash, out[0], out[1], out[2]);
+    if (call.log && wrote) NoteHex("native wrote", refs.out[0], refs.out[1], refs.out[2], refs.out[3]);
+    return true;
+}
+
+bool GameActions::LastCarRef(Refs& refs) {
+    if (!refs.lastLooked) {
+        refs.lastLooked = true;
+        std::uint64_t out[4] = {};
+        if (Native(native::kGetPlayersLastVehicle, nullptr, 0, out)) {
+            refs.last[0] = out[0];
+            refs.last[1] = out[1];
+        }
+    }
+    return refs.last[0] != 0;
+}
+
+bool GameActions::PositionOf(Refs& refs) {
+    if (!refs.posLooked) {
+        refs.posLooked = true;
+        std::uint64_t out[4] = {};
+        if (!PlayerRef(refs)) return false;
+        const std::uint64_t args[3] = {refs.me[0], refs.me[1], 0};
+        if (Native(native::kGetEntityCoords, args, 3, out)) {
+            refs.pos[0] = out[0];
+            refs.pos[1] = out[1];
+        }
+    }
+    return refs.pos[0] != 0 || refs.pos[1] != 0;
+}
+
+bool GameActions::PartnerRef(Refs& refs) {
+    if (!refs.partnerLooked) {
+        refs.partnerLooked = true;
+        std::uint64_t out[4] = {};
+        if (Native(native::kSecondPlayerPed, nullptr, 0, out)) {
+            refs.partner[0] = out[0];
+            refs.partner[1] = out[1];
+        }
+    }
+    return refs.partner[0] != 0 && refs.partner[1] != 0;
+}
+
+std::uint64_t GameActions::ModelOf(const std::uint64_t* ref) {
+    std::uint64_t out[4] = {};
+    return Native(native::kGetEntityModel, ref, 2, out) ? out[0] : 0;
+}
+
+void GameActions::MakeMine(const std::uint64_t* car) {
+    // As a car the player bought: not stolen, theirs, and nothing done with it
+    // reported to the police; and any report already on its way called off.
+    const std::uint64_t no[3] = {car[0], car[1], 0}, yes[3] = {car[0], car[1], 1};
+    Native(native::kSetVehicleIsStolen, no, 3, nullptr);
+    Native(native::kSetVehicleHasBeenOwnedByPlayer, yes, 3, nullptr);
+    Native(native::kSetVehicleInfluencesWantedLevel, no, 3, nullptr);
+    Native(native::kCancelAllPoliceReports, nullptr, 0, nullptr);
+}
+
+void GameActions::LookForSpawned(unsigned long long frame) {
+    if (spawning_.key == 0 || frame < spawning_.next) return;
+    spawning_.next = frame + 10;
+    Refs refs;
+    std::uint64_t found[2] = {};
+    if (CarRef(refs) && ModelOf(refs.car) == spawning_.key) {
+        found[0] = refs.car[0];
+        found[1] = refs.car[1];
+    } else if (PositionOf(refs)) {
+        // Vehicles of any model within 30 m (flags 70, as scripts pass), the nearest.
+        const std::uint64_t args[5] = {refs.pos[0], refs.pos[1], FloatBits(30.0f), 0, 70};
+        std::uint64_t out[4] = {};
+        if (Native(native::kGetClosestVehicle, args, 5, out) && out[0] != 0 && ModelOf(out) == spawning_.key) {
+            found[0] = out[0];
+            found[1] = out[1];
+        }
+    }
+    if (found[0] == 0 && CanPools()) {
+        // GET_CLOSEST_VEHICLE leaves out boats, helicopters and planes, which
+        // then stayed up where the cheat made them: look in the game's pool.
+        Around around[32];
+        const int n = LookAround(refs, true, 40.0f, around, 32);
+        for (int i = 0; i < n; ++i) {
+            if (ModelOf(around[i].ref) == spawning_.key) {
+                found[0] = around[i].ref[0];
+                found[1] = around[i].ref[1];
+                break;
+            }
+        }
+    }
+    // The vehicle ViceX spawned last, when the player isn't in it, is never the
+    // new one, even of the same model: moving it again could hit one the game
+    // is taking away (larp's log showed SET_ENTITY_COORDS faulting on a third
+    // quick spawn), so keep looking for the new one instead.
+    if (found[0] != 0 && found[0] == spawned_[0] && found[1] == spawned_[1] &&
+        !(refs.car[0] == found[0] && refs.car[1] == found[1])) {
+        found[0] = found[1] = 0;
+    }
+    if (found[0] == 0) {
+        if (frame >= spawning_.until) {
+            spawning_.key = 0;
+            Note("Spawn: the new vehicle wasn't found near the player, so it wasn't made theirs");
+        }
+        return;
+    }
+    MakeMine(found);
+    spawned_[0] = found[0];
+    spawned_[1] = found[1];
+    const bool wasIn = refs.car[0] != 0 && refs.car[1] == found[1];
+    SettleSpawned(found, !wasIn);
+    if (spawning_.inside && !wasIn && PlayerRef(refs)) {
+        // The driver's seat.
+        const std::uint64_t args[5] = {refs.me[0], refs.me[1], found[0], found[1], ~0ull};
+        Native(native::kSetPedIntoVehicle, args, 5, nullptr);
+    }
+    spawning_.key = 0;
+    Note("Spawn: the new vehicle is the player's (not stolen)");
+}
+
+void GameActions::Place(const std::uint64_t* entity, std::uint64_t xy, std::uint64_t z, bool clearArea) {
+    // The entity, the place, three axis flags off, the area cleared or not, 0.
+    const std::uint64_t args[9] = {entity[0], entity[1], xy, z, 0, 0, 0, clearArea ? 1u : 0u, 0};
+    Native(native::kSetEntityCoords, args, 9, nullptr);
+}
+
+void GameActions::EndTrip(unsigned long long frame, unsigned long long safeFor) {
+    const std::uint64_t unfreeze[3] = {trip_.entity[0], trip_.entity[1], 0};
+    Native(native::kFreezeEntityPosition, unfreeze, 3, nullptr);
+    trip_.on = false;
+    // Still unhurt a moment after landing, in case the ground was a little lower.
+    trip_.safeUntil = frame + safeFor;
+}
+
+void GameActions::Fly(float forward, float right, float up, bool fast) {
+    const auto pack = [](float v) {
+        return static_cast<std::uint32_t>(static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(v, -1.0f, 1.0f) * 100.0f)));
+    };
+    flyInput_ = pack(forward) | pack(right) << 8 | pack(up) << 16 | (fast ? 1u << 24 : 0u);
+    flyAt_ = GetTickCount64();
+}
+
+void GameActions::StepSuperJump() {
+    if (GetTickCount64() - superJumpAt_.load() >= 750) {
+        jumpFrames_ = 0;
+        return;
+    }
+    std::uint64_t me[4] = {};
+    if (!Native(native::kPlayerPedId, nullptr, 0, me) || me[0] == 0) return;
+    std::uint64_t jumping[4] = {};
+    if (!Native(native::kIsPedJumping, me, 2, jumping) || (jumping[0] & 0xFF) == 0) {
+        jumpFrames_ = 0;
+        return;
+    }
+    // The first updates of a jump: up fast and a little forward, set again
+    // each update in case the jump's own push comes after ViceX's.
+    if (++jumpFrames_ > 8) return;
+    std::uint64_t ahead[4] = {};
+    float x = 0.0f, y = 0.0f;
+    if (Native(native::kGetEntityForwardVector, me, 2, ahead)) {
+        const std::uint32_t xb = static_cast<std::uint32_t>(ahead[0]), yb = static_cast<std::uint32_t>(ahead[0] >> 32);
+        std::memcpy(&x, &xb, sizeof(x));
+        std::memcpy(&y, &yb, sizeof(y));
+        if (!std::isfinite(x) || !std::isfinite(y) || std::fabs(x) > 1.5f || std::fabs(y) > 1.5f) x = y = 0.0f;
+    }
+    const std::uint64_t push[4] = {me[0], me[1], FloatBits(x * 6.0f) | FloatBits(y * 6.0f) << 32, FloatBits(15.0f)};
+    Native(native::kSetEntityVelocity, push, 4, nullptr);
+}
+
+void GameActions::StepFly(unsigned long long frame) {
+    const unsigned long long now = GetTickCount64();
+    if (now - flyAt_.load() >= 750) {
+        if (!flying_.on) return;
+        // Let go: falls from there, unhurt for ten seconds.
+        flying_.on = false;
+        const std::uint64_t unfreeze[3] = {flying_.entity[0], flying_.entity[1], 0};
+        Native(native::kFreezeEntityPosition, unfreeze, 3, nullptr);
+        if (!trip_.on) trip_.safeUntil = frame + 300;
+        return;
+    }
+    if (!flying_.on) {
+        // Held where the player is: the vehicle they're in, or them.
+        Refs refs;
+        if (!PlayerRef(refs)) return;
+        const std::uint64_t* who = CarRef(refs) ? refs.car : refs.me;
+        const std::uint64_t args[3] = {who[0], who[1], 0};
+        std::uint64_t at[4] = {};
+        if (!Native(native::kGetEntityCoords, args, 3, at)) return;
+        const std::uint32_t xb = static_cast<std::uint32_t>(at[0]), yb = static_cast<std::uint32_t>(at[0] >> 32),
+                            zb = static_cast<std::uint32_t>(at[1]);
+        std::memcpy(&flying_.at[0], &xb, 4);
+        std::memcpy(&flying_.at[1], &yb, 4);
+        std::memcpy(&flying_.at[2], &zb, 4);
+        if (!std::isfinite(flying_.at[0]) || !std::isfinite(flying_.at[1]) || !std::isfinite(flying_.at[2])) return;
+        flying_.entity[0] = who[0];
+        flying_.entity[1] = who[1];
+        const std::uint64_t freeze[3] = {who[0], who[1], 1};
+        Native(native::kFreezeEntityPosition, freeze, 3, nullptr);
+        const std::uint64_t safe[3] = {refs.me[0], refs.me[1], 1};
+        Native(native::kSetEntityInvincible, safe, 3, nullptr);
+        trip_.safeUntil = ~0ull;
+        flying_.on = true;
+        flying_.tick = now;
+        return;
+    }
+    const float dt = std::min(static_cast<float>(now - flying_.tick) / 1000.0f, 0.1f);
+    flying_.tick = now;
+    const std::uint32_t input = flyInput_.load();
+    const auto unpack = [input](int shift) { return static_cast<std::int8_t>((input >> shift) & 0xFF) / 100.0f; };
+    const float forward = unpack(0), right = unpack(8), up = unpack(16);
+    if (forward == 0.0f && right == 0.0f && up == 0.0f) return;
+    // Where the camera looks (pitch and heading in degrees), else where the
+    // player faces.
+    float pitch = 0.0f, heading = 0.0f;
+    std::uint64_t rot[4] = {};
+    const std::uint64_t order[1] = {2};
+    if (Native(native::kGetGameplayCamRot, order, 1, rot)) {
+        const std::uint32_t pb = static_cast<std::uint32_t>(rot[0]), hb = static_cast<std::uint32_t>(rot[1]);
+        std::memcpy(&pitch, &pb, 4);
+        std::memcpy(&heading, &hb, 4);
+    } else {
+        std::uint64_t h[4] = {};
+        if (Native(native::kGetEntityHeading, flying_.entity, 2, h)) {
+            const std::uint32_t hb = static_cast<std::uint32_t>(h[0]);
+            std::memcpy(&heading, &hb, 4);
+        }
+    }
+    if (!std::isfinite(pitch) || !std::isfinite(heading)) pitch = heading = 0.0f;
+    constexpr float kDegrees = 3.14159265f / 180.0f;
+    const float p = pitch * kDegrees, h = heading * kDegrees;
+    const float speed = ((input >> 24) & 1) != 0 ? 45.0f : 12.0f;
+    const float step = speed * dt;
+    flying_.at[0] += (-std::sin(h) * std::cos(p) * forward + std::cos(h) * right) * step;
+    flying_.at[1] += (std::cos(h) * std::cos(p) * forward + std::sin(h) * right) * step;
+    flying_.at[2] += (std::sin(p) * forward + up) * step;
+    Place(flying_.entity, FloatBits(flying_.at[0]) | FloatBits(flying_.at[1]) << 32, FloatBits(flying_.at[2]), false);
+}
+
+void GameActions::StepWaypoint(unsigned long long frame) {
+    if (!trip_.on) {
+        if (trip_.safeUntil != 0 && frame >= trip_.safeUntil) {
+            // Back to what God mode says.
+            trip_.safeUntil = 0;
+            std::uint64_t me[4] = {};
+            if (Native(native::kPlayerPedId, nullptr, 0, me) && me[0] != 0) {
+                const std::uint64_t args[3] = {me[0], me[1], god_.load() ? 1u : 0u};
+                Native(native::kSetEntityInvincible, args, 3, nullptr);
+            }
+        }
+        return;
+    }
+    if (frame < trip_.next) return;
+    trip_.next = frame + 10;
+    if (trip_.tries == 0) {
+        // Unhurt, held still, and at the waypoint's own height when the map
+        // gives it (the ground only loads near the player), else up high.
+        std::uint64_t me[4] = {};
+        if (Native(native::kPlayerPedId, nullptr, 0, me) && me[0] != 0) {
+            const std::uint64_t safe[3] = {me[0], me[1], 1};
+            Native(native::kSetEntityInvincible, safe, 3, nullptr);
+        }
+        trip_.safeUntil = ~0ull;
+        const std::uint64_t freeze[3] = {trip_.entity[0], trip_.entity[1], 1};
+        Native(native::kFreezeEntityPosition, freeze, 3, nullptr);
+        Place(trip_.entity, trip_.xy, FloatBits(trip_.knownZ ? trip_.z + 2.0f : 300.0f));
+        ++trip_.tries;
+        return;
+    }
+    // The ground there, looked for from just above the waypoint (or from high
+    // up), so a roof or bridge over it isn't taken for it.
+    alignas(16) std::uint64_t ground[4] = {}, normal[4] = {};
+    const std::uint64_t probe[4] = {trip_.xy, FloatBits(trip_.knownZ ? trip_.z + 10.0f : 1000.0f),
+                                    reinterpret_cast<std::uint64_t>(ground), reinterpret_cast<std::uint64_t>(normal)};
+    std::uint64_t found[4] = {};
+    if (Native(native::kGetGroundZAndNormal, probe, 4, found) && (found[0] & 0xFF) != 0) {
+        float z = 0.0f;
+        std::memcpy(&z, ground, sizeof(z));
+        if (z > -200.0f && z < 2000.0f) {
+            Place(trip_.entity, trip_.xy, FloatBits(z + 1.0f));
+            EndTrip(frame, 120);
+            return;
+        }
+    }
+    if (++trip_.tries > 60) {
+        // Not loaded in time: set down at the waypoint's height when there is
+        // one, still unhurt for a while.
+        if (trip_.knownZ) Place(trip_.entity, trip_.xy, FloatBits(trip_.z + 1.0f));
+        EndTrip(frame, 600);
+        Note("Waypoint: the ground there didn't load in time");
+    }
+}
+
+// ---------- People and vehicles around the player ----------
+
+bool GameActions::CoordsOf(const std::uint64_t* ref, float at[3]) {
+    const std::uint64_t args[3] = {ref[0], ref[1], 0};
+    std::uint64_t out[4] = {};
+    if (!Native(native::kGetEntityCoords, args, 3, out)) return false;
+    at[0] = AsFloat(out[0]);
+    at[1] = AsFloat(out[0], 1);
+    at[2] = AsFloat(out[1]);
+    return Sane(at) && (at[0] != 0.0f || at[1] != 0.0f);
+}
+
+int GameActions::LookAround(Refs& refs, bool vehicles, float radius, Around* out, int most) {
+    // GET_PED_NEARBY_PEDS and GET_PED_NEARBY_VEHICLES fault in this build
+    // (always at the same place), so the people and vehicles come from the
+    // game's entity pools, each with the reference natives take.
+    PlayerRef(refs);
+    const std::uintptr_t me = Ped();
+    float center[3];
+    if (!CanPools() || me == 0 || !direct::EntityPosition(me, center)) return 0;
+    if (!refs.posLooked) {
+        refs.posLooked = true;
+        refs.pos[0] = PackXy(center[0], center[1]);
+        refs.pos[1] = FloatBits(center[2]);
+    }
+    std::vector<std::uintptr_t> skip{me};
+    if (const std::uintptr_t car = PlayerVehicle()) skip.push_back(car);
+    const auto found = direct::NearbyInPool(image_.base, vehicles ? direct::kVehiclePool : direct::kPedPool, center, radius,
+                                            skip, static_cast<std::size_t>(most));
+    if (!toldArray_) {
+        toldArray_ = true;
+        Note(vehicles ? "Nearby: vehicles found in the game's pool" : "Nearby: people found in the game's pool",
+             static_cast<long long>(found.size()));
+    }
+    int n = 0;
+    for (const auto& e : found) {
+        Around a;
+        if (!HandleOf(e.entity, a.ref) || (refs.me[0] != 0 && a.ref[1] == refs.me[1])) continue;
+        std::memcpy(a.at, e.at, sizeof(a.at));
+        a.distance = e.distance;
+        a.entity = e.entity;
+        out[n++] = a;
+        if (n >= most) break;
+    }
+    return n;
+}
+
+bool GameActions::Project(float x, float y, float z, float out[2]) {
+    alignas(16) std::uint64_t sx[2] = {}, sy[2] = {};
+    const std::uint64_t args[4] = {PackXy(x, y), FloatBits(z), reinterpret_cast<std::uint64_t>(sx),
+                                   reinterpret_cast<std::uint64_t>(sy)};
+    std::uint64_t ok[4] = {};
+    if (!Native(native::kGetScreenCoordFromWorldCoord, args, 4, ok) || (ok[0] & 0xFF) == 0) return false;
+    out[0] = AsFloat(sx[0]);
+    out[1] = AsFloat(sy[0]);
+    return std::isfinite(out[0]) && std::isfinite(out[1]) && out[0] > -0.5f && out[0] < 1.5f && out[1] > -0.5f &&
+           out[1] < 1.5f;
+}
+
+void GameActions::DoNearby(NearbyOp op, bool vehicles, float radius) {
+    Refs refs;
+    Around found[64];
+    const int n = LookAround(refs, vehicles, radius, found, 64);
+    CarRef(refs);
+    PartnerRef(refs);
+    int done = 0;
+    for (int i = 0; i < n; ++i) {
+        const std::uint64_t* e = found[i].ref;
+        if (refs.car[0] != 0 && e[1] == refs.car[1]) continue;
+        if (refs.partner[0] != 0 && e[1] == refs.partner[1]) continue;
+        switch (op) {
+            case NearbyOp::Freeze:
+            case NearbyOp::Unfreeze: {
+                const std::uint64_t args[3] = {e[0], e[1], op == NearbyOp::Freeze ? 1u : 0u};
+                Native(native::kFreezeEntityPosition, args, 3, nullptr);
+                break;
+            }
+            case NearbyOp::Invincible:
+            case NearbyOp::Mortal: {
+                const std::uint64_t args[3] = {e[0], e[1], op == NearbyOp::Invincible ? 1u : 0u};
+                Native(native::kSetEntityInvincible, args, 3, nullptr);
+                break;
+            }
+            case NearbyOp::Kill: {
+                // Health 0, killed by no one.
+                const std::uint64_t args[7] = {e[0], e[1], 0, 0, 0, 0, 0};
+                Native(native::kSetEntityHealth, args, 7, nullptr);
+                break;
+            }
+            case NearbyOp::Explode: {
+                const std::uint64_t args[6] = {e[0], e[1], 1, 0, 0, 0};
+                Native(native::kExplodeVehicle, args, 6, nullptr);
+                break;
+            }
+            case NearbyOp::Launch: {
+                // Up, and away from the player.
+                const float me[3] = {AsFloat(refs.pos[0]), AsFloat(refs.pos[0], 1), AsFloat(refs.pos[1])};
+                float dx = found[i].at[0] - me[0], dy = found[i].at[1] - me[1];
+                const float d = std::sqrt(dx * dx + dy * dy);
+                dx = d > 0.1f ? dx / d : 0.0f;
+                dy = d > 0.1f ? dy / d : 0.0f;
+                const std::uint64_t args[4] = {e[0], e[1], PackXy(dx * 6.0f, dy * 6.0f), FloatBits(22.0f)};
+                Native(native::kSetEntityVelocity, args, 4, nullptr);
+                break;
+            }
+            case NearbyOp::Unlock:
+            case NearbyOp::Lock: {
+                const std::uint64_t args[3] = {e[0], e[1], op == NearbyOp::Lock ? 2u : 1u};
+                Native(native::kSetVehicleDoorsLocked, args, 3, nullptr);
+                break;
+            }
+            case NearbyOp::BadAim: {
+                const std::uint64_t args[3] = {e[0], e[1], 0};
+                Native(native::kSetPedAccuracy, args, 3, nullptr);
+                break;
+            }
+            case NearbyOp::Disarm:
+                Native(native::kRemoveAllPedAmmo, e, 2, nullptr);
+                break;
+        }
+        ++done;
+    }
+    // The ones turned on with a toggle come back every second: only the others are logged.
+    const bool quiet = op == NearbyOp::Freeze || op == NearbyOp::Unfreeze || op == NearbyOp::Invincible ||
+                       op == NearbyOp::Mortal || op == NearbyOp::BadAim;
+    if (!quiet) Note(vehicles ? "Nearby vehicles: done to (count, of)" : "Nearby people: done to (count, of)", done, n);
+}
+
+void GameActions::DoLaunch(Refs& refs, float up, float forward) {
+    if (!PlayerRef(refs) || CarRef(refs)) return;
+    std::uint64_t ahead[4] = {};
+    float x = 0.0f, y = 0.0f;
+    if (Native(native::kGetEntityForwardVector, refs.me, 2, ahead)) {
+        x = AsFloat(ahead[0]);
+        y = AsFloat(ahead[0], 1);
+        if (!std::isfinite(x) || !std::isfinite(y) || std::fabs(x) > 1.5f || std::fabs(y) > 1.5f) x = y = 0.0f;
+    }
+    const std::uint64_t push[4] = {refs.me[0], refs.me[1], PackXy(x * forward, y * forward), FloatBits(up)};
+    Native(native::kSetEntityVelocity, push, 4, nullptr);
+}
+
+void GameActions::DoVitals(bool fill, bool read) {
+    Refs refs;
+    if (!PlayerRef(refs)) return;
+    Vitals v;
+    v.known = true;
+    for (int i = 0; i < 6; ++i) {
+        const std::uint64_t args[3] = {refs.me[0], refs.me[1], static_cast<std::uint64_t>(i)};
+        std::uint64_t most[4] = {};
+        if (!Native(native::kGetPedVitalMax, args, 3, most)) {
+            v.known = false;
+            break;
+        }
+        const float m = AsFloat(most[0]);
+        v.most[i] = m;
+        if (fill && std::isfinite(m) && m > 0.0f && m < 1.0e6f) {
+            const std::uint64_t set[4] = {refs.me[0], refs.me[1], FloatBits(m), static_cast<std::uint64_t>(i)};
+            Native(native::kSetPedVital, set, 4, nullptr);
+        }
+        std::uint64_t now[4] = {};
+        if (read && Native(native::kGetPedVital, args, 3, now)) v.value[i] = AsFloat(now[0]);
+    }
+    std::uint64_t health[4] = {}, maxHealth[4] = {};
+    const std::uint64_t maxArgs[3] = {refs.me[0], refs.me[1], 0};
+    if (Native(native::kGetEntityMaxHealth, maxArgs, 3, maxHealth)) v.maxHealth = AsNumber(maxHealth[0]);
+    if (fill && v.maxHealth > 0.0f) {
+        // Health itself, to the most it can be, hurt by no one.
+        const std::uint64_t set[7] = {refs.me[0], refs.me[1], maxHealth[0] & 0xFFFFFFFFu, 0, 0, 0, 0};
+        Native(native::kSetEntityHealth, set, 7, nullptr);
+    }
+    if (!read) return;
+    if (Native(native::kGetEntityHealth, refs.me, 2, health)) v.health = AsNumber(health[0]);
+    AcquireSRWLockExclusive(&lock_);
+    vitals_ = v;
+    ReleaseSRWLockExclusive(&lock_);
+}
+
+void GameActions::DoSecond(bool bring) {
+    Refs refs;
+    if (!PlayerRef(refs) || !PartnerRef(refs)) return Note("Other character: the game has none now");
+    if (refs.partner[1] == refs.me[1]) return Note("Other character: the game names you as the other character");
+    float at[3] = {};
+    if (!CoordsOf(refs.partner, at)) return Note("Other character: their position didn't read");
+    // The story keeps a character it isn't using far above the map.
+    if (at[2] > 2000.0f) return Note("Other character: they're not in the world right now");
+    if (bring) {
+        // A metre and a half to the player's right.
+        const std::uint64_t args[4] = {refs.me[0], refs.me[1], PackXy(1.5f, 0.0f), FloatBits(0.0f)};
+        std::uint64_t to[4] = {};
+        if (!Native(native::kGetOffsetInWorldCoords, args, 4, to)) return;
+        Place(refs.partner, to[0], to[1], false);
+        Note("Other character: brought to you");
+    } else {
+        const std::uint64_t* who = CarRef(refs) ? refs.car : refs.me;
+        Place(who, PackXy(at[0] + 1.5f, at[1]), FloatBits(at[2]), false);
+        Note("Other character: you went to them");
+    }
+}
+
+void GameActions::DoBringLast() {
+    Refs refs;
+    if (!PlayerRef(refs) || !LastCarRef(refs)) return Note("Bring vehicle: you have no last vehicle");
+    if (CarRef(refs) && refs.car[1] == refs.last[1]) return Note("Bring vehicle: you're in it");
+    // Five metres in front of the player, facing the way they face.
+    const std::uint64_t args[4] = {refs.me[0], refs.me[1], PackXy(0.0f, 5.0f), FloatBits(0.0f)};
+    std::uint64_t to[4] = {};
+    if (!Native(native::kGetOffsetInWorldCoords, args, 4, to)) return;
+    Place(refs.last, to[0], to[1], false);
+    std::uint64_t heading[4] = {};
+    if (Native(native::kGetEntityHeading, refs.me, 2, heading)) {
+        const std::uint64_t turn[3] = {refs.last[0], refs.last[1], heading[0] & 0xFFFFFFFFu};
+        Native(native::kSetEntityHeading, turn, 3, nullptr);
+    }
+    const std::uint64_t ground[5] = {refs.last[0], refs.last[1], 0, 0, 0};
+    Native(native::kSetVehicleOnGroundProperly, ground, 5, nullptr);
+    Note("Bring vehicle: your last vehicle is in front of you");
+}
+
+bool GameActions::CanTemper() const {
+    for (std::uint64_t hash : {temper::kGetValue, temper::kSetValue, temper::kGetLevel, temper::kGetCondition,
+                               temper::kSetCondition, native::kGetPlayerIndex, native::kPlayerCharacterHash}) {
+        if (!HasNative(hash)) return false;
+    }
+    return true;
+}
+
+void GameActions::Temperament(TemperOp op, int level) {
+    Request r;
+    r.kind = Kind::Temper;
+    r.number = static_cast<int>(op);
+    r.value = static_cast<std::uint64_t>(level);
+    Ask(r);
+}
+
+bool GameActions::TakeTemper(Temper& out) {
+    AcquireSRWLockExclusive(&lock_);
+    const bool fresh = temperNew_;
+    if (fresh) out = temper_;
+    temperNew_ = false;
+    ReleaseSRWLockExclusive(&lock_);
+    return fresh;
+}
+
+void GameActions::DoTemper(TemperOp op, int level) {
+    if (!CanTemper()) return;
+    // The character being played: Jason or Lucia (anyone else has no profile).
+    std::uint64_t out[4] = {};
+    if (!Native(native::kGetPlayerIndex, nullptr, 0, out)) return;
+    const std::uint64_t player[1] = {out[0] & 0xFFFFFFFFu};
+    std::memset(out, 0, sizeof(out));
+    if (!Native(native::kPlayerCharacterHash, player, 1, out)) return;
+    const auto played = static_cast<std::uint32_t>(out[0]);
+    Temper now;
+    if (played == kJason || played == kLucia) {
+        now.lucia = played == kLucia;
+        const std::uint64_t who[1] = {now.lucia ? temper::kLucia : temper::kJason};
+        const auto read = [&](Temper& t) {
+            std::uint64_t got[4] = {};
+            if (!Native(temper::kGetValue, who, 1, got)) return false;
+            std::uint32_t bits = static_cast<std::uint32_t>(got[0]);
+            std::memcpy(&t.value, &bits, sizeof(t.value));
+            if (!std::isfinite(t.value)) t.value = 0.0f;
+            std::memset(got, 0, sizeof(got));
+            if (!Native(temper::kGetLevel, who, 1, got)) return false;
+            t.level = static_cast<std::int32_t>(got[0]);
+            std::memset(got, 0, sizeof(got));
+            if (!Native(temper::kGetCondition, who, 1, got)) return false;
+            t.condition = static_cast<std::int32_t>(got[0]);
+            t.read = true;
+            return true;
+        };
+        if (!read(now)) return Note("Criminal profile: the level couldn't be read");
+        Temper& first = temperFirst_[now.lucia ? 1 : 0];
+        if (!first.read) first = now;
+        bool write = false;
+        temper::Target target{};
+        if (op == TemperOp::Set || (op == TemperOp::Keep && !temper::At(level, now.value, now.condition))) {
+            write = level >= 0 && level < temper::kLevels;
+            target = temper::For(level);
+        } else if (op == TemperOp::Undo) {
+            write = true;
+            target = {first.value, first.condition};
+        }
+        if (write) {
+            const auto setValue = [&] {
+                std::uint32_t bits = 0;
+                std::memcpy(&bits, &target.value, sizeof(bits));
+                const std::uint64_t args[2] = {who[0], bits};
+                Native(temper::kSetValue, args, 2, out);
+            };
+            const std::uint64_t condition[2] = {who[0], static_cast<std::uint32_t>(target.condition)};
+            // A plain level: the condition cleared first, then the value; a
+            // condition kept (Irredeemable): the value first.
+            if (target.condition == 0) {
+                Native(temper::kSetCondition, condition, 2, out);
+                setValue();
+            } else {
+                setValue();
+                Native(temper::kSetCondition, condition, 2, out);
+            }
+            if (!read(now)) return;
+            if (op != TemperOp::Keep) {
+                Note("Criminal profile: level written (value, condition)", static_cast<long long>(now.value),
+                     now.condition);
+            }
+        }
+    }
+    AcquireSRWLockExclusive(&lock_);
+    temper_ = now;
+    temperNew_ = true;
+    ReleaseSRWLockExclusive(&lock_);
+}
+
+void GameActions::DoCash(std::uint64_t amount) {
+    if (!CanCash()) return;
+    const std::uintptr_t ped = Ped();
+    if (ped == 0) return Note("Add cash: no player");
+    const std::uint32_t id = *reinterpret_cast<const std::uint32_t*>(ped + 0x9C);
+    if ((id & 0x1FFFF) == 0x1FFFF) return Note("Add cash: the player has no id yet");
+    using OwnerFn = std::uintptr_t (*)(std::uint32_t);
+    const std::uintptr_t owner = reinterpret_cast<OwnerFn>(image_.base + kInventoryOwnerRva)(id);
+    if (!Plausible(owner)) return Note("Add cash: this character has no inventory");
+    const std::uintptr_t wallet = *reinterpret_cast<const std::uintptr_t*>(owner + kWalletAt);
+    if (!Plausible(wallet)) return Note("Add cash: this character has no story wallet");
+    const std::uint32_t none = *reinterpret_cast<const std::uint32_t*>(image_.base + kNoTransactionRva);
+    std::uint32_t done = none;
+    std::uint8_t flag = 0;
+    using AddFn = void (*)(std::uintptr_t, std::uint32_t*, std::uint32_t, std::uint64_t, std::uint32_t, std::uint8_t*);
+    reinterpret_cast<AddFn>(image_.base + kAddCashRva)(wallet, &done, kCashKind, amount, kCashReason, &flag);
+    if (done == none) return Note("Add cash: the wallet refused");
+    Note("Add cash: added", static_cast<long long>(amount));
+}
+
+void GameActions::DoPaint(const float rgb[3], bool quiet) {
+    if (!CanPaint()) return;
+    const std::uintptr_t vehicle = PlayerVehicle();
+    if (vehicle == 0) {
+        if (!quiet) Note("Paint: you're not in a vehicle");
+        return;
+    }
+    const std::uintptr_t body = *reinterpret_cast<const std::uintptr_t*>(vehicle + kBodyAt);
+    if (!Plausible(body)) {
+        if (!quiet) Note("Paint: this vehicle has no body to paint");
+        return;
+    }
+    using PaintFn = std::uintptr_t (*)(std::uintptr_t);
+    const std::uintptr_t paint = reinterpret_cast<PaintFn>(image_.base + kPaintRva)(body);
+    if (!Plausible(paint)) {
+        if (!quiet) Note("Paint: this vehicle can't be painted");
+        return;
+    }
+    float color[3];
+    for (int i = 0; i < 3; ++i) color[i] = std::clamp(std::isfinite(rgb[i]) ? rgb[i] : 0.0f, 0.0f, 1.0f);
+    std::memcpy(reinterpret_cast<void*>(paint + kPrimaryAt), color, sizeof(color));
+    std::memcpy(reinterpret_cast<void*>(paint + kSecondaryAt), color, sizeof(color));
+    if (!quiet) Note("Paint: done");
+}
+
+// ViceX's thread: every object of the game's whose vtable is a type object's,
+// in the game's read-write memory, read a megabyte at a time (a page freed
+// meanwhile only fails the read).
+void GameActions::FindTrackerTypes() {
+    const ULONGLONG started = GetTickCount64();
+    std::uint64_t vtables[2] = {};
+    for (int i = 0; i < 2; ++i) vtables[i] = image_.base + kTypeVtableRvas[i];
+    std::vector<std::uint32_t> keys;
+    std::size_t types = 0;
+    std::uint64_t scanned = 0;
+    constexpr std::size_t kChunk = 1u << 20;
+    std::vector<std::uint64_t> buffer(kChunk / 8 + 2);
+    const HANDLE self = GetCurrentProcess();
+    MEMORY_BASIC_INFORMATION info{};
+    for (std::uintptr_t at = 0x10000;
+         !stopping_.load() && at < 0x7FFFFFFF0000ull && VirtualQuery(reinterpret_cast<void*>(at), &info, sizeof(info));) {
+        const auto start = reinterpret_cast<std::uintptr_t>(info.BaseAddress);
+        const std::uintptr_t end = start + info.RegionSize;
+        if (end <= at) break;
+        at = end;
+        if (info.State != MEM_COMMIT || info.Type == MEM_IMAGE || (info.Protect & 0xFF) != PAGE_READWRITE ||
+            (info.Protect & (PAGE_GUARD | PAGE_NOCACHE | PAGE_WRITECOMBINE)) != 0) {
+            continue;
+        }
+        if (reinterpret_cast<std::uintptr_t>(buffer.data()) >= start && reinterpret_cast<std::uintptr_t>(buffer.data()) < end) {
+            continue;  // ViceX's own copy
+        }
+        for (std::uintptr_t from = start; from < end; from += kChunk) {
+            // 16 bytes more than a chunk: a type object starting at its end is read whole.
+            const std::size_t want = static_cast<std::size_t>(std::min<std::uintptr_t>(kChunk + 16, end - from));
+            SIZE_T got = 0;
+            if (!ReadProcessMemory(self, reinterpret_cast<const void*>(from), buffer.data(), want, &got) || got < 16) continue;
+            scanned += got;
+            const std::size_t words = got / 8;
+            const std::size_t starts = std::min<std::size_t>(words, kChunk / 8);
+            for (std::size_t i = 0; i < starts && i + 1 < words; ++i) {
+                if (buffer[i] != vtables[0] && buffer[i] != vtables[1]) continue;
+                ++types;
+                const auto key = static_cast<std::uint32_t>(buffer[i + 1]);
+                const auto type = static_cast<std::uint32_t>(buffer[i + 1] >> 32);
+                if (type == kAdvancedTracker && std::find(keys.begin(), keys.end(), key) == keys.end()) keys.push_back(key);
+            }
+        }
+    }
+    char line[200];
+    std::snprintf(line, sizeof(line),
+                  "Remove tracker: %zu item types in %llu MB of the game's memory, %zu of them trackers (%llu ms)", types,
+                  static_cast<unsigned long long>(scanned >> 20), keys.size(),
+                  static_cast<unsigned long long>(GetTickCount64() - started));
+    Note(line);
+    if (stopping_.load()) return;
+    if (keys.empty()) {
+        // Not loaded yet (or not found): looked for again next time.
+        Note("Remove tracker: the game's tracker type wasn't found; load the story and try again");
+        trackerTypes_ = kTypesUnknown;
+        return;
+    }
+    AcquireSRWLockExclusive(&lock_);
+    trackerKeys_ = std::move(keys);
+    ReleaseSRWLockExclusive(&lock_);
+    trackerTypes_ = kTypesKnown;
+    Request r;
+    r.kind = Kind::Tracker;
+    Ask(r);
+}
+
+void GameActions::DoTracker() {
+    if (!CanRemoveTracker() || trackerTypes_.load() != kTypesKnown) return;
+    const std::uintptr_t vehicle = PlayerVehicle();
+    if (vehicle == 0) return Note("Remove tracker: you're not in a vehicle");
+    std::vector<std::uint32_t> keys;
+    AcquireSRWLockExclusive(&lock_);
+    keys = trackerKeys_;
+    ReleaseSRWLockExclusive(&lock_);
+    const std::uint32_t id = *reinterpret_cast<const std::uint32_t*>(vehicle + 0x9C);
+    using ItemsFn = std::uintptr_t (*)(std::uint32_t);
+    const std::uintptr_t items = reinterpret_cast<ItemsFn>(image_.base + kVehicleItemsRva)(id);
+    if (!Plausible(items)) return Note("Remove tracker: this vehicle has no items");
+    const std::uint32_t count = std::min<std::uint32_t>(*reinterpret_cast<const std::uint32_t*>(items + kItemCountAt), 0x200);
+    const std::uintptr_t list = *reinterpret_cast<const std::uintptr_t*>(items + kItemsAt);
+    if (count == 0 || !Plausible(list)) return Note("Remove tracker: this vehicle has no tracker");
+    // The handles first: each removal shifts the list.
+    std::vector<std::uint32_t> handles;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const std::uintptr_t item = *reinterpret_cast<const std::uintptr_t*>(list + i * 8);
+        if (!Plausible(item)) continue;
+        const std::uint32_t key = *reinterpret_cast<const std::uint32_t*>(item + 0x20);
+        if (std::find(keys.begin(), keys.end(), key) == keys.end()) continue;
+        const std::uintptr_t inner = *reinterpret_cast<const std::uintptr_t*>(item + 0x10);
+        if (Plausible(inner)) handles.push_back(*reinterpret_cast<const std::uint32_t*>(inner + 0xC));
+    }
+    if (handles.empty()) return Note("Remove tracker: this vehicle has no tracker");
+    using RemoveFn = void (*)(std::uintptr_t, std::uint32_t);
+    for (std::uint32_t handle : handles) reinterpret_cast<RemoveFn>(image_.base + kRemoveItemRva)(items, handle);
+    using ChangedFn = void (*)(std::uintptr_t, std::uintptr_t, std::uint32_t, std::uintptr_t);
+    reinterpret_cast<ChangedFn>(image_.base + kItemsChangedRva)(items + 0x10, vehicle, 0xB, items + 0x60);
+    Note("Remove tracker: removed", static_cast<long long>(handles.size()));
+}
+
+// ---------- Make it mine (worldsmith's) ----------
+
+namespace {
+template <class T>
+bool ReadAt(std::uintptr_t at, T& out) {
+    return ReadMemory(at, &out, sizeof(T)) == sizeof(T);
+}
+
+// joaat("slotid_vehicle_<n>"), n from 0 to 39.
+std::uint32_t VehicleSlot(int n) {
+    static const std::array<std::uint32_t, kVehicleSlots> slots = [] {
+        std::array<std::uint32_t, kVehicleSlots> s{};
+        for (int i = 0; i < kVehicleSlots; ++i) s[i] = Joaat("slotid_vehicle_" + std::to_string(i));
+        return s;
+    }();
+    return slots[n];
+}
+
+int SlotNumber(std::uint32_t slot) {
+    for (int n = 0; n < kVehicleSlots; ++n) {
+        if (VehicleSlot(n) == slot) return n;
+    }
+    return -1;
+}
+
+}  // namespace
+
+const GameActions::StoreItem* GameActions::FindItem(const std::vector<StoreItem>& store, std::uintptr_t item) {
+    for (const auto& s : store) {
+        if (s.item == item) return &s;
+    }
+    return nullptr;
+}
+
+// An item and everything under it, the deepest first (as worldsmith drops them).
+void GameActions::Descendants(const std::vector<StoreItem>& store, std::uintptr_t root, std::vector<const StoreItem*>& out,
+                              int depth) {
+    if (depth > 8) return;
+    for (const auto& s : store) {
+        if (s.parent == root && s.item != root) Descendants(store, s.item, out, depth + 1);
+    }
+    if (const auto* self = FindItem(store, root)) out.push_back(self);
+}
+
+std::uintptr_t GameActions::Inventory() {
+    const std::uintptr_t ped = Ped();
+    std::uint32_t id = 0;
+    if (ped == 0 || !ReadAt(ped + 0x9C, id) || (id & 0x1FFFF) == 0x1FFFF) return 0;
+    using OwnerFn = std::uintptr_t (*)(std::uint32_t);
+    const std::uintptr_t owner = reinterpret_cast<OwnerFn>(image_.base + kInventoryOwnerRva)(id);
+    return Plausible(owner) ? owner : 0;
+}
+
+bool GameActions::ReadStore(std::uintptr_t inventory, std::vector<StoreItem>& out) {
+    out.clear();
+    std::uintptr_t store = 0, table = 0;
+    std::uint32_t groups = 0;
+    if (!ReadAt(inventory + kStoreAt, store) || !Plausible(store) || !ReadAt(store + kGroupsAt, groups) ||
+        !ReadAt(store + kTableAt, table) || !Plausible(table)) {
+        return false;
+    }
+    std::uint8_t group[kGroupSize];
+    for (std::uint32_t g = 0; g < std::min<std::uint32_t>(groups, 0x1000); ++g) {
+        if (ReadMemory(table + static_cast<std::uintptr_t>(g) * kGroupSize, group, sizeof(group)) != sizeof(group)) continue;
+        for (int j = 0; j < 16; ++j) {
+            if ((group[j] & 0x80) != 0) continue;
+            StoreItem s;
+            std::memcpy(&s.item, group + 0x20 + j * 0x18, sizeof(s.item));
+            std::uintptr_t type = 0;
+            if (!Plausible(s.item) || !ReadAt(s.item + kParentAt, s.parent) || !ReadAt(s.item + kTypeAt, type) ||
+                !ReadAt(s.item + kSlotAt, s.slot)) {
+                continue;
+            }
+            if (Plausible(type)) ReadAt(type + 8, s.kind);
+            out.push_back(s);
+        }
+    }
+    return true;
+}
+
+bool GameActions::MakeItem(std::uintptr_t inventory, std::uint32_t kind, std::uintptr_t parent, std::uint32_t slot,
+                           std::string& why) {
+    alignas(16) std::uint8_t key[16] = {};
+    if (ReadMemory(parent + kKeyAt, key, sizeof(key)) != sizeof(key)) {
+        why = "the item to put it in couldn't be read";
+        return false;
+    }
+    using BeginFn = std::uintptr_t (*)(std::uintptr_t, std::uint32_t, std::uint32_t, std::uint32_t);
+    std::uintptr_t transaction = reinterpret_cast<BeginFn>(image_.base + kBeginRva)(inventory, kMakeReason, 0, 0);
+    if (transaction == 0) {
+        why = "the inventory refused to begin";
+        return false;
+    }
+    alignas(16) std::uint8_t request[0x240] = {};
+    alignas(16) std::uint8_t made[16] = {};
+    using RequestFn = void (*)(void*, std::uint32_t, std::uint32_t, const void*, std::uint32_t, std::uint32_t,
+                               std::uint32_t, void*, std::uint64_t, std::uint32_t);
+    reinterpret_cast<RequestFn>(image_.base + kRequestRva)(request, kind, 1, key, slot, 0, kMakeReason, made, 0, 1);
+    using AddFn = bool (*)(std::uintptr_t, void*, std::uint32_t);
+    const bool added = reinterpret_cast<AddFn>(image_.base + kAddRequestRva)(transaction, request, 0);
+    reinterpret_cast<void (*)(void*)>(image_.base + kEndRequestRva)(request);
+    std::uint32_t none = 0;
+    using CommitFn = void (*)(std::uintptr_t, std::uint32_t*, std::uintptr_t*);
+    reinterpret_cast<CommitFn>(image_.base + kCommitRva)(inventory, &none, &transaction);
+    if (!added) why = "the inventory refused the new item";
+    return added;
+}
+
+bool GameActions::DropItem(std::uintptr_t inventory, std::uintptr_t item, std::uint32_t kind, std::string& why) {
+    alignas(16) std::uint8_t op[0x40] = {};
+    std::uint64_t owner = 0;
+    if (ReadMemory(item + kKeyAt, op + 0x18, 16) != 16 || !ReadAt(item + 0x18, owner)) {
+        why = "an item couldn't be read";
+        return false;
+    }
+    const std::uint32_t reason = kDropReason;
+    std::memcpy(op + 0x10, &reason, sizeof(reason));
+    std::memcpy(op + 0x28, &owner, sizeof(owner));
+    std::memcpy(op + 0x30, &kind, sizeof(kind));
+    using BeginFn = std::uintptr_t (*)(std::uintptr_t, std::uint32_t, std::uint32_t, std::uint32_t);
+    std::uintptr_t transaction = reinterpret_cast<BeginFn>(image_.base + kBeginRva)(inventory, kDropReason, 0, 0);
+    if (transaction == 0) {
+        why = "the inventory refused to begin";
+        return false;
+    }
+    using DropFn = bool (*)(std::uintptr_t, void*, std::uint32_t);
+    const bool dropped = reinterpret_cast<DropFn>(image_.base + kDropRva)(transaction, op, 0);
+    std::uint32_t none = 0;
+    using CommitFn = void (*)(std::uintptr_t, std::uint32_t*, std::uintptr_t*);
+    reinterpret_cast<CommitFn>(image_.base + kCommitRva)(inventory, &none, &transaction);
+    if (!dropped) why = "the inventory refused to drop an item";
+    return dropped;
+}
+
+void GameActions::DoOwn() {
+    if (!CanOwn()) return;
+    if (own_.step != kOwnOff) return Note("Make it mine: still busy with the last vehicle");
+    Refs refs;
+    const std::uintptr_t vehicle = PlayerVehicle();
+    if (vehicle == 0 || !CarRef(refs)) return Note("Make it mine: you're not in a vehicle");
+    // The model: the hash of its name at +0x68 of its model info (+0x20),
+    // named by vehicles.txt.
+    std::uintptr_t info = 0;
+    std::uint32_t modelHash = 0;
+    if (!ReadAt(vehicle + 0x20, info) || !Plausible(info) || !ReadAt(info + 0x68, modelHash)) {
+        return Note("Make it mine: this vehicle's model couldn't be read");
+    }
+    std::string model;
+    AcquireSRWLockShared(&lock_);
+    const auto named = std::lower_bound(vehicleNames_.begin(), vehicleNames_.end(), std::make_pair(modelHash, std::string()));
+    if (named != vehicleNames_.end() && named->first == modelHash) model = named->second;
+    ReleaseSRWLockShared(&lock_);
+    if (model.empty()) return NoteHex("Make it mine: this vehicle's model isn't in vehicles.txt (its hash)", modelHash);
+
+    // The character being played.
+    std::uint64_t out[4] = {};
+    if (!Native(native::kGetPlayerIndex, nullptr, 0, out)) return Note("Make it mine: no player");
+    const std::uint64_t player[1] = {out[0] & 0xFFFFFFFFu};
+    std::memset(out, 0, sizeof(out));
+    if (!Native(native::kPlayerCharacterHash, player, 1, out)) return Note("Make it mine: no player character");
+    const auto character = static_cast<std::uint32_t>(out[0]);
+    if (character != kJason && character != kLucia) return Note("Make it mine: you're not playing Jason or Lucia");
+
+    // Their inventory: the personal storage, the cars in it, the active one.
+    const std::uintptr_t inventory = Inventory();
+    std::vector<StoreItem> store;
+    if (inventory == 0 || !ReadStore(inventory, store)) return Note("Make it mine: the character's inventory couldn't be read");
+    std::uintptr_t storage = 0;
+    for (const auto& s : store) {
+        if (s.kind == kPersonalStorage) {
+            storage = s.item;
+            break;
+        }
+    }
+    if (storage == 0) return Note("Make it mine: no personal storage");
+    const StoreItem* active = nullptr;
+    bool taken[kVehicleSlots] = {};
+    for (const auto& s : store) {
+        if (s.parent != storage || s.kind == 0) continue;
+        const int n = SlotNumber(s.slot);
+        if (n < 0) continue;
+        taken[n] = true;
+        std::uint32_t whose = 0;
+        if (active == nullptr && ReadAt(s.item + kDataAt + 8, whose) && whose == character) active = &s;
+    }
+
+    // The car's record id: the decorator worldsmith keeps on it, or a new one.
+    const std::uint64_t ask[3] = {refs.car[0], refs.car[1], kRecordDecor};
+    std::uint32_t id = 0;
+    std::memset(out, 0, sizeof(out));
+    if (Native(native::kDecorExistOn, ask, 3, out) && (out[0] & 0xFF) != 0) {
+        std::memset(out, 0, sizeof(out));
+        if (Native(native::kDecorGetInt, ask, 3, out)) id = static_cast<std::uint32_t>(out[0]);
+    }
+    if (id == 0) {
+        FILETIME now{};
+        GetSystemTimeAsFileTime(&now);
+        const std::uint64_t ticks = (static_cast<std::uint64_t>(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+        id = static_cast<std::uint32_t>(ticks / 10000000ull - 11644473600ull) | 1u;
+        const std::uint64_t set[4] = {refs.car[0], refs.car[1], kRecordDecor, id};
+        Native(native::kDecorSetInt, set, 4, nullptr);
+    }
+
+    Owning job;
+    job.car[0] = refs.car[0];
+    job.car[1] = refs.car[1];
+    job.character = character;
+    job.id = id;
+    job.model = model;
+    CarRecord mine;
+    mine.parent = storage;
+    mine.kind = Joaat("vehiclespec_" + model + "_base_spec_item");
+    mine.active = 1;
+    CarRecord parked;
+    std::vector<const StoreItem*> drop;
+    if (active != nullptr) {
+        // The old active car goes to a free garage spot, with its parts and data.
+        parked.kind = active->kind;
+        if (ReadMemory(active->item + kDataAt, parked.data, sizeof(parked.data)) != sizeof(parked.data)) {
+            return Note("Make it mine: the active car's record couldn't be read");
+        }
+        std::memcpy(&job.oldId, parked.data + 0xC, sizeof(job.oldId));
+        if (job.oldId == id) {
+            MakeMine(refs.car);
+            return Note(("Make it mine: " + model + " is already your active car").c_str());
+        }
+        for (const auto& s : store) {
+            if (s.parent == active->item) parked.parts.emplace_back(s.slot, s.kind);
+        }
+        // Garages: items of type "garage_<n>" (n from 1 to 9, how many cars
+        // it takes); the property is the type of the garage's grandparent.
+        // Their spots: 0 in a garage for one, 1 to n-1 in the others.
+        struct Garage {
+            std::uint32_t property = 0;
+            int size = 0;
+            std::uintptr_t item = 0;
+        };
+        std::vector<Garage> garages;
+        for (const auto& s : store) {
+            for (int n = 1; n <= 9; ++n) {
+                if (s.kind != Joaat("garage_" + std::to_string(n))) continue;
+                Garage g;
+                g.item = s.item;
+                g.size = n;
+                const StoreItem* up = FindItem(store, s.parent);
+                const StoreItem* top = up != nullptr ? FindItem(store, up->parent) : nullptr;
+                g.property = top != nullptr ? top->kind : 0;
+                garages.push_back(g);
+            }
+        }
+        std::sort(garages.begin(), garages.end(), [](const Garage& a, const Garage& b) {
+            return a.property != b.property ? a.property < b.property : a.size != b.size ? a.size < b.size : a.item < b.item;
+        });
+        const Garage* home = nullptr;
+        int spot = -1;
+        for (const auto& g : garages) {
+            for (int at = g.size == 1 ? 0 : 1; at < g.size && home == nullptr; ++at) {
+                bool used = false;
+                for (const auto& s : store) used = used || (s.parent == g.item && SlotNumber(s.slot) == at);
+                if (!used) {
+                    home = &g;
+                    spot = at;
+                }
+            }
+            if (home != nullptr) break;
+        }
+        if (home == nullptr) return Note("Make it mine: your garage is full; free a spot for your current car first, then try again");
+        parked.parent = home->item;
+        parked.slot = VehicleSlot(spot);
+        parked.data[0x1C] = 0x30;
+        parked.data[0x1D] &= static_cast<std::uint8_t>(~8u);
+        std::memcpy(parked.data + 0x20, &home->property, sizeof(home->property));
+        parked.active = 0;
+        mine.slot = active->slot;
+        char where[96];
+        std::snprintf(where, sizeof(where), "; the old one is parked at spot %d of garage 0x%x", spot, home->property);
+        job.parked = where;
+        Descendants(store, active->item, drop, 0);
+    } else {
+        int n = character == kJason ? 1 : 2;
+        if (taken[n]) {
+            n = -1;
+            for (int i = 0; i < kVehicleSlots && n < 0; ++i) n = taken[i] ? -1 : i;
+        }
+        if (n < 0) return Note("Make it mine: the personal storage is full");
+        mine.slot = VehicleSlot(n);
+    }
+
+    // Its trackers off, and the game's record of it (before anything changes).
+    if (CanRemoveTracker()) {
+        if (trackerTypes_.load() == kTypesKnown) {
+            DoTracker();
+        } else {
+            RemoveTracker();
+        }
+    }
+    const std::uint64_t make[3] = {refs.car[0], refs.car[1], 1};
+    std::memset(out, 0, sizeof(out));
+    if (!Native(native::kVehicleRecord, make, 3, out) || static_cast<std::uint32_t>(out[0]) == 0) {
+        return Note("Make it mine: the game made no record of this car (50 in use?)");
+    }
+    job.record = static_cast<std::uint32_t>(out[0]);
+    const std::uint32_t end = kRecordEnd;
+    std::memcpy(mine.data + 0x8, &character, 4);
+    std::memcpy(mine.data + 0xC, &id, 4);
+    std::memcpy(mine.data + 0x18, &job.record, 4);
+    mine.data[0x1C] = 0x30;
+    mine.data[0x1D] = 8;
+    std::memcpy(mine.data + 0x2C, &end, 4);
+    mine.data[0x30] = 1;
+
+    // The old record goes (its parts first); then the parked one and the new
+    // one are made, over the next frames.
+    for (const StoreItem* item : drop) {
+        std::string why;
+        if (!DropItem(inventory, item->item, item->kind, why)) return Note(("Make it mine: the old record: " + why).c_str());
+    }
+    if (active != nullptr) job.make.push_back(parked);
+    job.make.push_back(mine);
+    job.step = kOwnMake;
+    job.next = GetTickCount64();
+    own_ = std::move(job);
+    owning_ = true;
+}
+
+void GameActions::StepOwn() {
+    if (own_.step == kOwnOff) return;
+    const ULONGLONG now = GetTickCount64();
+    if (now < own_.next) return;
+    const std::uintptr_t inventory = Inventory();
+    std::vector<StoreItem> store;
+    if (inventory == 0 || !ReadStore(inventory, store)) return StopOwn("the character's inventory went away");
+    const CarRecord& r = own_.make[own_.at];
+    const bool parking = own_.at + 1 < own_.make.size();
+    std::string why;
+    switch (own_.step) {
+        case kOwnMake:
+            own_.before.clear();
+            for (const auto& s : store) own_.before.push_back(s.item);
+            std::sort(own_.before.begin(), own_.before.end());
+            if (!MakeItem(inventory, r.kind, r.parent, r.slot, why)) {
+                return StopOwn(parking ? why + " (the old car's record is gone)" : why);
+            }
+            own_.step = kOwnWait;
+            own_.tries = 0;
+            own_.next = now + 100;
+            return;
+        case kOwnWait:
+            for (const auto& s : store) {
+                if (s.parent == r.parent && s.slot == r.slot &&
+                    !std::binary_search(own_.before.begin(), own_.before.end(), s.item)) {
+                    own_.made = s.item;
+                    own_.step = kOwnSettle;
+                    own_.next = now + 500;
+                    return;
+                }
+            }
+            if (++own_.tries >= 30) {
+                return StopOwn(parking ? "the parked car's item did not appear (the old car's record is gone)"
+                                       : "the car's item did not appear");
+            }
+            own_.next = now + 100;
+            return;
+        case kOwnSettle: {
+            const StoreItem* made = FindItem(store, own_.made);
+            if (made == nullptr || made->parent != r.parent) return StopOwn("the car's item went away");
+            for (const auto& part : r.parts) {
+                bool has = false;
+                for (const auto& s : store) has = has || (s.parent == own_.made && s.slot == part.first);
+                if (!has) MakeItem(inventory, part.second, own_.made, part.first, why);
+            }
+            std::memcpy(reinterpret_cast<void*>(own_.made + kDataAt), r.data, sizeof(r.data));
+            *reinterpret_cast<volatile std::uint8_t*>(own_.made + kActiveAt) = r.active;
+            own_.made = 0;
+            if (++own_.at < own_.make.size()) {
+                own_.step = kOwnMake;
+                own_.next = now;
+                return;
+            }
+            return FinishOwn();
+        }
+        default:
+            return StopOwn("lost its place");
+    }
+}
+
+void GameActions::FinishOwn() {
+    const std::uint64_t car[2] = {own_.car[0], own_.car[1]};
+    const std::uint64_t mark[4] = {car[0], car[1], kPlayersDecor, 1};
+    Native(native::kDecorSetBool, mark, 4, nullptr);
+    const std::uint64_t who = own_.character == kJason ? kJasonCars : kLuciaCars;
+    const std::uint64_t give[3] = {who, car[0], car[1]};
+    Native(native::kCharacterVehicle, give, 3, nullptr);
+    for (std::uint64_t state : {9u, 7u, 8u}) {
+        const std::uint64_t args[2] = {who, state};
+        Native(native::kCharacterVehicleState, args, 2, nullptr);
+    }
+    const std::uint64_t on[2] = {who, 1};
+    Native(native::kCharacterVehicleOn, on, 2, nullptr);
+    MakeMine(car);
+    // The old car's copy in the street goes: the garage has it now.
+    int sent = 0;
+    if (own_.oldId != 0) {
+        Refs refs;
+        std::array<Around, 64> around{};
+        const int n = LookAround(refs, true, 1000.0f, around.data(), static_cast<int>(around.size()));
+        for (int i = 0; i < n; ++i) {
+            const std::uint64_t* ref = around[i].ref;
+            if (ref[0] == car[0] && ref[1] == car[1]) continue;
+            std::uint64_t out[4] = {};
+            const std::uint64_t ask[3] = {ref[0], ref[1], kRecordDecor};
+            if (!Native(native::kDecorExistOn, ask, 3, out) || (out[0] & 0xFF) == 0) continue;
+            std::memset(out, 0, sizeof(out));
+            if (!Native(native::kDecorGetInt, ask, 3, out) || static_cast<std::uint32_t>(out[0]) != own_.oldId) continue;
+            const std::uint64_t mission[4] = {ref[0], ref[1], 1, 1};
+            Native(native::kSetEntityAsMissionEntity, mission, 4, nullptr);
+            alignas(16) std::uint64_t gone[2] = {ref[0], ref[1]};
+            const std::uint64_t del[1] = {reinterpret_cast<std::uint64_t>(gone)};
+            if (Native(native::kDeleteVehicle, del, 1, nullptr)) ++sent;
+        }
+    }
+    char line[320];
+    std::snprintf(line, sizeof(line), "Make it mine: %s is your active car (record 0x%x, %d old car(s) sent away)%s",
+                  own_.model.c_str(), own_.record, sent, own_.parked.c_str());
+    Note(line);
+    own_ = Owning{};
+    owning_ = false;
+}
+
+void GameActions::StopOwn(const std::string& why) {
+    Note(("Make it mine: " + why).c_str());
+    own_ = Owning{};
+    owning_ = false;
+}
+
+// ---------- People (run in a script thread) ----------
+
+void GameActions::SpawnPerson(bool likeNearest) {
+    if (!CanSpawnPeople()) return;
+    Request r;
+    r.kind = Kind::Person;
+    r.number = likeNearest ? 1 : 0;
+    AcquireSRWLockExclusive(&lock_);
+    if (scriptQueue_.size() < 8) scriptQueue_.push_back(r);
+    scriptAsked_ = static_cast<int>(scriptQueue_.size());
+    ReleaseSRWLockExclusive(&lock_);
+}
+
+void GameActions::SpawnGuard(std::uint64_t model, std::uint32_t weapon) {
+    if (!CanSpawnPeople() || model == 0) return;
+    if (guardCount_.load() >= kMostGuards) {
+        Note("Bodyguards: you have the most there can be", kMostGuards);
+        return;
+    }
+    Request r;
+    r.kind = Kind::Person;
+    r.number = 2;
+    r.value = model;
+    std::memcpy(&r.place[0], &weapon, sizeof(weapon));
+    AcquireSRWLockExclusive(&lock_);
+    if (scriptQueue_.size() < 8) scriptQueue_.push_back(r);
+    scriptAsked_ = static_cast<int>(scriptQueue_.size());
+    ReleaseSRWLockExclusive(&lock_);
+}
+
+void GameActions::ScriptWork() {
+    std::vector<Request> asked;
+    AcquireSRWLockExclusive(&lock_);
+    asked.swap(scriptQueue_);
+    scriptAsked_ = 0;
+    ReleaseSRWLockExclusive(&lock_);
+    if (!toldScript_) {
+        toldScript_ = true;
+        std::uint64_t id[4] = {};
+        Native(native::kGetIdOfThisThread, nullptr, 0, id);
+        Note("Script hook: ViceX's work ran inside the game's script thread", static_cast<long long>(id[0] & 0xFFFFFFFFu));
+    }
+    for (const auto& r : asked) {
+        if (r.kind != Kind::Person) continue;
+        std::uint32_t weapon = 0;
+        std::memcpy(&weapon, &r.place[0], sizeof(weapon));
+        DoPerson(r.number == 1, r.number == 2 ? r.value : 0, r.number == 2, weapon);
+    }
+}
+
+std::vector<std::uintptr_t> GameActions::PeopleOf(std::uint64_t key) {
+    Refs refs;
+    std::array<Around, 64> around{};
+    const int n = LookAround(refs, false, 15.0f, around.data(), static_cast<int>(around.size()));
+    std::vector<std::uintptr_t> out;
+    for (int i = 0; i < n; ++i) {
+        if (ModelOf(around[i].ref) == key) out.push_back(around[i].entity);
+    }
+    return out;
+}
+
+void GameActions::DoPerson(bool likeNearest, std::uint64_t model, bool guard, std::uint32_t weapon) {
+    Refs refs;
+    if (!PlayerRef(refs)) return Note(guard ? "Bodyguard: no player" : "Spawn person: no player");
+    if (personWatch_.load()) {
+        return Note(guard ? "Bodyguard: wait for the last one to appear" : "Spawn person: wait for the last one to appear");
+    }
+    std::uint64_t key = model;
+    if (key == 0 && likeNearest) {
+        std::array<Around, 32> around{};
+        const int n = LookAround(refs, false, 80.0f, around.data(), static_cast<int>(around.size()));
+        float best = 1e9f;
+        for (int i = 0; i < n; ++i) {
+            if (around[i].distance >= best) continue;
+            if (const std::uint64_t found = ModelOf(around[i].ref)) {
+                best = around[i].distance;
+                key = found;
+            }
+        }
+        if (key == 0) return Note("Spawn person: nobody near you to copy");
+    } else if (key == 0 && (key = ModelOf(refs.me)) == 0) {
+        return Note("Spawn person: your model couldn't be read");
+    }
+    // Three metres in front of the player, facing them.
+    const std::uint64_t ahead[4] = {refs.me[0], refs.me[1], PackXy(0.0f, 3.0f), FloatBits(0.0f)};
+    std::uint64_t at[4] = {};
+    if (!Native(native::kGetOffsetInWorldCoords, ahead, 4, at)) return Note("Spawn person: no place in front of you");
+    std::uint64_t heading[4] = {};
+    float facing = 180.0f;
+    if (Native(native::kGetEntityHeading, refs.me, 2, heading)) facing += AsFloat(heading[0]);
+    if (facing >= 360.0f) facing -= 360.0f;
+    std::vector<std::uintptr_t> before = PeopleOf(key);
+    // As the game's scripts call it (modpapi/scripthook-vi's notes): the
+    // model, the place (two slots), the heading, three flags of which the
+    // third is 1, a cell, a flag that is 1, a reference and a number.
+    std::uint64_t args[14] = {};
+    args[0] = key;
+    args[1] = at[0];
+    args[2] = at[1] & 0xFFFFFFFFu;
+    args[3] = FloatBits(facing);
+    args[6] = 1;
+    args[10] = 1;
+    std::uint64_t task[4] = {};
+    if (!Native(native::kCreatePedAsync, args, 14, task)) return Note("Spawn person: the game's ped native isn't there");
+    person_ = PersonWatch{key, task[0], std::move(before), frames_.load() + 30, GetTickCount64() + 15000, guard, weapon};
+    personWatch_ = true;
+    NoteHex(guard ? "Bodyguard: asked the game (model, task)" : "Spawn person: asked the game (model, task)", key, task[0]);
+}
+
+void GameActions::StepPerson(unsigned long long frame) {
+    if (!personWatch_.load() || frame < person_.next) return;
+    person_.next = frame + 30;
+    std::uintptr_t fresh = 0;
+    for (std::uintptr_t ped : PeopleOf(person_.key)) {
+        if (std::find(person_.before.begin(), person_.before.end(), ped) == person_.before.end()) {
+            fresh = ped;  // nearest first
+            break;
+        }
+    }
+    if (fresh != 0) {
+        personWatch_ = false;
+        if (person_.guard) {
+            MakeGuard(fresh, person_.weapon);
+        } else {
+            Note("Spawn person: someone of that model appeared in front of you", 1);
+        }
+    } else if (GetTickCount64() > person_.until) {
+        NoteHex(person_.guard ? "Bodyguard: nobody appeared within 15 s (model, task)"
+                              : "Spawn person: nobody appeared within 15 s (model, task)",
+                person_.key, person_.task);
+        if (person_.guard) Note("Bodyguard: nobody came, try again somewhere else");
+        personWatch_ = false;
+    }
+}
+
+void GameActions::StepWatch(unsigned long long frame) {
+    if (!Recent(watchAt_) || frame < nextWatch_) return;
+    nextWatch_ = frame + 2;
+    Refs refs;
+    std::vector<Seen> seen;
+    const float range = watchRange_.load();
+    const int what = watchWhat_.load();
+    PartnerRef(refs);
+    Around found[48];
+    for (int kind = 0; kind < 2; ++kind) {
+        const bool vehicles = kind == 1;
+        if ((what & (vehicles ? 2 : 1)) == 0) continue;
+        const int n = LookAround(refs, vehicles, range, found, 48);
+        for (int i = 0; i < n; ++i) {
+            const Around& a = found[i];
+            Seen s;
+            s.vehicle = vehicles;
+            s.entity = a.entity;
+            std::memcpy(s.world, a.at, sizeof(s.world));
+            s.distance = a.distance;
+            // A person's position is their hips; a vehicle's its middle. The
+            // screen place is worked out again from the camera when the ESP
+            // takes it (TakeSeen); the game's own projection is the fallback.
+            const float top = vehicles ? 1.3f : 0.85f, bottom = vehicles ? 0.7f : 1.0f;
+            s.onScreen = Project(a.at[0], a.at[1], a.at[2] + top, s.head) && Project(a.at[0], a.at[1], a.at[2] - bottom, s.foot);
+            std::uint64_t health[4] = {}, most[4] = {};
+            const std::uint64_t mostArgs[3] = {a.ref[0], a.ref[1], 0};
+            if (Native(native::kGetEntityHealth, a.ref, 2, health) && Native(native::kGetEntityMaxHealth, mostArgs, 3, most)) {
+                const float h = AsNumber(health[0]), m = AsNumber(most[0]);
+                if (h >= 0.0f && m > 0.0f) s.health = std::clamp(h / m, 0.0f, 1.0f);
+            }
+            std::uint64_t answer[4] = {};
+            if (vehicles) {
+                s.model = ModelOf(a.ref);
+                s.dead = Native(native::kIsEntityDead, a.ref, 2, answer) && (answer[0] & 0xFF) != 0;
+            } else {
+                s.partner = refs.partner[0] != 0 && a.ref[1] == refs.partner[1];
+                if (Native(native::kGetPedRelationshipGroupHash, a.ref, 2, answer)) {
+                    s.police = static_cast<std::uint32_t>(answer[0]) == kCopGroup;
+                }
+                const std::uint64_t fight[4] = {a.ref[0], a.ref[1], refs.me[0], refs.me[1]};
+                s.hostile = Native(native::kIsPedInCombat, fight, 4, answer) && (answer[0] & 0xFF) != 0;
+                const std::uint64_t dying[3] = {a.ref[0], a.ref[1], 1};
+                s.dead = Native(native::kIsPedDeadOrDying, dying, 3, answer) && (answer[0] & 0xFF) != 0;
+            }
+            seen.push_back(s);
+        }
+    }
+    AcquireSRWLockExclusive(&lock_);
+    seen_.swap(seen);
+    ReleaseSRWLockExclusive(&lock_);
+}
+
+void GameActions::StepForcefield(unsigned long long frame) {
+    if (!Recent(forceAt_) || frame < nextForce_) return;
+    nextForce_ = frame + 3;
+    Refs refs;
+    const float radius = forceRadius_.load(), strength = forceStrength_.load();
+    Around found[48];
+    for (int kind = 0; kind < 2; ++kind) {
+        const int n = LookAround(refs, kind == 1, radius, found, 48);
+        if (kind == 0) {
+            CarRef(refs);
+            PartnerRef(refs);
+        }
+        const float me[3] = {AsFloat(refs.pos[0]), AsFloat(refs.pos[0], 1), AsFloat(refs.pos[1])};
+        for (int i = 0; i < n; ++i) {
+            const std::uint64_t* e = found[i].ref;
+            if ((refs.car[0] != 0 && e[1] == refs.car[1]) || (refs.partner[0] != 0 && e[1] == refs.partner[1])) continue;
+            float dx = found[i].at[0] - me[0], dy = found[i].at[1] - me[1];
+            const float d = std::sqrt(dx * dx + dy * dy);
+            dx = d > 0.1f ? dx / d : 1.0f;
+            dy = d > 0.1f ? dy / d : 0.0f;
+            const std::uint64_t args[4] = {e[0], e[1], PackXy(dx * strength, dy * strength), FloatBits(strength * 0.3f)};
+            Native(native::kSetEntityVelocity, args, 4, nullptr);
+        }
+    }
+}
+
+bool GameActions::AimPoint(Refs& refs, float hit[3]) {
+    // From the camera, the way it looks, to whatever is there first.
+    std::uint64_t cam[4] = {}, rot[4] = {};
+    const std::uint64_t order[1] = {2};
+    if (!Native(native::kGetGameplayCamCoord, nullptr, 0, cam) || !Native(native::kGetGameplayCamRot, order, 1, rot)) {
+        return false;
+    }
+    const float from[3] = {AsFloat(cam[0]), AsFloat(cam[0], 1), AsFloat(cam[1])};
+    if (!Sane(from)) return false;
+    float dir[3];
+    CameraDirection(AsFloat(rot[0]), AsFloat(rot[1]), dir);
+    constexpr float kReach = 400.0f;
+    const float to[3] = {from[0] + dir[0] * kReach, from[1] + dir[1] * kReach, from[2] + dir[2] * kReach};
+    // Everything (-1), the player left out, 7 as the game's scripts pass.
+    const std::uint64_t probe[8] = {PackXy(from[0], from[1]), FloatBits(from[2]), PackXy(to[0], to[1]), FloatBits(to[2]),
+                                    0xFFFFFFFFu, refs.me[0], refs.me[1], 7};
+    std::uint64_t handle[4] = {};
+    if (!Native(native::kStartShapeTestNow, probe, 8, handle)) return false;
+    alignas(16) std::uint64_t hitFlag[4] = {}, end[4] = {}, normal[4] = {}, entity[4] = {};
+    const std::uint64_t ask[6] = {handle[0], reinterpret_cast<std::uint64_t>(hitFlag), reinterpret_cast<std::uint64_t>(end),
+                                  reinterpret_cast<std::uint64_t>(normal), reinterpret_cast<std::uint64_t>(entity), 0};
+    std::uint64_t status[4] = {};
+    if (!Native(native::kGetShapeTestResult, ask, 6, status)) return false;
+    if ((hitFlag[0] & 0xFF) == 0) return false;
+    float floats[8] = {};
+    std::memcpy(floats, end, sizeof(floats));
+    if (PointOnRay(from, dir, kReach, floats, hit)) return true;
+    if (!toldShot_) {
+        toldShot_ = true;
+        NoteHex("Shots: where the shot hit didn't check out (end, status)", end[0], end[1], end[2], status[0]);
+    }
+    return false;
+}
+
+void GameActions::StepShots(unsigned long long frame) {
+    const bool explode = Recent(shotAt_[kShotExplode]), fire = Recent(shotAt_[kShotFire]),
+               teleport = Recent(shotAt_[kShotTeleport]);
+    if ((!explode && !fire && !teleport) || frame < nextShot_) return;
+    Refs refs;
+    if (!PlayerRef(refs)) return;
+    // A shot: IS_PED_SHOOTING, or the weapon in hand's next-shot time moving.
+    std::uint64_t shooting[4] = {};
+    const bool byNative = Native(native::kIsPedShooting, refs.me, 2, shooting) && (shooting[0] & 0xFF) != 0;
+    const bool byTiming = ShotByTiming();
+    if (!byNative && !byTiming) return;
+    // One effect every few updates, however fast the weapon fires.
+    nextShot_ = frame + 4;
+    float hit[3] = {};
+    if (!AimPoint(refs, hit) && !AimedAtEntity(hit)) return;
+    if (explode) Explode(hit, explosionType_.load());
+    if (fire) Explode(hit, fireType_.load());
+    if (teleport) Place(CarRef(refs) ? refs.car : refs.me, PackXy(hit[0], hit[1]), FloatBits(hit[2] + 0.5f), false);
+}
+
+void GameActions::StepVitals(unsigned long long frame, bool always) {
+    const bool fill = Recent(vitalsAt_) && frame >= nextVitals_;
+    const bool read = (always || Recent(vitalsWatchAt_)) && frame >= nextVitalsRead_;
+    if (!fill && !read) return;
+    if (fill) nextVitals_ = frame + 15;
+    if (read) nextVitalsRead_ = frame + 15;
+    DoVitals(fill, read);
+}
+
+void GameActions::StepHorn() {
+    if (!Recent(hornAt_)) return;
+    Refs refs;
+    if (!CarRef(refs)) return;
+    const std::uint64_t ask[2] = {0, kHornControl};
+    std::uint64_t pressed[4] = {};
+    if (!Native(native::kIsControlPressed, ask, 2, pressed) || (pressed[0] & 0xFF) == 0) return;
+    std::uint64_t speed[4] = {};
+    if (!Native(native::kGetEntitySpeed, refs.car, 2, speed)) return;
+    const float now = AsFloat(speed[0]);
+    if (!std::isfinite(now) || now < 0.0f) return;
+    // About 18 m/s more each second the horn is held, up to 90 m/s.
+    const std::uint64_t set[4] = {refs.car[0], refs.car[1], FloatBits(std::min(now + 0.6f, 90.0f)), 0};
+    Native(native::kSetVehicleForwardSpeed, set, 4, nullptr);
+}
+
+void GameActions::StepArrest(unsigned long long frame) {
+    if (!Recent(arrestAt_) || frame < nextArrest_) return;
+    nextArrest_ = frame + 5;
+    Refs refs;
+    if (!PlayerRef(refs)) return;
+    std::uint64_t arrested[4] = {};
+    if (!Native(native::kIsPedBeingArrested, refs.me, 2, arrested) || static_cast<std::uint32_t>(arrested[0]) == 0) return;
+    Native(native::kResetPlayerArrestState, refs.me, 2, nullptr);
+    const std::uint64_t clear[4] = {refs.me[0], refs.me[1], 0, 0};
+    Native(native::kClearPedTasks, clear, 4, nullptr);
+    Native(native::kClearPlayerWantedLevel, refs.me, 2, nullptr);
+    Note("Never busted: an arrest was stopped");
+}
+
+void GameActions::StepAirJump() {
+    if (!Recent(airJumpAt_)) {
+        jumpHeld_ = false;
+        return;
+    }
+    const std::uint64_t ask[2] = {0, kJumpControl};
+    std::uint64_t pressed[4] = {};
+    const bool down = Native(native::kIsControlPressed, ask, 2, pressed) && (pressed[0] & 0xFF) != 0;
+    const bool pushed = down && !jumpHeld_;
+    jumpHeld_ = down;
+    if (!pushed) return;
+    Refs refs;
+    if (!PlayerRef(refs) || CarRef(refs)) return;
+    // In the air only: the first jump is the game's own.
+    std::uint64_t answer[4] = {};
+    const bool inAir = (Native(native::kIsEntityInAir, refs.me, 2, answer) && (answer[0] & 0xFF) != 0) ||
+                       (Native(native::kIsPedFalling, refs.me, 2, answer) && (answer[0] & 0xFF) != 0) ||
+                       (Native(native::kIsPedJumping, refs.me, 2, answer) && (answer[0] & 0xFF) != 0);
+    if (inAir) DoLaunch(refs, 9.0f, 3.0f);
+}
+
+std::uintptr_t GameActions::Ped() const {
+    const std::uintptr_t global = At(Site::PlayerPed);
+    if (global == 0) return 0;
+    const std::uintptr_t ped = *reinterpret_cast<const std::uintptr_t*>(global);
+    return ped > 0x10000 ? ped : 0;
+}
+
+bool GameActions::Native(std::uint64_t hash, const std::uint64_t* args, int count, std::uint64_t* out4) {
+    auto it = std::lower_bound(natives_.begin(), natives_.end(), std::make_pair(hash, std::uint32_t{0}));
+    if (it == natives_.end() || it->first != hash || count > 32) return false;
+    if (std::find(faulted_.begin(), faulted_.end(), hash) != faulted_.end()) return false;
+    Slots in{}, ret{};
+    for (int i = 0; i < count; ++i) in.v[i] = args[i];
+    CallContext context{in.v, ret.v, count, {}};
+    const std::uintptr_t handler = image_.base + it->second;
+    // The lock the handler takes, as it was, in case the native faults.
+    std::uintptr_t lock = HandlerLock(reinterpret_cast<const std::uint8_t*>(handler), 64, handler);
+    if (lock != nativeLock_) lock = 0;
+    flight_.hash = hash;
+    flight_.lock = lock;
+    flight_.word = lock != 0 ? *reinterpret_cast<const volatile std::uint64_t*>(lock) : 0;
+    flight_.count = lock != 0 ? *reinterpret_cast<const volatile std::int32_t*>(lock + 0x10) : 0;
+    flight_.on = true;
+    reinterpret_cast<NativeFn>(handler)(&context);
+    flight_.on = false;
+    if (out4 != nullptr) {
+        for (int i = 0; i < 4; ++i) out4[i] = ret.v[i];
+    }
+    return true;
+}
+
+int GameActions::ReadWanted(std::uintptr_t ped) {
+    using GetFn = std::uintptr_t (*)(std::uint32_t);
+    const std::uint32_t id = *reinterpret_cast<const std::uint32_t*>(ped + 0x9C);
+    const std::uintptr_t state = reinterpret_cast<GetFn>(At(Site::WantedGet))(id);
+    if (state < 0x10000) return -1;
+    return static_cast<int>(*reinterpret_cast<const std::uint32_t*>(state + sites_.Get(Site::WantedLevelAt)));
+}
+
+void GameActions::Perform(const Request& r) {
+    switch (r.kind) {
+        case Kind::Wanted: {
+            if (!CanWanted()) return;
+            const std::uintptr_t ped = Ped();
+            if (ped == 0) return Note("Wanted level: no player");
+            const int now = ReadWanted(ped);
+            if (now < 0) return Note("Wanted level: the player has no wanted state");
+            if (now != r.number) {
+                using SetFn = void (*)(std::uintptr_t, int, std::uint32_t, std::uint32_t, std::uint32_t);
+                // The flags the game's own two wanted cheats pass: (0,1,1) to raise, (1,1,1) to lower.
+                reinterpret_cast<SetFn>(At(Site::WantedSet))(ped, r.number, r.number < now ? 1u : 0u, 1u, 1u);
+            }
+            if (r.number == 0) {
+                // The HUD can keep its stars after the game's clear: reset the ped's wanted state too.
+                std::uint64_t me[4] = {};
+                if (Native(native::kPlayerPedId, nullptr, 0, me) && me[0] != 0) {
+                    Native(native::kClearPlayerWantedLevel, me, 2, nullptr);
+                }
+            }
+            wanted_ = ReadWanted(ped);
+            return;
+        }
+        case Kind::Heal: {
+            if (!CanHeal() || Ped() == 0) return;
+            // Cheat 2 of the game's table: health (it also repairs the player's vehicle).
+            const std::uintptr_t handler = *reinterpret_cast<const std::uintptr_t*>(At(Site::CheatTable) + 2 * 8);
+            if (handler < image_.base || handler >= image_.base + image_.size) return Note("Heal: the cheat table isn't what it should be");
+            static const std::uint32_t kHealth = 2;
+            reinterpret_cast<void (*)(const std::uint32_t*)>(At(Site::CheatDispatch))(&kHealth);
+            return;
+        }
+        case Kind::Weather: {
+            if (!CanWeather()) return;
+            const std::uint32_t count = *reinterpret_cast<const std::uint32_t*>(At(Site::Weather));
+            const std::uintptr_t types = *reinterpret_cast<const std::uintptr_t*>(At(Site::WeatherTypes));
+            if (count == 0 || count > 256 || types < 0x10000) return Note("Weather: the game's weather types aren't loaded yet");
+            for (std::uint32_t i = 0; i < count; ++i) {
+                if (*reinterpret_cast<const std::uint32_t*>(types + i * 0x38) == static_cast<std::uint32_t>(r.value)) {
+                    reinterpret_cast<void (*)(std::uint32_t, std::uint32_t)>(At(Site::WeatherForce))(i, 0);
+                    return;
+                }
+            }
+            return Note("Weather: the game has no weather of that name");
+        }
+        case Kind::WeatherFree:
+            if (CanWeather()) reinterpret_cast<void (*)()>(At(Site::WeatherClear))();
+            return;
+        case Kind::Teleport: {
+            Refs refs;
+            if (!CanTeleport() || !PlayerRef(refs)) return Note("Teleport: no player");
+            // A place is two slots: x and y, then z.
+            const std::uint64_t xy = FloatBits(r.place[0]) | (FloatBits(r.place[1]) << 32);
+            Place(CarRef(refs) ? refs.car : refs.me, xy, FloatBits(r.place[2]));
+            return;
+        }
+        case Kind::Waypoint: {
+            Refs refs;
+            std::uint64_t active[4] = {}, at[4] = {};
+            if (!CanTeleport() || !PlayerRef(refs)) return Note("Waypoint: no player");
+            if (!Native(native::kIsWaypointActive, nullptr, 0, active) || (active[0] & 0xFF) == 0) {
+                return Note("Waypoint: none set on the map");
+            }
+            if (!Native(native::kGetWaypointCoords, nullptr, 0, at)) return;
+            const std::uint64_t* who = CarRef(refs) ? refs.car : refs.me;
+            trip_ = WaypointTrip{};
+            trip_.on = true;
+            trip_.xy = at[0];
+            // The height is the low half of the second slot.
+            std::memcpy(&trip_.z, &at[1], sizeof(trip_.z));
+            trip_.knownZ = std::isfinite(trip_.z) && std::fabs(trip_.z) > 0.01f && trip_.z > -100.0f && trip_.z < 2000.0f;
+            trip_.entity[0] = who[0];
+            trip_.entity[1] = who[1];
+            trip_.next = frames_.load();
+            return;
+        }
+        case Kind::Spawn: {
+            if (!CanSpawn() || Ped() == 0) return Note("Spawn: no player");
+            // The function the game's vehicle cheats call with their model's key:
+            // sub rsp,28h; mov rcx,imm64; call rel32. Two or more must agree.
+            const std::uintptr_t table = At(Site::CheatTable);
+            std::uintptr_t target = 0;
+            int seen = 0;
+            for (int i = 0; i < 16; ++i) {
+                const std::uintptr_t h = *reinterpret_cast<const std::uintptr_t*>(table + i * 8);
+                if (h < image_.base || h + 19 > image_.base + image_.size) continue;
+                const auto* code = reinterpret_cast<const std::uint8_t*>(h);
+                const std::uint8_t start[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0xB9};
+                if (std::memcmp(code, start, sizeof(start)) != 0 || code[14] != 0xE8) continue;
+                const std::uintptr_t to = h + 19 + static_cast<std::int32_t>(U32(code + 15));
+                if (target != 0 && to != target) return Note("Spawn: the game's vehicle cheats call different functions");
+                target = to;
+                ++seen;
+            }
+            if (seen < 2 || target < image_.base || target >= image_.base + image_.size) {
+                return Note("Spawn: the game's vehicle spawn wasn't found");
+            }
+            reinterpret_cast<void (*)(std::uint64_t)>(target)(r.value);
+            // Found over the next seconds, once the game has made it.
+            spawning_.key = r.value;
+            spawning_.inside = r.number != 0;
+            spawning_.next = frames_.load() + 5;
+            spawning_.until = frames_.load() + 600;
+            return;
+        }
+        case Kind::Native: {
+            Refs refs;
+            if (!RunCall(r.call, refs) && r.call.log) NoteHex("native not called (no player or vehicle)", r.call.hash);
+            return;
+        }
+        case Kind::Info: {
+            Refs refs;
+            PlayerRef(refs);
+            CarRef(refs);
+            NoteHex("info: ped, player ref", Ped(), refs.me[0], refs.me[1]);
+            NoteHex("info: vehicle ref, player's vehicle global", refs.car[0], refs.car[1], PlayerVehicle());
+            LastCarRef(refs);
+            PositionOf(refs);
+            NoteHex("info: last vehicle ref, position", refs.last[0], refs.last[1], refs.pos[0], refs.pos[1]);
+            NoteHex("info: models (vehicle, last, spawned)", refs.car[0] ? ModelOf(refs.car) : 0,
+                    refs.last[0] ? ModelOf(refs.last) : 0, spawned_[0] ? ModelOf(spawned_) : 0);
+            return;
+        }
+        case Kind::Nearby:
+            DoNearby(static_cast<NearbyOp>(r.number), r.value != 0, r.place[0]);
+            return;
+        case Kind::Launch: {
+            Refs refs;
+            DoLaunch(refs, r.place[0], r.place[1]);
+            return;
+        }
+        case Kind::Vitals:
+            DoVitals(true, false);
+            return;
+        case Kind::Second:
+            DoSecond(r.number != 0);
+            return;
+        case Kind::BringLast:
+            DoBringLast();
+            return;
+        case Kind::Cash:
+            DoCash(r.value);
+            return;
+        case Kind::Paint:
+            DoPaint(r.place, r.number != 0);
+            return;
+        case Kind::Tracker:
+            DoTracker();
+            return;
+        case Kind::Own:
+            DoOwn();
+            return;
+        case Kind::Person:  // done in a script thread (ScriptWork)
+            return;
+        case Kind::Direct:
+            DoDirect(static_cast<DirectOp>(r.number), r.place, r.value);
+            return;
+        case Kind::Stats:
+            DoScanStats(r.number != 0);
+            return;
+        case Kind::Temper:
+            DoTemper(static_cast<TemperOp>(r.number), static_cast<int>(r.value));
+            return;
+        case Kind::SetStat: {
+            std::uint32_t prefix = 0;
+            std::memcpy(&prefix, &r.place[1], sizeof(prefix));
+            DoSetStat(static_cast<std::uint32_t>(r.value), static_cast<std::uint32_t>(r.value >> 32), prefix,
+                      r.number != 0, r.place[0]);
+            return;
+        }
+        case Kind::None:
+            return;
+    }
+}
+
+void GameActions::Work() {
+    std::array<Request, 32> asked{};
+    std::size_t count = 0;
+    AcquireSRWLockExclusive(&lock_);
+    count = queued_;
+    for (std::size_t i = 0; i < count; ++i) asked[i] = queue_[i];
+    queued_ = 0;
+    ReleaseSRWLockExclusive(&lock_);
+    for (std::size_t i = 0; i < count; ++i) Perform(asked[i]);
+
+    const unsigned long long frame = frames_.load();
+    if (keptCount_.load() > 0) {
+        std::array<NativeCall, 64> due{};
+        int dueCount = 0;
+        AcquireSRWLockExclusive(&lock_);
+        for (auto& k : kept_) {
+            if (k.id != 0 && frame >= k.last + static_cast<unsigned>(k.every)) {
+                k.last = frame;
+                due[dueCount++] = k.call;
+            }
+        }
+        ReleaseSRWLockExclusive(&lock_);
+        Refs refs;
+        for (int i = 0; i < dueCount; ++i) RunCall(due[i], refs);
+    }
+    if (!told_.exchange(true)) Note("Game actions: ViceX's first work ran on the game's thread");
+    LookForSpawned(frame);
+    StepWaypoint(frame);
+    StepSuperJump();
+    StepFly(frame);
+    StepWatch(frame);
+    StepForcefield(frame);
+    StepShots(frame);
+    StepVitals(frame, false);
+    StepHorn();
+    StepArrest(frame);
+    StepAirJump();
+    StepOwn();
+    StepPerson(frame);
+    StepDirect(frame);
+    StepGuards(frame);
+    StepPhysique(frame);
+    StepWeapons();
+    if (frame >= waypointAt_ + kWaypointEvery) {
+        waypointAt_ = frame;
+        std::uint64_t active[4] = {};
+        waypoint_ = Native(native::kIsWaypointActive, nullptr, 0, active) && (active[0] & 0xFF) != 0;
+    }
+    if (godOffAsked_.exchange(false) || (god_.load() && frame >= godAt_.load() + kGodEvery)) {
+        std::uint64_t me[4] = {};
+        if (CanGod() && Native(native::kPlayerPedId, nullptr, 0, me) && me[0] != 0) {
+            const std::uint64_t args[3] = {me[0], me[1], god_.load() ? 1u : 0u};
+            Native(native::kSetEntityInvincible, args, 3, nullptr);
+        }
+        godAt_ = frame;
+    }
+    if (CanWanted() && (wantedSample_.exchange(false) || keepWanted_.load() >= 0)) {
+        if (const std::uintptr_t ped = Ped()) {
+            const int level = ReadWanted(ped);
+            wanted_ = level;
+            const int keep = keepWanted_.load();
+            if (keep >= 0 && level >= 0 && level != keep) {
+                Request hold;
+                hold.kind = Kind::Wanted;
+                hold.number = keep;
+                Perform(hold);
+            }
+        }
+    }
+}
+
+}  // namespace vicex::gta6

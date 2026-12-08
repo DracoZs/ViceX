@@ -1,0 +1,232 @@
+// Builds the ViceX menu, runs the features that need to be applied every
+// frame, and saves the player's settings. Works with any game that implements IGame.
+#pragma once
+
+#include <array>
+#include <deque>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/IGame.h"
+#include "core/Input.h"
+#include "core/Menu.h"
+#include "core/PadInput.h"
+#include "core/Overlays.h"
+#include "core/Settings.h"
+
+namespace vicex {
+
+inline constexpr int kLocationSlots = 5;
+inline constexpr int kProfileSlots = 3;
+
+class Trainer {
+public:
+    explicit Trainer(IGame& game);
+
+    void OnAction(Action action, double nowMs);
+    // Call once per frame.
+    void Tick(double nowMs);
+
+    const Menu& GetMenu() const { return menu_; }
+
+    // The keyboard key that opens the menu, by name ("F5", "Insert"...). The
+    // player picks it in Settings; adapters map the name to their own key codes.
+    static const std::vector<std::string>& OpenKeyNames();
+    const std::string& OpenKeyName() const;
+    // The gamepad's open combo, picked in Settings.
+    PadOpen PadOpenCombo() const;
+    // Favorite shortcuts (Settings > Favorite shortcuts): a modifier and 1-9
+    // run that favorite without opening the menu. Off by default.
+    enum class FavoriteKeys { Off, Ctrl, Alt };
+    FavoriteKeys FavoriteShortcuts() const;
+    // Runs favorite number n (from 1), as its shortcut does.
+    void UseFavorite(int n, double nowMs);
+
+private:
+    struct BoolSetting {
+        std::string key;
+        bool* value;
+        bool fallback;
+    };
+    struct IntSetting {
+        std::string key;
+        int* value;
+        int fallback;
+        int count;  // valid values are 0 to count - 1
+    };
+
+    void RegisterSettings();
+    void BuildMenu();
+    void RunSearch();
+    void BuildPlayer(int page);
+    void BuildVehicles(int page, int spawner);
+    // The spawner's rows for models[first, last) on a page: Select spawns one.
+    MenuItem& AddModelPages(int parent, const std::string& name, const std::vector<Choice>& models);
+    void AddSpawnRows(int page, const std::vector<Choice>& models, std::size_t first, std::size_t last);
+    static constexpr std::size_t kModelsPerPage = 30;
+    void BuildWeapons(int page);
+    void BuildWorld(int page);
+    void BuildTeleport(int page);
+    void BuildPartner(int page);
+    void BuildDisplay(int page);
+    void BuildSettings(int page, int hologram, int profiles);
+    void BuildHologram(int page);
+    void BuildProfiles(int page);
+    void BuildGameOptions(const std::vector<std::pair<std::string, int>>& pages);
+    // The sub-pages that group each top page's options ("Player/Movement"...),
+    // created before the Build* calls so items can go straight into them.
+    void BuildOptionGroups(const std::vector<std::pair<std::string, int>>& pages);
+    int GroupPage(const std::string& page, const std::string& group) const;
+    void AddHelp();
+    void SaveProfile(int slot);
+    bool LoadProfile(int slot);
+    void ApplyHoloStyle();
+    void RestoreHoloDefaults();
+
+    // A toggle that announces itself, and runs onChange first (often to undo the feature).
+    void AddFeatureToggle(int page, const std::string& label, bool* value,
+                          std::function<void(bool)> onChange = {});
+    void ApplyPerFrameFeatures();
+    void TurnEverythingOff();
+
+    void LoadSettings();
+    Settings CurrentSettings() const;
+    void SaveSettingsIfChanged(double nowMs);
+    void ApplyAccent();
+    void Notify(const std::string& text);
+
+    IGame& game_;
+    Menu menu_;
+    Overlays overlays_;
+    double nowMs_ = 0.0;
+    std::string savedSettings_;
+    double lastSettingsCheckMs_ = 0.0;
+    std::vector<BoolSetting> boolSettings_;
+    std::vector<IntSetting> intSettings_;
+
+    // The game's own options (IGame::GameOptions); toggles and picks by option,
+    // in deques so the menu can keep pointers to them.
+    std::vector<GameOption> gameOptions_;
+    std::vector<GamePage> gamePages_;
+    std::string GameKey(std::size_t option) const;
+    std::deque<bool> gameToggles_;
+    std::deque<int> gamePicks_;
+    // "Page/Group" -> sub-page id, and "Page/Label" -> sub-page id for the
+    // game's own options that live inside a group. GroupRows are the submenu
+    // rows added once every option is on its page.
+    std::map<std::string, int> groupPages_;
+    std::map<std::string, int> optionRoutes_;
+    struct GroupRow {
+        int parent;
+        std::string page;
+        std::string name;
+        int sub;
+    };
+    std::vector<GroupRow> groupRows_;
+
+    // Player
+    bool godMode_ = false;
+    bool playing_ = false;  // the game was in play last frame (live choices given back when it starts)
+    bool neverWanted_ = false;
+    int wantedChoice_ = 0;
+    bool neverRagdoll_ = false;
+    bool unlimitedStamina_ = false;
+    bool superJump_ = false;
+    bool fastRun_ = false;
+    bool fastSwim_ = false;
+    bool explosiveMelee_ = false;
+    bool invisible_ = false;
+    bool unlimitedBreath_ = false;
+    bool flying_ = false;  // not saved: starting a game in mid-air would surprise
+    int cashIndex_ = 0;
+    int bankIndex_ = 0;
+
+    // Partner
+    std::vector<Choice> partnerLooks_;
+    int partnerLookIndex_ = 0;
+    bool partnerInvincible_ = false;
+
+    // Vehicles
+    std::vector<VehicleCategory> catalog_;
+    bool spawnUpgraded_ = false;
+    bool spawnInside_ = true;  // the player goes in the driver's seat of what they spawn
+    int paintIndex_ = 0;
+    int neonIndex_ = 0;
+    int plateIndex_ = 0;
+    bool vehicleInvincible_ = false;
+    bool bulletproofTires_ = false;
+    bool seatbelt_ = false;
+    bool stayOnBike_ = false;
+    bool hornBoost_ = false;
+    bool driftMode_ = false;
+    bool rainbowPaint_ = false;
+
+    // Weapons
+    bool infiniteAmmo_ = false;
+    bool explosiveAmmo_ = false;
+    bool fireAmmo_ = false;
+    bool oneHitKill_ = false;
+    bool teleportGun_ = false;
+
+    // World
+    int hour_ = 12;
+    std::vector<Choice> weather_;
+    int weatherIndex_ = 0;
+    bool freezeTime_ = false;
+    int timeScaleIndex_ = 0;
+    int gravityIndex_ = 0;
+    bool blackout_ = false;
+    bool noTraffic_ = false;
+    bool noPedestrians_ = false;
+    bool riotMode_ = false;  // not saved, like the rest of the world's state
+    std::vector<Choice> scenes_;
+    int sceneIndex_ = 0;
+    std::vector<Choice> animals_;
+    int animalIndex_ = 0;
+
+    // Teleport
+    std::vector<Place> landmarks_;
+    int landmarkIndex_ = 0;
+    int saveSlot_ = 0;
+    int loadSlot_ = 0;
+    std::array<std::optional<Vec3>, kLocationSlots> locations_{};
+
+    // Display
+    int speedUnitsIndex_ = 0;
+    bool hideHud_ = false;
+    bool showHelp_ = true;
+
+    // Settings
+    int accentModeIndex_ = 0;
+    int fixedColorIndex_ = 0;
+    bool chaseWhenWanted_ = true;
+    int menuSideIndex_ = 0;
+    int menuStyleIndex_ = 0;     // 0 Obsidian, 1 Hologram
+    int menuSizeIndex_ = 1;      // kMenuSizes: Medium
+    bool animatedLogo_ = true;   // Obsidian: the neon on the header's X
+    int openKeyIndex_ = 1;  // F5
+    int padOpenIndex_ = 0;  // PadOpen::RbRight
+    int favoriteKeysIndex_ = 0;  // FavoriteKeys::Off
+    int languageIndex_ = 0;  // lang::Language: English
+
+    // Profiles: saved sets of options. Empty slots have no value.
+    std::array<std::optional<Settings>, kProfileSlots> profiles_{};
+    int profileSaveSlot_ = 0;
+    int profileLoadSlot_ = 0;
+    int profileClearSlot_ = 0;
+
+    // Hologram look
+    int holoGlassIndex_ = 2;
+    int holoTintIndex_ = 0;
+    int holoGlowIndex_ = 1;
+    bool holoScanlines_ = true;
+    bool holoSweep_ = true;
+    bool holoColorSplit_ = true;
+    bool holoFlicker_ = true;
+    bool holoBrackets_ = true;
+};
+
+}  // namespace vicex

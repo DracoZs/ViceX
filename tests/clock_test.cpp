@@ -1,0 +1,217 @@
+// The clock (src/gta6/GameClock.cpp) and darner's menu page
+// (src/gta6/DarnerPadHold.cpp).
+//
+//   clock_test <clock_fake_image.dll>
+//
+// Checks the code search on bytes, then a whole run against a stand-in for the
+// game's image (tests/clock_fake_image.cpp), loaded under the kind of name
+// darner gives the game: find the clock, wait for the story, set the time,
+// stop and restart the clock. Then the menu page, on a page of our own.
+#include <windows.h>
+
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "gta6/DarnerPadHold.h"
+#include "gta6/DarnerTitle.h"
+#include "gta6/GameClock.h"
+#include "gta6/GameMemory.h"
+#include "gta6/Log.h"
+
+namespace {
+
+int g_failures = 0;
+
+void Check(bool ok, const char* what) {
+    std::printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
+    if (!ok) ++g_failures;
+}
+
+using vicex::gta6::ClockSearch;
+
+void PutRel(std::vector<std::uint8_t>& code, std::size_t at, std::size_t end, std::uint32_t codeRva,
+            std::uint32_t target) {
+    const auto rel = static_cast<std::int32_t>(static_cast<std::int64_t>(target) - (codeRva + end));
+    std::memcpy(code.data() + at, &rel, 4);
+}
+
+// The three functions at 0x10, 0x40 and 0x80 of a block of int3s.
+std::vector<std::uint8_t> Code(std::uint32_t codeRva, std::uint32_t hour, std::uint32_t minute, std::uint32_t pause,
+                               std::uint32_t ms, std::uint32_t clockBefore = 16) {
+    std::vector<std::uint8_t> code(0xC0, 0xCC);
+    const std::uint8_t minutes[] = {0x6B, 0x05, 0, 0, 0, 0, 0x3C, 0x03, 0x05, 0, 0, 0, 0, 0xC3};
+    const std::uint8_t paused[] = {0x8A, 0x05, 0, 0, 0, 0, 0x0A, 0x05, 0, 0, 0, 0, 0x24, 0x01, 0xC3, 0xCC,
+                                   0x48, 0x83, 0xEC, 0x28, 0x48, 0x8D, 0x0D, 0, 0, 0, 0};
+    const std::uint8_t length[] = {0x80, 0x3D, 0, 0, 0, 0, 0x00, 0x8B, 0x05, 0, 0, 0, 0, 0x75, 0x08,
+                                   0xC5, 0xFA, 0x10, 0x05, 0, 0, 0, 0, 0xC3};
+    std::memcpy(code.data() + 0x10, minutes, sizeof(minutes));
+    std::memcpy(code.data() + 0x40, paused, sizeof(paused));
+    std::memcpy(code.data() + 0x80, length, sizeof(length));
+    PutRel(code, 0x12, 0x17, codeRva, hour);
+    PutRel(code, 0x19, 0x1D, codeRva, minute);
+    PutRel(code, 0x42, 0x46, codeRva, pause);
+    PutRel(code, 0x48, 0x4C, codeRva, pause + 0x100);
+    PutRel(code, 0x57, 0x5B, codeRva, hour - clockBefore);
+    PutRel(code, 0x82, 0x87, codeRva, 0x9000);
+    PutRel(code, 0x89, 0x8D, codeRva, ms);
+    return code;
+}
+
+void SearchTests() {
+    auto code = Code(0x1000, 0x50000, 0x50004, 0x60001, 0x70004);
+    ClockSearch search;
+    search.Scan(code.data(), code.size(), 0x1000);
+    Check(search.Complete(), "the three functions are found in code");
+    Check(search.layout.time == 0x50000 && search.layout.pause == 0x60001 && search.layout.msPerMinute == 0x70004,
+          "their operands give the hour, the pause and the minute's length");
+
+    ClockSearch twice;
+    twice.Scan(code.data(), code.size(), 0x1000);
+    twice.Scan(code.data(), code.size(), 0x1000);
+    Check(twice.Complete(), "the same function seen twice (pieces that overlap) is still one");
+
+    auto other = Code(0x1000, 0x58000, 0x58004, 0x60001, 0x70004);
+    ClockSearch two;
+    two.Scan(code.data(), code.size(), 0x1000);
+    two.Scan(other.data(), other.size(), 0x1000);
+    Check(!two.Complete() && two.conflict, "two clocks that disagree are no clock");
+
+    auto apart = Code(0x1000, 0x50000, 0x50010, 0x60001, 0x70004);
+    ClockSearch notTime;
+    notTime.Scan(apart.data(), apart.size(), 0x1000);
+    Check(notTime.layout.time == 0, "an hour and a minute that aren't side by side aren't the clock");
+
+    auto elsewhere = Code(0x1000, 0x50000, 0x50004, 0x60001, 0x70004, 0x40);
+    ClockSearch lookalike;
+    lookalike.Scan(elsewhere.data(), elsewhere.size(), 0x1000);
+    Check(!lookalike.Complete(), "a pause check followed by code about something else isn't the clock's");
+
+    ClockSearch cut;
+    cut.Scan(code.data(), 0x88, 0x1000);  // stops inside the last function
+    Check(cut.layout.msPerMinute == 0 && cut.layout.time == 0x50000, "a function cut off at the end isn't read past it");
+}
+
+void PadHoldTests() {
+    using vicex::gta6::DarnerPadHold;
+    auto* page = static_cast<volatile long*>(VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    auto* bare = static_cast<volatile long*>(VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    if (page == nullptr || bare == nullptr) {
+        Check(false, "test pages");
+        return;
+    }
+    page[0] = static_cast<long>(DarnerPadHold::kMagic);
+    page[1] = 1;
+    {
+        DarnerPadHold hold(reinterpret_cast<std::uintptr_t>(page));
+        hold.BeginFrame();
+        hold.MenuOpenThisFrame();
+        Check(hold.Attached() && page[3] == 1 && page[4] == 1, "an open menu says so on darner's page, with a heartbeat");
+        hold.BeginFrame();
+        hold.MenuOpenThisFrame();
+        Check(page[3] == 1 && page[4] == 2, "the heartbeat moves every frame the menu is open");
+        hold.BeginFrame();
+        hold.BeginFrame();
+        Check(page[3] == 0, "a frame without the menu lets the buttons go");
+        hold.MenuOpenThisFrame();
+        Check(page[3] == 1, "opening it again holds them again");
+    }
+    Check(page[3] == 0, "ViceX stopping lets the buttons go");
+
+    DarnerPadHold none(reinterpret_cast<std::uintptr_t>(bare));
+    none.MenuOpenThisFrame();
+    Check(!none.Attached() && bare[3] == 0 && bare[4] == 0, "without darner's magic number nothing is written");
+    VirtualFree(const_cast<long*>(page), 0, MEM_RELEASE);
+    VirtualFree(const_cast<long*>(bare), 0, MEM_RELEASE);
+}
+
+void TitleTests() {
+    using vicex::gta6::FpsFromDarnerTitle;
+    Check(FpsFromDarnerTitle(L"Americas | Darner v2026.12.03.01 35 fps 28.8 ms/frame 5130 draws/frame") == 35.0f,
+          "darner's title: the frame rate");
+    Check(FpsFromDarnerTitle(L"Americas | darner 35 fps 28.8 ms/frame 5130 draws/frame") == 35.0f,
+          "post-merge darner's title: the frame rate");
+    Check(FpsFromDarnerTitle(L"Americas | Darner v2026.12.03.01 35 fps (frame gen 70 fps) 28.8 ms/frame") == 70.0f,
+          "darner's title: frame generation's rate, the one on screen");
+    Check(FpsFromDarnerTitle(L"Americas | darner 35 fps (frame gen 70 fps) 28.8 ms/frame") == 70.0f,
+          "post-merge darner's title: frame generation's rate, the one on screen");
+    Check(FpsFromDarnerTitle(L"Americas") < 0.0f, "a title without darner's rate: none");
+    Check(FpsFromDarnerTitle(L"Americas 60 fps | Darner v1 starting") < 0.0f, "only a rate after darner's mark");
+    Check(FpsFromDarnerTitle(L"Americas 60 fps | darner starting") < 0.0f, "only a rate after lowercase darner's mark");
+}
+
+}  // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc < 2) {
+        std::printf("usage: clock_test <clock_fake_image.dll>\n");
+        return 2;
+    }
+    SearchTests();
+
+    const auto folder = std::filesystem::temp_directory_path() /
+                        ("vicex-clock-test-" + std::to_string(GetCurrentProcessId()));
+    std::filesystem::create_directories(folder);
+    vicex::log::Open(folder);
+    PadHoldTests();
+    TitleTests();
+
+    const auto imagePath = folder / "darner-image-fedcba9876543210.dll";
+    std::filesystem::copy_file(argv[1], imagePath, std::filesystem::copy_options::overwrite_existing);
+    HMODULE fake = LoadLibraryW(imagePath.c_str());
+    Check(fake != nullptr, "the stand-in image loads");
+    if (fake == nullptr) return 1;
+    using Fn = void (*)();
+    using AddressesFn = void (*)(const void**, const void**, const void**);
+    const auto start = reinterpret_cast<Fn>(GetProcAddress(fake, "fake_start"));
+    const auto stop = reinterpret_cast<Fn>(GetProcAddress(fake, "fake_stop"));
+    const auto beginStory = reinterpret_cast<Fn>(GetProcAddress(fake, "fake_begin_story"));
+    const auto addresses = reinterpret_cast<AddressesFn>(GetProcAddress(fake, "fake_addresses"));
+    if (start == nullptr || stop == nullptr || beginStory == nullptr || addresses == nullptr) {
+        Check(false, "the stand-in exports its functions");
+        return 1;
+    }
+    start();
+
+    vicex::gta6::GameImage image;
+    Check(vicex::gta6::FindGameImage(1u << 20, image), "the image is found by its name");
+    vicex::gta6::GameClock clock;
+    Check(clock.Locate(image), "the clock is found in the image's code");
+    const void* time = nullptr;
+    const void* pause = nullptr;
+    const void* msPerMinute = nullptr;
+    addresses(&time, &pause, &msPerMinute);
+    const auto rva = [&](const void* at) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(at) - image.base); };
+    Check(clock.Layout().time == rva(time) && clock.Layout().pause == rva(pause) &&
+              clock.Layout().msPerMinute == rva(msPerMinute),
+          "and points at the stand-in's clock");
+
+    Check(!clock.Running(), "before the story the clock isn't running");
+    beginStory();
+    Check(clock.Running(), "once it starts, it is");
+
+    using namespace std::chrono_literals;
+    Check(clock.SetPaused(true) && clock.Paused(), "the clock can be stopped");
+    std::this_thread::sleep_for(60ms);  // the stand-in finishes a step it began before the pause
+    Check(clock.Set(7, 30), "the time can be set");
+    int hour = -1, minute = -1;
+    Check(clock.Read(hour, minute) && hour == 7 && minute == 30, "it reads back 7:30");
+    std::this_thread::sleep_for(150ms);
+    Check(clock.Read(hour, minute) && hour == 7 && minute == 30, "stopped, it stays at 7:30");
+    Check(clock.SetPaused(false) && !clock.Paused(), "it can be started again");
+    std::this_thread::sleep_for(200ms);
+    Check(clock.Read(hour, minute) && hour == 7 && minute > 30, "and then it moves on from 7:30");
+    Check(!clock.Set(24, 0) && !clock.Set(7, 60), "a time that doesn't exist isn't set");
+
+    stop();
+    FreeLibrary(fake);
+    std::error_code error;
+    std::filesystem::remove_all(folder, error);
+    std::printf(g_failures == 0 ? "clock: all checks passed\n" : "clock: %d checks failed\n", g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

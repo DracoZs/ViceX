@@ -1,0 +1,47 @@
+# Builds the mod and the launcher, runs every test, and packs the releases on pushes to main
+# and on pull requests. A newer push cancels the run it replaces.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    # The loader (vicex.dll), the trainer (vicex/vicex_core.dll) and the
+    # launcher (ViceX.exe) with MSVC, every test (the launcher's integration
+    # test included, against a local stand-in for GTA Hub), then the two
+    # releases (the payload zip, the launcher exe and its installer), kept as
+    # the run's artifact.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cmake -B build -A x64
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Pack the releases
+        shell: pwsh
+        run: |
+          # The commit's time for every file in the zip, so a rebuild matches.
+          $env:SOURCE_DATE_EPOCH = git log -1 --format=%ct
+          node tools/package.mjs build/darner/Release --launcher build/launcher/Release/ViceX.exe --setup build/launcher/Release/ViceX-Setup.exe
+      - name: Keep the releases for 14 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: ViceX-releases
+          path: release/
+          retention-days: 14
+          if-no-files-found: error

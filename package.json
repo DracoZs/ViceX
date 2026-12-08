@@ -1,0 +1,17 @@
+{
+  "name": "vicex",
+  "version": "1.1.0",
+  "private": true,
+  "description": "ViceX: a story mode trainer for GTA VI on PC, for darner or larp, and its launcher.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "package": "node tools/package.mjs"
+  },
+  "license": "UNLICENSED",
+  "vicex": {
+    "product": "larp"
+  }
+}
