@@ -115,7 +115,10 @@ add_custom_command(TARGET vicex_darner_core POST_BUILD
 # (from build/darner/<config>) and the launcher exe.
 # The launcher's logic without the network or a window: releases, checksums,
 # installs, migration, the saved state.
-add_library(vicex_launcher_update STATIC
+# Built twice: as players get it, and for the test launchers with
+# VICEX_TEST_ENDPOINTS (Products.cpp and HostReleases.cpp may then talk to
+# local stand-ins), so a test exe never reaches the real servers.
+set(VICEX_LAUNCHER_UPDATE_SOURCES
   src/launcher/Hosts.cpp
   src/launcher/HostReleases.cpp
   src/launcher/Installs.cpp
@@ -127,10 +130,25 @@ add_library(vicex_launcher_update STATIC
   src/launcher/Sha256.cpp
   src/launcher/Updater.cpp
 )
-target_include_directories(vicex_launcher_update PUBLIC src)
-target_compile_definitions(vicex_launcher_update PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-target_link_libraries(vicex_launcher_update PUBLIC vicex_launcher_flow)
-vicex_warnings(vicex_launcher_update)
+function(vicex_add_launcher_update target)
+  add_library(${target} STATIC ${VICEX_LAUNCHER_UPDATE_SOURCES})
+  target_include_directories(${target} PUBLIC src)
+  target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE ${ARGN})
+  target_link_libraries(${target} PUBLIC vicex_launcher_flow)
+  vicex_warnings(${target})
+endfunction()
+vicex_add_launcher_update(vicex_launcher_update)
+vicex_add_launcher_update(vicex_launcher_update_test VICEX_TEST_ENDPOINTS)
+
+# The update library a launcher or installer target links: the test one when
+# the target is a test build.
+function(vicex_update_library out)
+  if("VICEX_TEST_ENDPOINTS" IN_LIST ARGN)
+    set(${out} vicex_launcher_update_test PARENT_SCOPE)
+  else()
+    set(${out} vicex_launcher_update PARENT_SCOPE)
+  endif()
+endfunction()
 
 set(VICEX_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 configure_file(src/launcher/launcher.rc.in "${CMAKE_CURRENT_BINARY_DIR}/launcher.rc" @ONLY)
@@ -150,7 +168,8 @@ function(vicex_add_launcher target)
     "${CMAKE_CURRENT_BINARY_DIR}/launcher.rc"
   )
   target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE ${ARGN})
-  target_link_libraries(${target} PRIVATE vicex_launcher_update
+  vicex_update_library(update ${ARGN})
+  target_link_libraries(${target} PRIVATE ${update}
     d2d1 dwrite windowscodecs winhttp dwmapi ole32 shell32 user32 advapi32 gdi32)
   vicex_warnings(${target})
   set_target_properties(${target} PROPERTIES OUTPUT_NAME "ViceX" PDB_NAME "${target}")
@@ -185,7 +204,8 @@ function(vicex_add_setup target launcher)
   set_source_files_properties(src/setup/setup.rc PROPERTIES OBJECT_DEPENDS "${payload_dir}/ViceX-payload.exe")
   target_include_directories(${target} PRIVATE src src/setup branding/app "${payload_dir}")
   target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE ${ARGN})
-  target_link_libraries(${target} PRIVATE vicex_launcher_update
+  vicex_update_library(update ${ARGN})
+  target_link_libraries(${target} PRIVATE ${update}
     d2d1 dwrite windowscodecs dwmapi ole32 shell32 user32 advapi32 gdi32)
   vicex_warnings(${target})
   set_target_properties(${target} PROPERTIES OUTPUT_NAME "ViceX-Setup" PDB_NAME "${target}")
