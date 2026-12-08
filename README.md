@@ -15,7 +15,7 @@ A story mode trainer for **GTA VI on PC**, as a mod for [darner](#what-are-darne
 
 ## Install
 
-You need GTA VI running through darner or larp. You download one program, the ViceX launcher, from the `launcher-v…` releases on [ViceX's release page](https://git.gtahub.st/Draco/ViceX-Larp/releases), and it gets the rest. This repository holds only ViceX's own source code. It comes two ways, the same launcher in both:
+You need GTA VI running through darner or larp. You download one program, the ViceX launcher, from [the latest release](https://github.com/DracoZs/ViceX/releases/latest) (**`ViceX-Setup-<version>.exe`**), and it gets the rest. This repository holds only ViceX's own source code. It comes two ways, the same launcher in both:
 
 - **`ViceX-Setup-<version>.exe`**, the installer (recommended): one click installs it for you only, in `%LOCALAPPDATA%\Programs\ViceX`, with a Start menu shortcut, a desktop shortcut if you want one, and an entry in Windows' **Apps** list to uninstall it. It never asks for administrator rights and needs no internet (the launcher is inside it). Run it again to repair or update.
 - **`ViceX-Launcher-<version>.exe`**, portable: one file, nothing to install. Put it where you like and run it.
@@ -35,14 +35,14 @@ To uninstall the installed launcher, use Windows' **Settings › Apps › Instal
 
 ### Code signing
 
-ViceX's exes aren't signed with a code-signing certificate (there isn't one for this project yet), so Windows SmartScreen and some antivirus programs may warn the first times they see a new version. What you can check instead: download only from [ViceX's release page](https://git.gtahub.st/Draco/ViceX-Larp/releases), and compare the file's SHA-256 with the release's `SHA256SUMS.txt` (`Get-FileHash .\ViceX-Setup-<version>.exe` in PowerShell). The launcher does that check itself for everything it downloads.
+ViceX's exes aren't signed with a code-signing certificate (there isn't one for this project yet), so Windows SmartScreen and some antivirus programs may warn the first times they see a new version. What you can check instead: download only from [ViceX's release page](https://github.com/DracoZs/ViceX/releases/latest), and compare the file's SHA-256 with the release's `SHA256SUMS.txt` (`Get-FileHash .\ViceX-Setup-<version>.exe` in PowerShell). The launcher does that check itself for everything it downloads.
 
 > [!NOTE]
 > The launcher injects the trainer into the game process, so antivirus heuristics may flag it — that's a known false positive. If yours blocks it, allow the file and it works normally.
 
 ### Instalar (español)
 
-1. Descarga de la [página de releases de ViceX](https://git.gtahub.st/Draco/ViceX-Larp/releases) `ViceX-Setup-<versión>.exe`, el instalador (un clic, sin permisos de administrador, con acceso en el menú Inicio y desinstalación desde **Aplicaciones**), o `ViceX-Launcher-<versión>.exe`, el portátil, y ábrelo. Si Windows avisa con SmartScreen es porque no está firmado: **Más información** y **Ejecutar de todas formas**.
+1. Descarga de la [página de releases de ViceX](https://github.com/DracoZs/ViceX/releases/latest) `ViceX-Setup-<versión>.exe`, el instalador (un clic, sin permisos de administrador, con acceso en el menú Inicio y desinstalación desde **Aplicaciones**), o `ViceX-Launcher-<versión>.exe`, el portátil, y ábrelo. Si Windows avisa con SmartScreen es porque no está firmado: **Más información** y **Ejecutar de todas formas**.
 2. En **Darner** o **LARP**, pulsa **Install**: te dice la versión y el tamaño y solo descarga si aceptas. Cada host tiene su ViceX en `C:\Users\<tú>\vicex-darner` o `vicex-larp`.
 3. Abre GTA VI con darner o larp y pulsa **Launch**: el launcher carga ViceX en el juego.
 4. Cuando diga que ViceX está listo, pulsa <kbd>F5</kbd> en el juego.
