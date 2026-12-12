@@ -27,23 +27,3 @@ CMakeUserPresets.json
 *.tmp
 .DS_Store
 Thumbs.db
-
-# Never in this repository: binaries, the game's files and game-derived data.
-# ViceX's downloads carry those lists; the source never does.
-*.exe
-*.dll
-*.pdb
-*.obj
-*.lib
-*.zip
-*.7z
-*.bin
-*.dmp
-*.rpf
-*.xvd
-*.xvc
-*.msixvc
-vehicles.txt
-body.txt
-outfits.txt
-probe/

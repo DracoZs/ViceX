@@ -38,8 +38,10 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "launcher/InstallLayout.h"
@@ -200,12 +202,6 @@ bool CopyText(const std::wstring& text) {
     }
     CloseClipboard();
     return ok;
-}
-
-bool StartScript(const fs::path& script, const fs::path& folder) {
-    const auto result = reinterpret_cast<INT_PTR>(
-        ShellExecuteW(nullptr, L"open", script.c_str(), nullptr, folder.c_str(), SW_SHOWNORMAL));
-    return result > 32;
 }
 
 // ---------- --smoke-test ----------
@@ -588,8 +584,31 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     // Where things go. Test builds can point all of it at a scratch folder.
     fs::path userFolder = KnownFolder(FOLDERID_Profile);
     fs::path dataFolder = KnownFolder(FOLDERID_LocalAppData) / L"ViceX";
+    // America's Launcher puts larp in %LOCALAPPDATA%\CNF-Larp, a folder the
+    // search below skips (it leaves AppData alone).
     std::vector<fs::path> roots = {KnownFolder(FOLDERID_Documents), KnownFolder(FOLDERID_Desktop),
-                                   KnownFolder(FOLDERID_Downloads), userFolder};
+                                   KnownFolder(FOLDERID_Downloads), userFolder,
+                                   KnownFolder(FOLDERID_LocalAppData) / L"CNF-Larp"};
+    // Where the hosts' own installers put them (VODKA-Setup.exe: the folder
+    // its HKCU key names, %LOCALAPPDATA%\\VODKA by default), searched first.
+    {
+        std::vector<fs::path> installed;
+        for (const launcher::Product* p : launcher::Editions()) {
+            if (!p->host.installRegistryKey.empty()) {
+                const std::wstring key = ui::Widen(p->host.installRegistryKey);
+                wchar_t value[MAX_PATH] = {};
+                DWORD size = sizeof(value);
+                if (RegGetValueW(HKEY_CURRENT_USER, key.c_str(), L"InstallDir", RRF_RT_REG_SZ, nullptr, value, &size) ==
+                    ERROR_SUCCESS) {
+                    installed.emplace_back(value);
+                }
+            }
+            for (const std::string& dir : p->host.installDirs) {
+                installed.push_back(KnownFolder(FOLDERID_LocalAppData) / fs::u8path(dir));
+            }
+        }
+        roots.insert(roots.begin(), installed.begin(), installed.end());
+    }
     for (wchar_t drive = L'C'; drive <= L'Z'; ++drive) {
         const std::wstring root = std::wstring(1, drive) + L":\\";
         if (GetDriveTypeW(root.c_str()) == DRIVE_FIXED) {
@@ -617,7 +636,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     env.paths.downloads = dataFolder / L"downloads";
     env.searchRoots = roots;
     env.launcherVersion = launcher::kLauncherVersion;
-    env.startScript = StartScript;
+    env.startScript = launcher::StartScript;
     env.applySelfUpdate = [exe](const fs::path& newExe, const std::string& sha) {
         // The new launcher takes the single-instance name over.
         if (g.single != nullptr) {

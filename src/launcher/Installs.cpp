@@ -137,12 +137,27 @@ std::optional<std::string> VersionFromLog(const fs::path& home) {
 std::string GuessEdition(const fs::path& home, std::string& why) {
     std::string log;
     if (ReadFile(home / "vicex" / "vicex.log", log, 32ull * 1024ull * 1024ull)) {
-        const std::size_t larp = log.rfind("loader in larp.exe");
-        const std::size_t darner = log.rfind("loader in darner.exe");
-        if (larp != std::string::npos || darner != std::string::npos) {
-            const bool isLarp = darner == std::string::npos || (larp != std::string::npos && larp > darner);
-            why = isLarp ? "ViceX last ran in larp" : "ViceX last ran in darner";
-            return isLarp ? "larp" : "darner";
+        // The host whose "loader in <exe>" line comes last.
+        struct Seen {
+            const char* mark;
+            const char* key;
+            const char* why;
+        };
+        static const Seen kHosts[] = {{"loader in darner.exe", "darner", "ViceX last ran in darner"},
+                                      {"loader in larp.exe", "larp", "ViceX last ran in larp"},
+                                      {"loader in vodka.exe", "vodka", "ViceX last ran in Vodka"}};
+        const Seen* last = nullptr;
+        std::size_t lastAt = 0;
+        for (const Seen& host : kHosts) {
+            const std::size_t at = log.rfind(host.mark);
+            if (at != std::string::npos && (last == nullptr || at > lastAt)) {
+                last = &host;
+                lastAt = at;
+            }
+        }
+        if (last != nullptr) {
+            why = last->why;
+            return last->key;
         }
     }
     std::string version = VersionFromLog(home).value_or(CoreVersion(home));

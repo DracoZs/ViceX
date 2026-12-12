@@ -23,7 +23,7 @@
 
 namespace vicex::ui {
 
-enum class Page { Home, Darner, Larp, Settings, Support };
+enum class Page { Home, Darner, Larp, Vodka, Settings, Support };
 
 // What the window offers the interface.
 struct UiHost {
@@ -181,7 +181,7 @@ private:
     void DrawPage(Page page);
     void DrawHome(Rect area);
     void DrawEditionCard(const launcher::EditionView& e, Rect r, bool large);
-    void DrawCardButtons(const launcher::EditionView& e, Rect row, bool large);
+    void DrawCardButtons(const launcher::EditionView& e, Rect row, bool large, bool mini = false);
     void DrawGtaHub(Rect r);
     void DrawActivity(Rect r);
     void DrawEditionPage(launcher::ProductId id, Rect area);

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <exception>
 
 #include "launcher/Games.h"
 
@@ -119,10 +120,33 @@ void LauncherApp::WorkerLoop() {
             tasks_.pop_front();
         }
         busy_ = true;
-        task();
+        // A task that throws (a file name Windows can't convert, out of
+        // memory) would end the launcher with it: it says what went wrong,
+        // and the cards it was working on are free again.
+        try {
+            task();
+        } catch (const std::exception& error) {
+            RecoverFromTaskError(error.what());
+        } catch (...) {
+            RecoverFromTaskError("an unknown error");
+        }
         busy_ = false;
     }
     workerDone_ = true;
+}
+
+void LauncherApp::RecoverFromTaskError(const std::string& what) {
+    const std::string message = "Something went wrong (" + what + "). Try again; if it keeps happening, Support has Copy diagnostics.";
+    Edit([&](LauncherView& v) {
+        v.checking = false;
+        for (EditionView& e : v.editions) {
+            if (!Busy(e.state)) continue;
+            e.state = CardState::Error;
+            e.error = message;
+        }
+        if (v.launcherState == LauncherUpdateState::Downloading) v.launcherState = LauncherUpdateState::Failed;
+    });
+    Notify(Notice::Kind::Error, "Something went wrong", message);
 }
 
 template <typename F>
@@ -274,7 +298,7 @@ void LauncherApp::ApplyHostList(ProductId id, const std::string& body) {
         EditionView* e = Find(v, id);
         if (e == nullptr) return;
         const auto installed = HostVersionFromText(e->host.version);
-        e->hostLatest = NewestHostRelease(p.host, body, state_.settings.includeBetas, installed);
+        e->hostLatest = NewestHostRelease(p.host, body, state_.settings.includeBetas, installed, e->host.build);
         e->hostNewer = HostIsBehind(*e);
     });
 }
@@ -381,7 +405,7 @@ void LauncherApp::DoCheck(bool force, bool manual) {
         Notify(Notice::Kind::Warning, outcome.offline ? "You're offline" : "GTA Hub couldn't be reached", text);
     } else if (manual) {
         if (updates == 0) {
-            Notify(Notice::Kind::Success, "Everything is up to date", "Checked the launcher, Darner and LARP on GTA Hub.");
+            Notify(Notice::Kind::Success, "Everything is up to date", "Checked the launcher, Darner, LarpCity and Vodka on GTA Hub.");
         } else {
             std::string list;
             for (const std::string& a : available) list += (list.empty() ? "" : ", ") + a;
@@ -536,6 +560,9 @@ void LauncherApp::SetHostFolder(ProductId id, const fs::path& folder) {
         const Product& product = ProductById(id);
         if (!IsHostFolder(product.host, folder)) {
             std::string needs;
+            if (!product.host.gameExe.empty() && !product.host.exeNames.empty()) {
+                needs = product.host.exeNames.front() + " beside " + product.host.gameExe;
+            }
             for (const std::string& s : product.host.startScripts) needs += (needs.empty() ? "" : " or ") + s;
             Notify(Notice::Kind::Warning, "That isn't " + product.host.name + "'s folder",
                    "Pick the folder that has " + needs + " in it.");
@@ -661,11 +688,17 @@ void LauncherApp::Launch(ProductId id) {
     }
 
     std::string started;
+    // VODKA starts from its own launcher: the player presses Play there.
+    const bool viaLauncher = !product.host.launcherExe.empty() &&
+                             edition.host.startScript.filename().u8string() == product.host.launcherExe;
     if (settings.startHost && edition.host.found && !edition.host.startScript.empty()) {
         if (system_.FindProcess(product.host.exeNames)) {
             started = product.host.name + " is already running.";
-        } else if (env_.startScript && env_.startScript(edition.host.startScript, edition.host.folder)) {
-            started = "Started " + product.host.name + " (" + edition.host.startScript.filename().u8string() + ").";
+        } else if (viaLauncher && system_.FindProcess({product.host.launcherExe})) {
+            started = product.host.name + "'s launcher is already open: press Play there.";
+        } else if (env_.startScript && env_.startScript(edition.host.startScript, edition.host.folder, product.host.startEnv)) {
+            started = viaLauncher ? "Opened " + product.host.name + "'s launcher: press Play there."
+                                  : "Started " + product.host.name + " (" + edition.host.startScript.filename().u8string() + ").";
             const std::string text = started;
             Post([this, text, key = product.key] {
                 state_.AddActivity(env_.now(), "launched", key, text);
@@ -726,7 +759,15 @@ void LauncherApp::GameLoop() {
         std::vector<ProductId> finished;
         for (auto& [id, watch] : watches_) {
             const Product& product = ProductById(id);
-            const Status status = watch.flow->Update(env_.nowMs());
+            Status status;
+            try {
+                status = watch.flow->Update(env_.nowMs());
+            } catch (const std::exception& error) {
+                // As in the worker: a throw here would end the launcher.
+                status.stage = Stage::Failed;
+                status.title = "Loading ViceX stopped";
+                status.detail = std::string("Something went wrong (") + error.what() + "). Press Launch to try again.";
+            }
             RunState run = RunState::Waiting;
             std::string title = status.title;
             std::string detail = status.detail;
@@ -745,7 +786,7 @@ void LauncherApp::GameLoop() {
                 case Stage::AlreadyLoaded:
                     run = RunState::Loaded;
                     title = status.stage == Stage::Ready ? "ViceX is loaded" : "ViceX is already in the game";
-                    detail = "Press F5 in story mode to open the menu.";
+                    detail = "Press F4 in story mode to open the menu (or the key set in its Settings).";
                     break;
                 case Stage::MissingFiles:
                 case Stage::PayloadFailed:

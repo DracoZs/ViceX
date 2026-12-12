@@ -107,6 +107,9 @@ constexpr FnSpec kSpecs[kFnCount] = {
     {Fn::InvCreateBatch, 0x2EC2410, "48 83 EC 28 89 D0 48 8D 54 24 27 44 88 02 41 89 C0 E8 3A 00 00 00 90 48 83 C4 28 C3 CC CC CC CC"},
     {Fn::LoadoutAddToTx, 0x1011FB0, "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC C8 01 00 00 B8 00 00 38 00 23 82 E8 00 00 00 49 89"},
     {Fn::InvSubmitBatch, 0xDAABA0, "56 57 53 48 83 EC 20 48 89 D6 49 8B 10 48 8D 1D CC 21 D9 09 48 85 D2 74 1F 83 BA 6C 01 00 00 00"},
+    // Only the bytes before their read of gs:[0x58], which a host may rewrite.
+    {Fn::TaskPin, 0x381A110, "41 57 41 56 41 54 56 57 53 48 83 EC 38 48 89 D7"},
+    {Fn::TaskUnpin, 0x205D410, "41 57 41 56 41 54 56 57 53 48 83 EC 28 83 39 00"},
 };
 
 const char* const kFnNames[kFnCount] = {
@@ -121,6 +124,7 @@ const char* const kFnNames[kFnCount] = {
     "SetExpression", "ApplyExpressions", "OutfitLookup", "OutfitRandom", "OutfitApply", "SetLivery", "GetLivery",
     "Variation", "ApplyVariation", "ExtraComp", "ExtraOn", "ExtraOff", "RelGroup", "RelGroupDefault", "AddToGroup",
     "FollowOffset", "CombatPed", "EquipWeapon", "ProofComp", "ProofFlag", "DestroyEntity", "MetaPedComp", "InvCreateBatch", "LoadoutAddToTx", "InvSubmitBatch",
+    "TaskPin", "TaskUnpin",
 };
 
 bool Matches(std::uintptr_t at, const char* pattern) {
@@ -391,6 +395,85 @@ int ModelTable::VehicleType(std::uintptr_t base, std::uint64_t modelKey) const {
     std::uint8_t kind = 0, type = 0;
     if (info == 0 || !Read(info + 0x99, kind) || (kind & 7) != 5 || !Read(info + 0x1DC, type)) return -1;
     return type;
+}
+
+// ---------- Script tasks ----------
+
+std::uint32_t TaskToken(std::uintptr_t program, std::uint64_t typeHash, ReadFn read) {
+    std::uint32_t count = 0;
+    std::uintptr_t table = 0;
+    if (program < 0x10000 || !read(program + 0x144, &count, sizeof(count)) ||
+        !read(program + 0x148, &table, sizeof(table)) || table < 0x10000) {
+        return 0;
+    }
+    constexpr std::uint32_t kChunk = 256;
+    std::vector<std::uint8_t> records(static_cast<std::size_t>(kChunk) * kTaskRecordSize);
+    for (std::uint32_t i = 0; i < count && i < 64; ++i) {
+        struct {
+            std::uint64_t module, unused;
+            std::uint32_t base, end;
+        } range{};
+        std::uintptr_t first = 0;
+        if (!read(table + i * 24ull, &range, sizeof(range)) || range.end <= range.base || range.end - range.base > 0x100000 ||
+            !read(range.module + 0x30, &first, sizeof(first)) || first < 0x10000) {
+            continue;
+        }
+        for (std::uint32_t at = range.base; at < range.end; at += kChunk) {
+            const std::uint32_t n = std::min(kChunk, range.end - at);
+            if (!read(first + static_cast<std::uintptr_t>(at - range.base) * kTaskRecordSize, records.data(),
+                      static_cast<std::size_t>(n) * kTaskRecordSize)) {
+                break;
+            }
+            for (std::uint32_t k = 0; k < n; ++k) {
+                std::uint64_t hash = 0;
+                std::memcpy(&hash, records.data() + static_cast<std::size_t>(k) * kTaskRecordSize + 0x10, sizeof(hash));
+                if (hash == typeHash) return at + k;
+            }
+        }
+    }
+    return 0;
+}
+
+std::uintptr_t StrongObject(std::uintptr_t heapContext, std::uint32_t handle, ReadFn read) {
+    std::uintptr_t slots = 0;
+    std::uint32_t stride = 0;
+    if (heapContext < 0x10000 || !read(heapContext + 0x1610, &slots, sizeof(slots)) ||
+        !read(heapContext + 0x161C, &stride, sizeof(stride)) || slots < 0x10000 || stride == 0 || stride > 0x100) {
+        return 0;
+    }
+    std::uint64_t value = 0;
+    if (!read(slots + static_cast<std::uintptr_t>((handle >> 4) & 0xFFFFFF) * stride, &value, sizeof(value))) return 0;
+    const std::uintptr_t object = static_cast<std::uintptr_t>(value & 0x00FFFFFFFFFFFFFFull);
+    return object >= 0x10000 ? object : 0;
+}
+
+bool ReadTask(std::uintptr_t task, TaskState& out, ReadFn read) {
+    out = TaskState{};
+    std::uint8_t q[0x38] = {};
+    if (task < 0x10000 || !read(task, q, sizeof(q))) return false;
+    out.done = q[0x12] == 5;
+    if (!out.done) return true;
+    std::uint64_t error = 0;
+    std::memcpy(&error, q + 0x20, sizeof(error));
+    std::memcpy(out.ref, q + 0x28, sizeof(out.ref));
+    out.failed = error != 0 || (out.ref[0] == 0 && out.ref[1] == 0);
+    return true;
+}
+
+void PedTaskCells(std::uint64_t model, std::uint64_t xy, std::uint32_t zBits, float heading, std::uint32_t token,
+                  std::uint64_t out[14]) {
+    for (int i = 0; i < 14; ++i) out[i] = 0;
+    out[0] = model;
+    out[1] = xy;
+    out[2] = zBits;
+    std::uint32_t h = 0;
+    std::memcpy(&h, &heading, sizeof(h));
+    out[3] = h;
+    out[4] = 1;
+    out[6] = 1;
+    out[9] = static_cast<std::uint32_t>(-15793149);
+    out[10] = 1;
+    out[13] = token;
 }
 
 }  // namespace vicex::gta6::direct

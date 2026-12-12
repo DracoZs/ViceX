@@ -5,6 +5,9 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "launcher/Flow.h"
 #include "launcher/resource.h"
@@ -31,6 +34,12 @@ public:
     bool SaveBytes(const std::filesystem::path& file, const Bytes& bytes) override;
     void CopyDownloadMark(const std::filesystem::path& from, const std::filesystem::path& to) override;
 };
+
+// Opens a host's start script, or its exe, in `folder`, with `vars` added to
+// the environment of what it starts and of nothing else. False when Windows
+// refused.
+bool StartScript(const std::filesystem::path& script, const std::filesystem::path& folder,
+                 const std::vector<std::pair<std::string, std::string>>& vars);
 
 // The folder ViceX.exe is in.
 std::filesystem::path ExecutableFolder();

@@ -3,10 +3,12 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
 
+#include "launcher/Hosts.h"
 #include "launcher/Releases.h"
 
 namespace vicex::ui {
@@ -120,14 +122,31 @@ Icon PageIcon(Page p) {
     switch (p) {
         case Page::Home: return Icon::Home;
         case Page::Darner:
-        case Page::Larp: return Icon::Gamepad;
+        case Page::Larp:
+        case Page::Vodka: return Icon::Gamepad;
         case Page::Settings: return Icon::Sliders;
         case Page::Support: return Icon::Support;
     }
     return Icon::Home;
 }
 
-Page PageOf(ProductId id) { return id == ProductId::Larp ? Page::Larp : Page::Darner; }
+Page PageOf(ProductId id) {
+    switch (id) {
+        case ProductId::Larp: return Page::Larp;
+        case ProductId::Vodka: return Page::Vodka;
+        default: return Page::Darner;
+    }
+}
+
+// The edition an edition page shows; Launcher for the other pages.
+ProductId EditionOf(Page page) {
+    switch (page) {
+        case Page::Darner: return ProductId::Darner;
+        case Page::Larp: return ProductId::Larp;
+        case Page::Vodka: return ProductId::Vodka;
+        default: return ProductId::Launcher;
+    }
+}
 
 bool Busy(CardState s) { return s == CardState::Downloading || s == CardState::Verifying || s == CardState::Installing; }
 
@@ -409,7 +428,8 @@ void LauncherUi::Emblem(Rect r, Color accent, float glow) {
 }
 
 // Each edition's own picture, behind its card: darner's chevrons stream
-// past like a road, larp's rings pulse out like a city's lights.
+// past like a road, larp's rings pulse out like a city's lights, VODKA's
+// bubbles rise through the glass.
 void LauncherUi::Motif(const launcher::Product& p, Rect r, Color accent, float energy) {
     const float t = Reduced() ? 0.0f : static_cast<float>(t_);
     const float a = 0.05f + 0.07f * energy;
@@ -422,6 +442,20 @@ void LauncherUi::Motif(const launcher::Product& p, Rect r, Color accent, float e
             const Color c = accent.WithAlpha(a * fade * 1.4f);
             g_.Line(x, cy - 72, x + 46, cy, c, 9.0f);
             g_.Line(x + 46, cy, x, cy + 72, c, 9.0f);
+        }
+    } else if (p.id == ProductId::Vodka) {
+        const float span = r.h + 40.0f;
+        for (int i = 0; i < 14; ++i) {
+            const float lane = Hash(i, 1);
+            const float rad = 3.0f + 9.0f * Hash(i, 2);
+            const float speed = 10.0f + 16.0f * Hash(i, 3);
+            const float x = r.Right() - 26 - lane * 240.0f + 6.0f * std::sin(t * 0.8f + static_cast<float>(i));
+            const float rise = std::fmod(Hash(i, 4) * span + t * speed, span);
+            const float y = r.Bottom() + 20 - rise;
+            const float fade = std::sin(Clamp01(rise / span) * kPi);
+            g_.StrokeEllipse(x, y, rad, rad, accent.WithAlpha(a * fade * 2.2f), 1.3f);
+            g_.FillEllipse(x - rad * 0.35f, y - rad * 0.35f, rad * 0.22f, rad * 0.22f,
+                           Mix(accent, C::white, 0.6f).WithAlpha(a * fade * 2.0f));
         }
     } else {
         const float cx = r.Right() - 64;
@@ -702,42 +736,55 @@ void LauncherUi::DrawSidebar() {
         float y;
     };
     const float y0 = 120;
+    // Three editions take more room than the shortest window has above the
+    // profile and a waiting launcher update: there, the rows close up.
+    const bool updateCard = view_->launcherOffer && view_->launcherState != LauncherUpdateState::None;
+    const float clear = h - 18 - 64 - (updateCard ? 92.0f : 0.0f) - 10;
+    const bool tight = y0 + 326 + 44 > clear;
+    const float step = tight ? 42.0f : 50.0f;     // between rows of a group
+    const float section = tight ? 70.0f : 88.0f;  // from a group's last row to the next group's first
+    const float label = tight ? 50.0f : 60.0f;    // from a row to the next group's heading
+    const float itemH = tight ? 40.0f : 44.0f;
+    const float darnerY = y0 + section;
+    const float vodkaY = darnerY + 2 * step;
+    const float settingsY = vodkaY + section;
     const std::vector<Item> items = {{Page::Home, L"Home", y0},
-                                     {Page::Darner, L"Darner", y0 + 88},
-                                     {Page::Larp, L"LARP", y0 + 138},
-                                     {Page::Settings, L"Settings", y0 + 226},
-                                     {Page::Support, L"Support", y0 + 276}};
-    g_.Text(L"EDITIONS", {32, y0 + 60, 160, 16}, Font::Section, C::faint);
-    g_.Text(L"GENERAL", {32, y0 + 198, 160, 16}, Font::Section, C::faint);
+                                     {Page::Darner, L"Darner", darnerY},
+                                     {Page::Larp, L"LarpCity", darnerY + step},
+                                     {Page::Vodka, L"Vodka", vodkaY},
+                                     {Page::Settings, L"Settings", settingsY},
+                                     {Page::Support, L"Support", settingsY + step}};
+    g_.Text(L"EDITIONS", {32, y0 + label, 160, 16}, Font::Section, C::faint);
+    g_.Text(L"GENERAL", {32, vodkaY + label, 160, 16}, Font::Section, C::faint);
 
     float selY = y0;
     for (const Item& it : items) {
         if (it.page == page_) selY = it.y;
     }
     const float at = Animate("nav:y", selY, 0.38f);
-    const Rect sel{14, at, kSidebar - 28, 44};
+    const Rect sel{14, at, kSidebar - 28, itemH};
     g_.FillRoundLinear(sel, 13, sel.x, sel.y, sel.Right(), sel.y,
                        {{0.0f, C::violet.WithAlpha(0.32f)}, {0.65f, C::violet.WithAlpha(0.10f)}, {1.0f, C::violet.WithAlpha(0.03f)}});
     g_.StrokeRoundLinear(sel, 13, sel.x, sel.y, sel.Right(), sel.y, {{0.0f, C::white.WithAlpha(0.16f)}, {1.0f, C::white.WithAlpha(0.0f)}});
     g_.Glow(sel.x + 2, sel.Cy(), 22, 26, C::violetHi.WithAlpha(0.6f));
-    g_.FillRound({sel.x, sel.y + 12, 3, 20}, 1.5f, C::violetHi);
+    g_.FillRound({sel.x, sel.y + itemH / 2 - 10, 3, 20}, 1.5f, C::violetHi);
 
     for (const Item& it : items) {
         const std::string id = "nav:" + std::to_string(static_cast<int>(it.page));
-        const Rect r{14, it.y, kSidebar - 28, 44};
+        const Rect r{14, it.y, kSidebar - 28, itemH};
         const bool selected = it.page == page_;
         const float hv = HoverOf(id, 0.2f);
         if (!selected) g_.FillRound(r, 13, C::white.WithAlpha(0.045f * hv));
         const float shift = 3.0f * hv * (selected ? 0.0f : 1.0f);
         const float cx = r.x + 25 + shift;
-        if (it.page == Page::Darner || it.page == Page::Larp) {
-            const ProductId pid = it.page == Page::Darner ? ProductId::Darner : ProductId::Larp;
+        if (EditionOf(it.page) != ProductId::Launcher) {
+            const ProductId pid = EditionOf(it.page);
             const Color accent = AccentOf(launcher::ProductById(pid));
-            if (selected) g_.Glow(cx, r.y + 22, 16, 16, accent.WithAlpha(0.5f));
-            g_.Mark(cx, r.y + 22, 13, Mix(accent, C::white, 0.55f), accent, C::white.WithAlpha(0.92f));
+            if (selected) g_.Glow(cx, r.Cy(), 16, 16, accent.WithAlpha(0.5f));
+            g_.Mark(cx, r.Cy(), 13, Mix(accent, C::white, 0.55f), accent, C::white.WithAlpha(0.92f));
             if (const EditionView* e = Edition(pid)) {
                 const float dx = r.Right() - 18;
-                const float dy = r.y + 22;
+                const float dy = r.Cy();
                 if (Busy(e->state)) {
                     Spinner(dx, dy, 5, C::lilac);
                 } else if (e->state == CardState::UpdateAvailable || e->hostNewer) {
@@ -753,7 +800,7 @@ void LauncherUi::DrawSidebar() {
             }
         } else {
             const Color iconColor = selected ? C::violetHi : Mix(C::muted, C::text2, hv);
-            g_.DrawIcon(PageIcon(it.page), cx, r.y + 22, 19, iconColor, 0.0f, 1.8f);
+            g_.DrawIcon(PageIcon(it.page), cx, r.Cy(), 19, iconColor, 0.0f, 1.8f);
         }
         g_.Text(it.label, {r.x + 48 + shift, r.y, r.w - 74, r.h}, selected ? Font::BodyStrong : Font::Body,
                 selected ? C::white : Mix(C::text2, C::text, hv));
@@ -847,7 +894,8 @@ void LauncherUi::DrawHeader() {
             break;
         }
         case Page::Darner: title = L"Darner"; subtitle = L"ViceX for GTA VI running in darner"; break;
-        case Page::Larp: title = L"LARP"; subtitle = L"ViceX for GTA VI running in larp"; break;
+        case Page::Larp: title = L"LarpCity"; subtitle = L"ViceX for GTA VI running in larp"; break;
+        case Page::Vodka: title = L"Vodka"; subtitle = L"ViceX for GTA VI running in Vodka"; break;
         case Page::Settings: title = L"Settings"; subtitle = L"How the launcher checks, installs and starts things"; break;
         case Page::Support: title = L"Support"; subtitle = L"Help, logs and where to talk to the community"; break;
     }
@@ -1022,6 +1070,7 @@ void LauncherUi::DrawPage(Page page) {
         case Page::Home: DrawHome(area); break;
         case Page::Darner: DrawEditionPage(ProductId::Darner, area); break;
         case Page::Larp: DrawEditionPage(ProductId::Larp, area); break;
+        case Page::Vodka: DrawEditionPage(ProductId::Vodka, area); break;
         case Page::Settings: DrawSettings(area); break;
         case Page::Support: DrawSupport(area); break;
     }
@@ -1051,8 +1100,11 @@ void LauncherUi::DrawSkeleton(Rect r) {
 void LauncherUi::DrawHome(Rect area) {
     const float gap = 20;
     const float cardH = std::clamp(area.h * 0.5f, 262.0f, 312.0f);
-    const float cardW = (area.w - gap) / 2;
-    for (std::size_t i = 0; i < view_->editions.size() && i < 2; ++i) {
+    // One card per edition, side by side (darner, larp, VODKA).
+    const std::size_t cards = std::min<std::size_t>(view_->editions.size(), 3);
+    const float n = static_cast<float>(std::max<std::size_t>(cards, 1));
+    const float cardW = (area.w - gap * (n - 1)) / n;
+    for (std::size_t i = 0; i < cards; ++i) {
         const Rect r{area.x + static_cast<float>(i) * (cardW + gap), area.y, cardW, cardH};
         PushEnter(static_cast<int>(i));
         if (!view_->ready) {
@@ -1066,10 +1118,10 @@ void LauncherUi::DrawHome(Rect area) {
     const float h = area.Bottom() - y;
     if (h < 120) return;
     const float hubW = std::floor((area.w - gap) * 0.54f);
-    PushEnter(2);
+    PushEnter(static_cast<int>(cards));
     DrawGtaHub({area.x, y, hubW, h});
     g_.PopLayer();
-    PushEnter(3);
+    PushEnter(static_cast<int>(cards) + 1);
     DrawActivity({area.x + hubW + gap, y, area.w - hubW - gap, h});
     g_.PopLayer();
 }
@@ -1105,32 +1157,37 @@ void LauncherUi::DrawEditionCard(const EditionView& e, Rect r, bool large) {
                          {{0.0f, C::white.WithAlpha(0.16f)}, {0.5f, accent.WithAlpha(0.28f + 0.25f * lift)}, {1.0f, C::white.WithAlpha(0.04f)}});
     // A light travels around the border of a card that wants attention.
     if (!Reduced() && (lift > 0.01f || update || busy || large)) {
-        const float seed = product.id == ProductId::Larp ? 140.0f : 0.0f;
+        const float seed = product.id == ProductId::Larp ? 140.0f : product.id == ProductId::Vodka ? 260.0f : 0.0f;
         g_.BorderLight(r, radius, static_cast<float>(std::fmod(t_ * 38.0 + seed, 360.0)), Mix(accent, C::white, 0.35f).WithAlpha(0.6f * energy),
                        1.6f, 0.2f);
     }
 
-    // Emblem, name and state.
-    const bool compact = r.h < 286 && !large;
-    const float pad = large ? 28.0f : 24.0f;
-    const float tile = large ? 68.0f : compact ? 56.0f : 60.0f;
+    // Emblem, name and state. A narrow card (three across a small window)
+    // is "mini": versions as two lines, the main buttons only; the edition's
+    // page has the rest.
+    const bool mini = !large && r.w < 260;
+    const bool compact = (r.h < 286 && !large) || mini;
+    const float pad = large ? 28.0f : mini ? 18.0f : 24.0f;
+    const float tile = large ? 68.0f : mini ? 46.0f : compact ? 56.0f : 60.0f;
     Emblem({r.x + pad, r.y + pad, tile, tile}, accent, energy);
-    const float tx = r.x + pad + tile + 18;
+    const float tx = r.x + pad + tile + (mini ? 12.0f : 18.0f);
+    const Font nameFont = mini ? Font::Title : Font::CardTitle;
     // The state badge sits beside the name; in a narrow card, where the name
     // wouldn't fit beside it, it takes the line under the name instead.
     const std::wstring name = Widen(product.shortName);
-    const std::wstring stateText = StateText(e.state);
-    const float nameW = g_.TextWidth(name, Font::CardTitle);
+    std::wstring stateText = StateText(e.state);
+    if (mini && e.state == CardState::UpdateAvailable) stateText = L"Update";  // beside the emblem, not over it
+    const float nameW = g_.TextWidth(name, nameFont);
     const float stateW = g_.TextWidth(stateText, Font::SmallStrong) + 40;
     const bool badgeBelow = tx + nameW + 12 + stateW > r.Right() - pad;
-    const float badgeY = badgeBelow ? r.y + pad + 34 : r.y + pad + 2;
+    const float badgeY = badgeBelow ? r.y + pad + (mini ? 24.0f : 34.0f) : r.y + pad + 2;
     const float badgeW = Badge(r.Right() - pad, badgeY, stateText, StateColor(e.state));
     if (update && !Reduced()) {
         const float ph = static_cast<float>(std::fmod(t_ * 0.8, 1.0));
         const float bx = r.Right() - pad - badgeW + 14;
         g_.StrokeEllipse(bx, badgeY + 14, 4 + 8 * ph, 4 + 8 * ph, C::gold.WithAlpha(0.55f * (1 - ph)), 1.2f);
     }
-    g_.Text(name, {tx, r.y + pad - 3, r.Right() - pad - (badgeBelow ? 0 : badgeW + 8) - tx, 36}, Font::CardTitle, C::white);
+    g_.Text(name, {tx, r.y + pad - 3, r.Right() - pad - (badgeBelow ? 0 : badgeW + 8) - tx, mini ? 28.0f : 36.0f}, nameFont, C::white);
     if (!badgeBelow) {
         g_.Text(L"ViceX edition · GTA VI through " + Widen(product.host.name), {tx, r.y + pad + 32, r.w - (tx - r.x) - pad, 20},
                 Font::Small, C::muted);
@@ -1158,12 +1215,35 @@ void LauncherUi::DrawEditionCard(const EditionView& e, Rect r, bool large) {
     std::wstring installedTag;
     Color installedTagColor = C::green;
     if (e.state == CardState::UpToDate) installedTag = L"LATEST";
-    StatTile({r.x + pad, y, colW, tileH}, L"INSTALLED", VersionOf(e), e.install.present ? C::text : C::muted, installedTag,
-             installedTagColor);
-    StatTile({r.x + pad + colW + colGap, y, colW, tileH}, L"ON GTA HUB", latest, latestColor, latestTag, tagColor);
+    float statsH = tileH;
+    if (mini) {
+        // Two lines: what's installed, what's on GTA Hub.
+        const float rowH = 24;
+        auto line = [&](float ly, const std::wstring& what, const std::wstring& value, Color valueColor, const std::wstring& tag,
+                        Color chipColor) {
+            g_.Text(what, {r.x + pad, ly, 70, rowH}, Font::Small, C::muted);
+            float right = r.Right() - pad;
+            if (!tag.empty()) {
+                const float tw = g_.TextWidth(tag, Font::Tiny) + 12;
+                const Rect chip{right - tw, ly + 3, tw, 18};
+                g_.FillRound(chip, 6, chipColor.WithAlpha(0.16f));
+                g_.Text(tag, chip, Font::Tiny, Mix(chipColor, C::white, 0.35f), Align::Center);
+                right -= tw + 6;
+            }
+            g_.Text(value, {r.x + pad + 62, ly, right - (r.x + pad + 62), rowH}, Font::SmallStrong, valueColor, Align::Right);
+        };
+        g_.FillRound({r.x + pad, y + rowH - 0.5f, r.w - 2 * pad, 1}, 0.5f, C::white.WithAlpha(0.06f));
+        line(y, L"Installed", VersionOf(e), e.install.present ? C::text : C::muted, installedTag, installedTagColor);
+        line(y + rowH, L"GTA Hub", latest, latestColor, latestTag, tagColor);
+        statsH = 2 * rowH;
+    } else {
+        StatTile({r.x + pad, y, colW, tileH}, L"INSTALLED", VersionOf(e), e.install.present ? C::text : C::muted, installedTag,
+                 installedTagColor);
+        StatTile({r.x + pad + colW + colGap, y, colW, tileH}, L"ON GTA HUB", latest, latestColor, latestTag, tagColor);
+    }
 
     // Progress, the launch, an error or the host.
-    y += tileH + (compact ? 12.0f : 16.0f);
+    y += statsH + (compact ? 12.0f : 16.0f);
     const float lineW = r.w - 2 * pad;
     if (busy) {
         std::wstring what = L"Installing…";
@@ -1190,9 +1270,20 @@ void LauncherUi::DrawEditionCard(const EditionView& e, Rect r, bool large) {
         }
         g_.Glow(r.x + pad + 6, y + 9, 12, 12, c.WithAlpha(0.5f));
         g_.FillEllipse(r.x + pad + 6, y + 9, 4.5f, 4.5f, c);
-        g_.Text(Widen(e.runTitle), {r.x + pad + 20, y - 1, lineW - 20, 20}, Font::SmallStrong, C::text);
-        g_.Text(Widen(e.runDetail), {r.x + pad + 20, y + 18, lineW - 20, large ? 40.0f : 20.0f}, Font::Small, C::muted, Align::Left,
-                large, false);
+        // The title, and the detail under it where that clears the buttons
+        // (in two lines where there's room for them); else on the same line.
+        const std::wstring title = Widen(e.runTitle);
+        const float room = r.Bottom() - pad - 44 - 6 - (y + 18);
+        if (room >= 18.0f) {
+            g_.Text(title, {r.x + pad + 20, y - 1, lineW - 20, 20}, Font::SmallStrong, C::text);
+            const bool twoLines = large && room >= 38.0f;
+            g_.Text(Widen(e.runDetail), {r.x + pad + 20, y + 18, lineW - 20, twoLines ? 40.0f : 20.0f}, Font::Small, C::muted,
+                    Align::Left, twoLines, false);
+        } else {
+            const float tw = std::min(g_.TextWidth(title, Font::SmallStrong), lineW - 20);
+            g_.Text(title, {r.x + pad + 20, y - 1, tw + 2, 20}, Font::SmallStrong, C::text);
+            g_.Text(L"· " + Widen(e.runDetail), {r.x + pad + 28 + tw, y - 1, lineW - 28 - tw, 20}, Font::Small, C::muted);
+        }
     } else if (e.state == CardState::Error) {
         g_.DrawIcon(Icon::Alert, r.x + pad + 8, y + 9, 16, C::red);
         g_.Text(Widen(e.error), {r.x + pad + 24, y - 1, lineW - 24, 40}, Font::Small, Mix(C::red, C::white, 0.5f), Align::Left, true,
@@ -1201,8 +1292,9 @@ void LauncherUi::DrawEditionCard(const EditionView& e, Rect r, bool large) {
         const launcher::HostInstall& host = e.host;
         g_.DrawIcon(Icon::Gamepad, r.x + pad + 8, y + 9, 17, host.found ? Mix(accent, C::white, 0.3f) : C::faint);
         if (host.found) {
-            std::wstring text = Widen(product.host.name) + L" found" + (host.version.empty() ? L"" : L" · " + Widen(host.version));
-            const float tw = std::min(g_.TextWidth(text, Font::Small), lineW - 130);
+            std::wstring text = Widen(product.host.name) + L" found" +
+                                (host.version.empty() || mini ? L"" : L" · " + Widen(host.version));
+            const float tw = std::min(g_.TextWidth(text, Font::Small), lineW - (mini ? 90.0f : 130.0f));
             g_.Text(text, {r.x + pad + 26, y - 1, tw + 4, 20}, Font::Small, C::text2);
             // What the host's makers have out, when the launcher read it.
             if (e.hostLatest) {
@@ -1215,7 +1307,7 @@ void LauncherUi::DrawEditionCard(const EditionView& e, Rect r, bool large) {
                 g_.Text(chip, cr, Font::Tiny, Mix(cc, C::white, 0.35f), Align::Center);
             }
         } else if (view_->ready) {
-            const std::wstring text = Widen(product.host.name) + L" not found on this PC · ";
+            const std::wstring text = Widen(product.host.name) + (mini ? L" not found · " : L" not found on this PC · ");
             g_.Text(text, {r.x + pad + 26, y - 1, lineW - 26, 20}, Font::Small, C::muted);
             const float tw = g_.TextWidth(text, Font::Small);
             const ProductId id = e.id;
@@ -1227,7 +1319,7 @@ void LauncherUi::DrawEditionCard(const EditionView& e, Rect r, bool large) {
         }
         // Under it, when there's room: the last thing that happened to this edition.
         const float buttonsTop = r.Bottom() - pad - 44;
-        if (y + 30 + 20 <= buttonsTop - 8) {
+        if (!mini && y + 30 + 20 <= buttonsTop - 8) {
             for (const launcher::Activity& a : view_->activity) {
                 if (a.product != key) continue;
                 g_.DrawIcon(Icon::Clock, r.x + pad + 8, y + 39, 15, C::faint);
@@ -1240,15 +1332,17 @@ void LauncherUi::DrawEditionCard(const EditionView& e, Rect r, bool large) {
         }
     }
 
-    DrawCardButtons(e, {r.x + pad, r.Bottom() - pad - 44, r.w - 2 * pad, 44}, large);
+    DrawCardButtons(e, {r.x + pad, r.Bottom() - pad - 44, r.w - 2 * pad, 44}, large, mini);
     g_.PopLayer();
 }
 
-void LauncherUi::DrawCardButtons(const EditionView& e, Rect row, bool large) {
+void LauncherUi::DrawCardButtons(const EditionView& e, Rect row, bool large, bool mini) {
     const ProductId id = e.id;
     const std::string key = e.product->key;
     const Color accent = Mix(C::violet, AccentOf(*e.product), 0.45f);
-    const float bw = large ? std::clamp(row.w * 0.4f, 124.0f, 168.0f) : std::clamp(row.w * 0.38f, 116.0f, 154.0f);
+    // A mini card: one button takes the row, two share it, no icon buttons.
+    const float half = std::floor((row.w - 10) / 2);
+    const float bw = mini ? row.w : large ? std::clamp(row.w * 0.4f, 124.0f, 168.0f) : std::clamp(row.w * 0.38f, 116.0f, 154.0f);
     float x = row.x;
     auto next = [&](float w) {
         const Rect r{x, row.y, w, row.h};
@@ -1273,9 +1367,9 @@ void LauncherUi::DrawCardButtons(const EditionView& e, Rect row, bool large) {
     } else {
         switch (e.state) {
             case CardState::UpdateAvailable:
-                Button("btn:update:" + key, next(bw), L"Update", Icon::Download, Style::Gold,
+                Button("btn:update:" + key, next(mini ? half : bw), L"Update", Icon::Download, Style::Gold,
                        [this, id] { OpenModal(ModalKind::Install, id); });
-                Button("btn:launch:" + key, next(std::min(large ? 132.0f : 116.0f, row.Right() - x)), L"Launch", Icon::Play,
+                Button("btn:launch:" + key, next(mini ? half : std::min(large ? 132.0f : 116.0f, row.Right() - x)), L"Launch", Icon::Play,
                        Style::Secondary, launch, true, false, accent);
                 break;
             case CardState::NotInstalled:
@@ -1293,10 +1387,11 @@ void LauncherUi::DrawCardButtons(const EditionView& e, Rect row, bool large) {
                 break;
             case CardState::Error:
                 if (e.install.present) {
-                    Button("btn:launch:" + key, next(bw), L"Launch", Icon::Play, Style::Primary, launch, true, false, accent);
+                    Button("btn:launch:" + key, next(mini && e.offer ? half : bw), L"Launch", Icon::Play, Style::Primary, launch, true,
+                           false, accent);
                 }
                 if (e.offer) {
-                    Button("btn:retryinstall:" + key, next(e.install.present ? 108.0f : bw), L"Retry", Icon::Refresh,
+                    Button("btn:retryinstall:" + key, next(e.install.present ? (mini ? half : 108.0f) : bw), L"Retry", Icon::Refresh,
                            e.install.present ? Style::Secondary : Style::Primary, [this, id] { OpenModal(ModalKind::Install, id); },
                            true, false, accent);
                 }
@@ -1310,6 +1405,7 @@ void LauncherUi::DrawCardButtons(const EditionView& e, Rect row, bool large) {
         }
     }
     // Notes and folder on the right.
+    if (mini) return;
     float rx = row.Right() - 44;
     if (e.install.present && rx >= x) {
         const auto home = e.install.home;
@@ -1557,7 +1653,9 @@ void LauncherUi::DrawHostPanel(const EditionView& e, Rect r) {
             }
             if (!p.host.releasesApi.empty()) y += 42;
         }
-        if (p.host.startScripts.size() > 1 && y + 36 < r.Bottom() - 56) {
+        // The choice is larp's setting (Settings › larp starts with); darner's
+        // folder has one way in.
+        if (p.id == ProductId::Larp && p.host.startScripts.size() > 1 && y + 36 < r.Bottom() - 56) {
             g_.Text(L"Start with", {r.x + pad, y, 90, 36}, Font::Small, C::muted);
             std::vector<std::wstring> options;
             int selected = 0;
@@ -1723,8 +1821,8 @@ void LauncherUi::DrawSettings(Rect area) {
                   change(n);
               },
               updates);
-    toggleRow("set:hosts", updates.y + 62 + 2 * kRow, Icon::Gamepad, L"Compare darner and larp with their releases",
-              L"With each check, reads larp's release list on GitHub to say when a newer larp is out. Nothing is downloaded.",
+    toggleRow("set:hosts", updates.y + 62 + 2 * kRow, Icon::Gamepad, L"Compare the hosts with their releases",
+              L"With each check, reads larp's and Vodka's release lists on GitHub to say when a newer one is out. Nothing is downloaded.",
               s.checkHosts,
               [s, change] {
                   auto n = s;
@@ -1739,15 +1837,15 @@ void LauncherUi::DrawSettings(Rect area) {
     const Rect launching{lx, ly, colW, 64 + kRow + 60};
     PushEnter(1);
     section(launching, Icon::Play, C::cyan, L"Launching");
-    toggleRow("set:host", launching.y + 62, Icon::Gamepad, L"Start darner or larp when I click Launch",
-              L"Runs the host's own start script from its folder. Off: start the game yourself.", s.startHost,
+    toggleRow("set:host", launching.y + 62, Icon::Gamepad, L"Start the host when I click Launch",
+              L"Runs darner's or larp's start script (or darner.exe), or opens Vodka's launcher. Off: start the game yourself.", s.startHost,
               [s, change] {
                   auto n = s;
                   n.startHost = !n.startHost;
                   change(n);
               },
               launching);
-    g_.Text(L"LARP start script", {launching.x + 54, launching.y + 62 + kRow, 220, 40}, Font::BodyStrong, C::text);
+    g_.Text(L"LarpCity start script", {launching.x + 54, launching.y + 62 + kRow, 220, 40}, Font::BodyStrong, C::text);
     const int sel = s.larpScript == "series-s.cmd" ? 1 : 0;
     Segmented("set:script", {launching.Right() - 22 - 230, launching.y + 62 + kRow + 2, 230, 38}, {L"Series X", L"Series S"}, sel,
               [s, change](int i) {
@@ -1787,10 +1885,10 @@ void LauncherUi::DrawSettings(Rect area) {
     fact(L"Version", L"ViceX Launcher " + Widen(launcherVersion_));
     if (!installInfo_.empty()) fact(L"Installed as", installInfo_);
     fact(L"Settings", L"%LOCALAPPDATA%\\ViceX, on this PC only");
-    fact(L"Editions in", L"%USERPROFILE%\\vicex-darner, vicex-larp");
+    fact(L"Editions in", L"%USERPROFILE%\\vicex-darner, -larp, -vodka");
     fact(L"Updates from", L"git.gtahub.st, checked with SHA-256");
     ay += 8;
-    g_.Text(L"ViceX is a fan-made trainer for story mode. It isn't made by or affiliated with Rockstar Games, darner or larp.",
+    g_.Text(L"ViceX is a fan-made trainer for story mode. It isn't made by or affiliated with Rockstar Games, darner, larp or Vodka.",
             {about.x + 22, ay, about.w - 44, std::max(20.0f, about.Bottom() - ay - 14)}, Font::Small, C::faint, Align::Left, true,
             false);
     g_.PopLayer();
@@ -1863,7 +1961,7 @@ void LauncherUi::DrawSupport(Rect area) {
         IconChip(note.x + 32, note.y + 32, 32, Icon::Shield, C::green);
         g_.Text(L"Some antivirus programs flag tools that load a DLL into a game. ViceX's source is public on GTA Hub and every "
                 L"download is checked against its release's SHA-256 sums. ViceX is a fan-made trainer for story mode only; it isn't "
-                L"made by or affiliated with Rockstar Games, darner or larp.",
+                L"made by or affiliated with Rockstar Games, darner, larp or Vodka.",
                 {note.x + 62, note.y + 14, note.w - 82, note.h - 20}, Font::Small, C::text2, Align::Left, true, false);
         g_.PopLayer();
     }
@@ -2293,8 +2391,8 @@ void LauncherUi::Key(unsigned vk, bool ctrl) {
         CloseModal();
     } else if (vk == VK_F5 || (ctrl && vk == 'R')) {
         if (cmd_.checkForUpdates && modal_.kind == ModalKind::None) cmd_.checkForUpdates();
-    } else if (ctrl && vk >= '1' && vk <= '5' && modal_.kind == ModalKind::None) {
-        GoTo(static_cast<Page>(vk - '1'));
+    } else if (ctrl && vk >= '1' && vk <= '6' && modal_.kind == ModalKind::None) {
+        GoTo(static_cast<Page>(vk - '1'));  // in the sidebar's order: Home, Darner, LARP, VODKA, Settings, Support
     }
     if (host_.requestFrame) host_.requestFrame();
 }
@@ -2461,9 +2559,45 @@ std::wstring LauncherUi::Diagnostics(const launcher::LauncherView& view) const {
     // What testers are asked for when the game crashes: the end of each
     // edition's vicex.log (it never holds paths or names; hidden anyway).
     for (const EditionView& e : view.editions) {
-        const std::string tail = LogTail(e.install.home / "vicex" / "vicex.log", 20);
+        const std::string tail = LogTail(e.install.home / "vicex" / "vicex.log", 40);
         if (tail.empty()) continue;
         out += L"\r\n--- " + Widen(e.product->name) + L": end of vicex.log ---\r\n" + hide(Widen(tail));
+    }
+    // And the game's last crash as the host recorded it (fault, registers,
+    // stack): with vicex.log's last lines, enough to tell ViceX's crashes
+    // from the game's and the host's.
+    wchar_t local[MAX_PATH] = {};
+    GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+    wchar_t roaming[MAX_PATH] = {};
+    GetEnvironmentVariableW(L"APPDATA", roaming, MAX_PATH);
+    std::vector<std::filesystem::path> reported;  // larp and VODKA may share %LOCALAPPDATA%\larp
+    for (const EditionView& e : view.editions) {
+        if (!e.host.found) continue;
+        const auto logs = launcher::HostCrashLogs(e.product->host, e.host.folder, local, roaming);
+        if (logs.empty()) continue;
+        if (std::find(reported.begin(), reported.end(), logs.front()) != reported.end()) continue;
+        reported.push_back(logs.front());
+        std::ifstream in(logs.front(), std::ios::binary);
+        if (!in) continue;
+        in.seekg(0, std::ios::end);
+        const std::streamoff size = in.tellg();
+        const std::streamoff from = size > 65536 ? size - 65536 : 0;
+        in.seekg(from);
+        std::string text(static_cast<std::size_t>(size - from), '\0');
+        in.read(text.data(), static_cast<std::streamsize>(text.size()));
+        text.resize(static_cast<std::size_t>(in.gcount()));
+        const std::string report = launcher::LastCrashReport(text);
+        if (report.empty()) continue;
+        std::error_code error;
+        const auto written = std::filesystem::last_write_time(logs.front(), error);
+        std::wstring when;
+        if (!error) {
+            const auto now = std::filesystem::file_time_type::clock::now();
+            const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(now - written).count();
+            when = L" (written " + std::to_wstring(minutes) + L" min ago)";
+        }
+        out += L"\r\n--- " + Widen(e.product->host.name) + L": last crash in crashes.log" + when + L" ---\r\n" +
+               hide(Widen(report));
     }
     return out;
 }

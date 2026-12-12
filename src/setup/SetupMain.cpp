@@ -261,7 +261,7 @@ private:
             else if (s_.phase == Phase::Failed) title = L"Something went wrong";
             else if (s_.phase == Phase::Working) title = update ? L"Updating ViceX…" : L"Installing ViceX…";
             else title = !update ? L"Install ViceX" : iv == v ? L"Repair ViceX" : L"Update ViceX";
-            sub = update && iv != v ? L"Launcher " + iv + L"  →  " + v : L"Launcher " + v + L" · for darner and larp";
+            sub = update && iv != v ? L"Launcher " + iv + L"  →  " + v : L"Launcher " + v + L" · for darner, larp and Vodka";
         }
         const float e = Enter(0);
         g_.PushLayer(e, 0, (1 - e) * 8.0f);
@@ -346,9 +346,9 @@ private:
             if (s_.uninstall) {
                 g_.Text(L"The launcher, its shortcuts and its Apps entry are gone.", {in.x + 84, in.y + 22, in.w - 90, 22},
                         Font::BodyStrong, C::text);
-                g_.Text(s_.removeData ? L"Its settings and download cache were removed too. Your ViceX editions, darner and larp "
-                                        L"weren't touched."
-                                      : L"Your settings, ViceX editions, darner and larp weren't touched, so installing again "
+                g_.Text(s_.removeData ? L"Its settings and download cache were removed too. Your ViceX editions, darner, larp "
+                                        L"and Vodka weren't touched."
+                                      : L"Your settings, ViceX editions, darner, larp and Vodka weren't touched, so installing again "
                                         L"later picks up where you left off.",
                         {in.x + 84, in.y + 46, in.w - 90, 60}, Font::Small, C::muted, Align::Left, true, false);
             } else {
@@ -371,7 +371,7 @@ private:
                     true, false);
         } else if (s_.uninstall) {
             g_.Text(L"Removes the ViceX launcher, its shortcuts and its entry in Windows' Apps list. Your installed ViceX editions "
-                    L"(vicex-darner, vicex-larp), darner and larp aren't touched.",
+                    L"(vicex-darner, vicex-larp, vicex-vodka), darner, larp and Vodka aren't touched.",
                     {in.x + 6, in.y + 2, in.w - 12, 64}, Font::Small, C::text2, Align::Left, true, false);
             Toggle("data", {in.x, in.Bottom() - rowH - 6, in.w, rowH}, Icon::Layers, L"Also remove the launcher's settings",
                    L"Its settings, history and download cache in %LOCALAPPDATA%\\ViceX", s_.removeData,
@@ -510,7 +510,7 @@ void StartWork() {
     const HWND hwnd = app.hwnd;
     const State s = app.state;
     app.worker = std::thread([hwnd, s] {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
         const auto started = std::chrono::steady_clock::now();
         setup::Outcome out;
         if (s.uninstall) {
@@ -529,7 +529,7 @@ void StartWork() {
         const auto elapsed = std::chrono::steady_clock::now() - started;
         if (elapsed < std::chrono::milliseconds(700)) std::this_thread::sleep_for(std::chrono::milliseconds(700) - elapsed);
         app.outcome = out;
-        CoUninitialize();
+        if (com) CoUninitialize();
         PostMessageW(hwnd, kFinished, 0, 0);
     });
 }

@@ -59,7 +59,7 @@ DWORD VirtualKeyFor(const std::string& name) {
         const int number = std::atoi(name.c_str() + 1);
         if (number >= 1 && number <= 12) return static_cast<DWORD>(VK_F1 + number - 1);
     }
-    return VK_F5;
+    return VK_F4;
 }
 
 // The keyboard, as held buttons: PadInput then turns them into presses and
@@ -183,7 +183,9 @@ void Run(std::filesystem::path dataFolder) {
         log::Write("GDI+ didn't start, so the menu can't be drawn");
         return;
     }
-    {
+    // An exception that left this thread would end the game with it: ViceX
+    // stops instead, and says why in vicex.log.
+    try {
         vicex::gta6::Gta6Game game(dataFolder, g_stop);
         // darner loads the mods before it maps the game, and the menu shows
         // only what's found in the game: wait for the game's image first.
@@ -265,6 +267,10 @@ void Run(std::filesystem::path dataFolder) {
             if (next < now2) next = now2;  // fell behind (the text box, a slow frame): don't rush to catch up
             std::this_thread::sleep_until(next);
         }
+    } catch (const std::exception& error) {
+        log::Write(std::string("ViceX stopped after an error, the game goes on without it: ") + error.what());
+    } catch (...) {
+        log::Write("ViceX stopped after an unknown error, the game goes on without it");
     }
     Gdiplus::GdiplusShutdown(gdiplus);
     log::Write("ViceX stopped");

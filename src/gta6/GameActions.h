@@ -33,6 +33,7 @@
 
 #include "gta6/GameDirect.h"
 #include "gta6/GameMemory.h"
+#include "gta6/ViceHookBridge.h"
 
 namespace vicex::gta6 {
 
@@ -133,6 +134,14 @@ void NativeScan::Scan(const std::uint8_t* code, std::size_t size, std::size_t st
 // in its first 64 bytes that a `call` follows within 12 bytes, or 0.
 std::uintptr_t HandlerLock(const std::uint8_t* code, std::size_t size, std::uintptr_t address);
 
+// Whether a native that just faulted touching `faultAddress` may be called
+// again. A read or write near address 0 is the native given an object
+// that's gone (a vehicle deleted, a person despawned): the call was wrong,
+// not the native, so it stays usable, unless that happens a third time
+// (counted in `missed`). Any other fault turns it off.
+bool StillUsableAfterFault(std::vector<std::pair<std::uint64_t, int>>& missed, std::uint64_t hash,
+                           std::uintptr_t faultAddress);
+
 // A model's key: the low 64 bits of MurmurHash3_x64_128 (seed 0) of its
 // lower-cased name.
 std::uint64_t ModelKey(const std::string& name);
@@ -207,6 +216,8 @@ constexpr std::uint64_t kDecorGetInt = 0x889D0264BB249D8D;
 constexpr std::uint64_t kDecorSetInt = 0xAD59F6F01770B280;
 constexpr std::uint64_t kDecorSetBool = 0x64E3C88D01D91B9F;
 constexpr std::uint64_t kSetEntityAsMissionEntity = 0xF7D1A79123E63D77;
+constexpr std::uint64_t kSetEntityVisible = 0x37B27ED0E86B4B03;          // (entity, visible)
+constexpr std::uint64_t kGiveWeaponCollectionToPed = 0x338DA2FB7665FB50;  // (ped, collection, "LoadOut")
 constexpr std::uint64_t kDeleteVehicle = 0x73B58F071DF56F62;
 // Unnamed in the database; what worldsmith's Make it mine calls:
 constexpr std::uint64_t kVehicleRecord = 0xB06B500DCD937238;          // (vehicle, true) -> the game's record of it
@@ -216,6 +227,24 @@ constexpr std::uint64_t kCharacterVehicleOn = 0x480014E54CD33903;     // (charac
 constexpr std::uint64_t kCreatePedAsync = 0x84FAC91ED5FE7B56;         // VI_CREATE_PED_ASYNC
 constexpr std::uint64_t kGetIdOfThisThread = 0x9410969FAAADA3CB;
 }  // namespace native
+
+// Natives the command console and actions.txt never call: each closed the
+// game when called plainly. VI_CREATE_PED_ASYNC needs the calling program's
+// token and its task held until done (2026-12-11, larp 1.3.1, and the same
+// fault on darner 2026-12-05); only Spawn person calls it, that way (DoPerson).
+inline bool NeverCalled(std::uint64_t hash) { return hash == native::kCreatePedAsync; }
+
+// Reads the game's memory; false when it can't (GameActionsDirect.cpp).
+bool ReadGame(std::uintptr_t at, void* out, std::size_t size);
+
+// After a fault inside a native: whether ViceX may release the natives' lock
+// its `holder` (a thread id) has. Its own thread's, yes. Another live thread
+// of the game's, never: that thread took it, and releasing it would break the
+// game's lock. An id that's no thread of the game's (a host that doesn't
+// give the game Windows' ids): yes, as before, or the game would freeze.
+inline bool MayReleaseNativeLock(std::uint32_t holder, std::uint32_t self, bool holderIsAnotherThreadHere) {
+    return holder == self || !holderIsAnotherThreadHere;
+}
 
 // The relationship group the game's police are in (joaat "cop").
 constexpr std::uint32_t kCopGroup = 0xA49E591C;
@@ -275,7 +304,17 @@ public:
     // its script threads: ViceX hooks the start of PLAYER_PED_ID's handler,
     // which the game's scripts call all the time, as worldsmith does to run
     // its natives there.
-    bool CanSpawnPeople() const { return Hooked() && scriptStub_ != nullptr; }
+    // The native hands back a task the game fills in later. ViceX passes
+    // the calling program's token for the task's type, holds the task with
+    // the game's own strong handle, and lets it go only once it's done
+    // (ViceHook's findings, GameDirect.h). Before that (2026-12-11, larp 1.3.1)
+    // ViceX passed no token and didn't hold the task, and the game closed.
+    // Bodyguards come the same way.
+    static constexpr bool kPeopleSpawnWorks = true;
+    bool CanSpawnPeople() const {
+        return kPeopleSpawnWorks && Hooked() && (scriptStub_ != nullptr || viceHook_.On()) &&
+               direct_.HasAll({direct::Fn::TaskPin, direct::Fn::TaskUnpin});
+    }
 
     // Asked from any thread; done on the game's next update.
     void SetWanted(int level);
@@ -383,7 +422,7 @@ public:
     // nearest person's. Whether one appears is in the log within 15 s.
     void SpawnPerson(bool likeNearest);
     // A bodyguard of `model` (a 64-bit model key) in front of the player:
-    // armed with `weapon`, can't be hurt, follows the player and fights who
+    // armed with `weapon` (a loadout's hash), can't be hurt, follows the player and fights who
     // fights them. At most kMostGuards.
     static constexpr int kMostGuards = 6;
     void SpawnGuard(std::uint64_t model, std::uint32_t weapon);
@@ -437,6 +476,8 @@ public:
     // Calls a native once, on the game's next update (skipped when it needs a
     // vehicle and the player isn't in one); `log` writes its results to the log.
     void Call(std::uint64_t hash, std::initializer_list<Arg> args, bool log = false);
+    // True (and noted in vicex.log) for a native ViceX never calls.
+    bool Refused(std::uint64_t hash);
     void Call(std::uint64_t hash, const std::vector<Arg>& args, bool log);
     // Calls a native every `every` updates (1: each one) until Stop(id).
     void Keep(int id, std::uint64_t hash, std::initializer_list<Arg> args, int every);
@@ -570,6 +611,7 @@ private:
         std::uint64_t value = 0;
         float place[3] = {};
         NativeCall call;
+        int tries = 0;  // script threads that couldn't do it (Spawn person)
     };
     struct KeptCall {
         int id = 0;  // 0: free
@@ -607,6 +649,8 @@ private:
     void StepWaypoint(unsigned long long frame);
     void Place(const std::uint64_t* entity, std::uint64_t xy, std::uint64_t z, bool clearArea = true);
     void StepSuperJump();
+    void StartLaunch(const std::uint64_t* entity, const float at[3], float vx, float vy, float vz);
+    void StepLaunch();
     void StepFly(unsigned long long frame);
     // People and vehicles around the player: up to `most` references, each
     // with where it is; false when the game gave none.
@@ -627,6 +671,18 @@ private:
     void DoBringLast();
     void DoCash(std::uint64_t amount);
     void DoPaint(const float rgb[3], bool quiet);
+    // The game's paints, read once from its mod-item catalog: each paint item,
+    // the slot it goes in and its colour.
+    struct PaintItem {
+        std::uint32_t item = 0, slot = 0;
+        std::uint8_t r = 0, g = 0, b = 0;
+    };
+    bool ReadPaints();
+    const PaintItem* NearestPaint(std::uint32_t slot, int r, int g, int b) const;
+    bool FitPaint(const std::uint64_t* car, std::uint32_t slot, std::uint32_t item);
+    std::uint32_t PaintIn(const std::uint64_t* car, std::uint32_t slot);
+    void PaintOldWay(const float color[3], bool quiet);
+    void StepPaintCheck();
     void DoTracker();
     void FindTrackerTypes();
     // Make it mine: an item of the character's inventory (its pointer, its
@@ -665,9 +721,20 @@ private:
     bool DropItem(std::uintptr_t inventory, std::uintptr_t item, std::uint32_t kind, std::string& why);
     void DoOwn();
     bool InstallScriptHook();
+    // When ViceX's own script hook can't go in: ViceHook's script, if ViceHook is there.
+    void UseViceHook();
     void ScriptWork();
-    void DoPerson(bool likeNearest, std::uint64_t model, bool guard, std::uint32_t weapon);
+    // False when this script thread's program has no person task type: ask again in another.
+    bool DoPerson(bool likeNearest, std::uint64_t model, bool guard, std::uint32_t weapon);
     void StepPerson(unsigned long long frame);
+    // The held task, in the script thread that asked for it (GameActionsDirect.cpp).
+    void StepTask();
+    std::uintptr_t GameTlsBlock();        // the game's TLS block for this thread, 0 if not found
+    std::uintptr_t ScriptProgram();       // the script program running on this thread
+    std::uintptr_t ScriptProgramVia(int slot);
+    bool PinTask(std::uint64_t holder[4], std::uintptr_t task);
+    void UnpinTask(std::uint64_t holder[4]);
+    std::uint32_t ThisScriptThread();
     std::vector<std::uintptr_t> PeopleOf(std::uint64_t key);  // people of that model within 15 m of the player
     // The game's thread, inside a guarded call (GameActionsDirect.cpp).
     void MakeGuard(std::uintptr_t ped, std::uint32_t weapon);
@@ -702,6 +769,8 @@ private:
     bool SetDirt(float dirt);
     bool Board(std::uintptr_t vehicle);
     void ScalePlayer(float scale);
+    void ClearHeat(std::uintptr_t ped);  // stars, bounty and the HUD's level, all to 0
+    int HeatLevel();                     // the level the HUD's stars show, -1 unknown
     void SetSeaLevel(float offset);
     void DoSetStat(std::uint32_t base, std::uint32_t perm, std::uint32_t prefix, bool isFloat, float value);
     void SettleSpawned(const std::uint64_t* car, bool inFront);
@@ -833,6 +902,23 @@ private:
     void EndTrip(unsigned long long frame, unsigned long long safeFor);
     unsigned long long waypointAt_ = 0;
     int jumpFrames_ = 0;  // updates since the player's jump started (0: not jumping)
+    // Launches under way: each entity, lifted off the ground, gets its speed again for a few updates.
+    struct LaunchJob {
+        std::uint64_t entity[2] = {};
+        float velocity[3] = {};
+    };
+    std::vector<LaunchJob> launches_;
+    int launchFrames_ = 0;
+    float launchTopZ_ = 0.0f;  // the first one's fastest climb read (the log's check)
+    // A paint fitted shows in its slot a moment later: checked then, the old
+    // way in its place if it didn't take.
+    struct PaintCheck {
+        int frames = 0;
+        std::uint64_t car[2] = {};
+        std::uint32_t slot = 0, item = 0;
+        float color[3] = {};
+        bool quiet = false;
+    } paintCheck_;
     struct Flying {
         bool on = false;
         std::uint64_t entity[2] = {};
@@ -848,14 +934,21 @@ private:
         std::int32_t count = 0;  // times its owner holds it
     } flight_;
     std::vector<std::uint64_t> faulted_;  // natives that faulted: not called again
+    // Natives that faulted on a missing object (an address near 0: a handle
+    // that went stale), with how many times: off only after kMostMissed.
+    std::vector<std::pair<std::uint64_t, int>> missed_;
     std::uintptr_t nativeLock_ = 0;       // the lock most natives' handlers take
     bool cashOk_ = false, paintOk_ = false, trackerOk_ = false;  // their code is what ViceX expects (Start)
+    std::vector<PaintItem> paints_;
+    int paintReads_ = 0;  // tries at reading the catalog (at most 3)
     bool ownOk_ = false;
     // The script hook: the stub near PLAYER_PED_ID's handler, the handler's
     // first eight bytes before and after, the work asked of a script thread.
     std::uint8_t* scriptStub_ = nullptr;
     std::uintptr_t scriptSite_ = 0;
     std::uint64_t scriptBefore_ = 0, scriptAfter_ = 0;
+    // Or ViceHook's script, when ViceHook already owns that handler.
+    ViceHookBridge viceHook_;
     std::atomic<bool> working_{false};  // ViceX's work is running (the update's or a script thread's)
     std::atomic<int> scriptAsked_{0};
     std::vector<Request> scriptQueue_;  // under lock_
@@ -868,7 +961,15 @@ private:
         ULONGLONG until = 0;
         bool guard = false;
         std::uint32_t weapon = 0;
+        // The task, held until it's done, and the script thread that holds it.
+        alignas(16) std::uint64_t holder[4] = {};
+        std::uint32_t thread = 0;
+        bool held = false;
+        bool made = false;  // the task is done: `ref` is who it made
+        std::uint64_t ref[2] = {};
     } person_;
+    std::atomic<bool> taskHeld_{false};  // a script thread looks at the held task each time it comes by
+    int tlsSlot_ = -1;                   // the game's TLS slot (a host may give the game its own)
     // The bodyguards (the game's thread), each with the threat it was last sent at.
     struct Guard {
         std::uintptr_t ped = 0;

@@ -126,7 +126,7 @@ bool CreateLink(const fs::path& link, const fs::path& target) {
     if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&sl)))) return false;
     sl->SetPath(target.c_str());
     sl->SetWorkingDirectory(target.parent_path().c_str());
-    sl->SetDescription(L"ViceX launcher: install, update and launch ViceX for darner and larp");
+    sl->SetDescription(L"ViceX launcher: install, update and launch ViceX for darner, larp and Vodka");
     sl->SetIconLocation(target.c_str(), 0);
     IPersistFile* pf = nullptr;
     bool ok = false;

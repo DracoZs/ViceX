@@ -60,6 +60,9 @@ bool IsMenuKey(int virtualKey) {
 // them almost at once.
 constexpr unsigned long long kHoldMs = 300;
 
+// After the slots are given back, before the DLL may go.
+constexpr DWORD kLeaveHookMs = 50;
+
 }  // namespace
 
 std::atomic<unsigned long long> MenuKeyBlock::asked_{0};
@@ -70,7 +73,13 @@ MenuKeyBlock::~MenuKeyBlock() {
     asked_.store(0, std::memory_order_release);
     if (g_original == nullptr) return;
     for (int i = 0; i < g_slotCount; ++i) PointSlot(g_slots[i], reinterpret_cast<void*>(g_original));
-    if (g_slotCount > 0) log::Write("Menu keys: the host's GetAsyncKeyState given back");
+    if (g_slotCount > 0) {
+        log::Write("Menu keys: the host's GetAsyncKeyState given back");
+        // A game thread that read the slot just before may still be in the
+        // hook: give it time to leave before the DLL can be unloaded (a
+        // development reload, vicex.dev).
+        Sleep(kLeaveHookMs);
+    }
     g_slotCount = 0;
 }
 

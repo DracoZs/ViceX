@@ -18,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "launcher/Flow.h"
@@ -106,7 +107,11 @@ struct AppEnvironment {
     std::vector<std::filesystem::path> searchRoots;  // where darner and larp are looked for
     std::string launcherVersion;
     // Starts a host's start script in its folder. False when Windows refused.
-    std::function<bool(const std::filesystem::path& script, const std::filesystem::path& folder)> startScript;
+    // `script` may be the host's exe itself (darner's releases); `vars` go into
+    // the environment of what it starts, and of nothing else.
+    std::function<bool(const std::filesystem::path& script, const std::filesystem::path& folder,
+                       const std::vector<std::pair<std::string, std::string>>& vars)>
+        startScript;
     // Puts a checked new launcher in place and starts it (SelfUpdate).
     std::function<SelfUpdateResult(const std::filesystem::path& newExe, const std::string& sha256)> applySelfUpdate;
     std::function<std::int64_t()> now;  // seconds since 1970
@@ -151,6 +156,7 @@ public:
 private:
     void Post(std::function<void()> task);
     void WorkerLoop();
+    void RecoverFromTaskError(const std::string& what);  // after a task threw
     void GameLoop();
 
     // Worker-thread side.

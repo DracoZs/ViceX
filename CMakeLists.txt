@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(ViceX VERSION 1.1.0 LANGUAGES CXX)
+project(ViceX VERSION 1.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -83,7 +83,9 @@ add_library(vicex_darner_core SHARED
   src/gta6/Overlay.cpp
   src/gta6/Probe.cpp
   src/gta6/TextPrompt.cpp
+  src/gta6/ViceHookBridge.cpp
   src/gta6/Watch.cpp
+  src/gta6/XInputPadHold.cpp
 )
 target_compile_definitions(vicex_darner_core PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 target_link_libraries(vicex_darner_core PRIVATE vicex_core gdiplus gdi32 user32 winmm)
@@ -239,11 +241,12 @@ if(VICEX_BUILD_TESTS)
   add_dependencies(probe_test probe_fake_image)
   add_test(NAME probe COMMAND probe_test $<TARGET_FILE:probe_fake_image>)
 
-  # The clock and darner's menu page against a stand-in for the game's image (tests/clock_test.cpp).
+  # The clock and darner's menu page against a stand-in for the game's image,
+  # and VODKA's controller hold on the test's own import (tests/clock_test.cpp).
   add_library(clock_fake_image SHARED tests/clock_fake_image.cpp)
   target_compile_definitions(clock_fake_image PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
   add_executable(clock_test tests/clock_test.cpp src/gta6/GameClock.cpp src/gta6/GameMemory.cpp
-                 src/gta6/DarnerPadHold.cpp src/gta6/Log.cpp)
+                 src/gta6/DarnerPadHold.cpp src/gta6/XInputPadHold.cpp src/gta6/Log.cpp)
   target_include_directories(clock_test PRIVATE src)
   target_compile_definitions(clock_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
   vicex_warnings(clock_test)
@@ -259,7 +262,7 @@ if(VICEX_BUILD_TESTS)
 
   # The game actions: places by their patterns, natives by their handlers, names' hashes (tests/actions_test.cpp).
   add_executable(actions_test tests/actions_test.cpp src/gta6/GameActions.cpp src/gta6/GameActionsDirect.cpp
-    src/gta6/GameDirect.cpp src/gta6/GameMemory.cpp)
+    src/gta6/GameDirect.cpp src/gta6/GameMemory.cpp src/gta6/ViceHookBridge.cpp)
   target_include_directories(actions_test PRIVATE src)
   target_compile_definitions(actions_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
   vicex_warnings(actions_test)

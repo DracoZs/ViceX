@@ -78,10 +78,16 @@ const std::array<TimeScale, 3> kTimeScales{{
 
 const std::vector<std::string> kGravityNames{"Normal", "Low", "Very low", "None"};
 
-// Keys the menu can open with. F5 is the default; the others help when another
-// mod already uses it.
+// Keys the menu can open with. F4 is the default: darner and larp took F5
+// for their on-foot keys (December 2026), and VODKA, larp's fork, has it
+// too, with F6, F8, F9 and F10. The others help when another mod already
+// uses it.
 const std::vector<std::string> kOpenKeys{"F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "Insert", "Home"};
 constexpr const char* kOpenKeySetting = "menu.open_key";
+// Written once the open key moved from F5 to F4: a later F5 is the player's
+// own choice and stays.
+constexpr const char* kOpenKeyMovedSetting = "menu.open_key_f4";
+constexpr int kOldOpenKey = 1;  // F5 in kOpenKeys
 // The gamepad's open combo. RB + right is also darner's and larp's character
 // switch, so it can move to LB + RB, or be turned off.
 const std::vector<std::string> kPadOpenNames{"RB + right", "LB + RB", "Off"};
@@ -264,6 +270,7 @@ brand::Rgba RainbowColor(double nowMs) {
 
 Trainer::Trainer(IGame& game) : game_(game) {
     menu_.sound = [this](UiSound sound) { game_.UiSound(sound); };
+    menu_.trace = [this](const std::string& what) { game_.Trace("Menu: " + what); };
     catalog_ = game_.VehicleCatalog();
     weather_ = game_.WeatherTypes();
     landmarks_ = game_.Landmarks();
@@ -321,6 +328,10 @@ void Trainer::Tick(double nowMs) {
     for (int i = 0; i < 8 && game_.ChangedChoices(changedKey, changedChoices); ++i) {
         menu_.SetChoices(changedKey, std::move(changedChoices));
         changedChoices.clear();
+    }
+    if (!startNotice_.empty()) {
+        Notify(startNotice_);
+        startNotice_.clear();
     }
     for (std::string notice; game_.TakeNotice(notice);) Notify(notice);
 
@@ -526,7 +537,7 @@ void Trainer::RegisterSettings() {
         {"menu.position", &menuSideIndex_, 0, 2},
         {"menu.size", &menuSizeIndex_, 1, static_cast<int>(kMenuSizeNames.size())},
         {"menu.style", &menuStyleIndex_, 0, 2},
-        {kOpenKeySetting, &openKeyIndex_, 1, static_cast<int>(kOpenKeys.size())},
+        {kOpenKeySetting, &openKeyIndex_, 0, static_cast<int>(kOpenKeys.size())},
         {kPadOpenSetting, &padOpenIndex_, 0, static_cast<int>(kPadOpenNames.size())},
         {kFavoriteKeysSetting, &favoriteKeysIndex_, 0, static_cast<int>(kFavoriteKeyNames.size())},
         {"menu.language", &languageIndex_, 0, lang::Count()},
@@ -568,6 +579,14 @@ void Trainer::LoadSettings() {
     }
     menu_.SetFavorites(SplitList(s.GetString("menu.favorites", "")));
     menu_.SetRecent(SplitList(s.GetString("menu.recent", "")));
+    // F5 saved before the open key moved was the old default, not a choice:
+    // it now opens darner's and larp's on-foot keys too, so it moves to F4.
+    const bool moveOpenKey = !s.GetBool(kOpenKeyMovedSetting, false) && s.Has(kOpenKeySetting) &&
+                             openKeyIndex_ == kOldOpenKey;
+    if (moveOpenKey) {
+        openKeyIndex_ = 0;
+        startNotice_ = "The menu now opens with " + OpenKeyName() + ": darner, larp and VODKA use F5";
+    }
 
     // A profile slot exists if the file has any of its values.
     for (int slot = 0; slot < kProfileSlots; ++slot) {
@@ -582,13 +601,15 @@ void Trainer::LoadSettings() {
         for (const auto& setting : intSettings_) copy(setting.key);
         if (found) profiles_[static_cast<std::size_t>(slot)] = profile;
     }
-    savedSettings_ = CurrentSettings().Serialize();
+    // Saved at the next check when the key moved, so it moves once.
+    savedSettings_ = moveOpenKey ? std::string() : CurrentSettings().Serialize();
 }
 
 Settings Trainer::CurrentSettings() const {
     Settings s;
     for (const auto& setting : boolSettings_) s.SetBool(setting.key, *setting.value);
     for (const auto& setting : intSettings_) s.SetInt(setting.key, *setting.value);
+    s.SetBool(kOpenKeyMovedSetting, true);
     for (int i = 0; i < kLocationSlots; ++i) {
         const auto& location = locations_[static_cast<std::size_t>(i)];
         if (location) s.SetString("teleport.slot" + std::to_string(i + 1), FormatPosition(*location));

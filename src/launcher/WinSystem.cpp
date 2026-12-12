@@ -1,12 +1,14 @@
 #include "launcher/WinSystem.h"
 
 #include <windows.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <tlhelp32.h>
 #include <wchar.h>
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <system_error>
 #include <type_traits>
 
@@ -167,6 +169,7 @@ bool WinSystem::LoadPayload(Bytes& bytes) {
     const HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(IDR_PAYLOAD), MAKEINTRESOURCEW(10));  // RT_RCDATA
     if (resource == nullptr) return false;
     const HGLOBAL loaded = LoadResource(module, resource);
+    if (loaded == nullptr) return false;
     const auto* data = static_cast<const BYTE*>(LockResource(loaded));
     const DWORD size = SizeofResource(module, resource);
     if (data == nullptr || size == 0) return false;
@@ -244,6 +247,32 @@ void WinSystem::CopyDownloadMark(const std::filesystem::path& from, const std::f
     const Handle handle(CreateFileW((to.wstring() + L":Zone.Identifier").c_str(), GENERIC_WRITE, 0, nullptr,
                                     CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (handle.get() != INVALID_HANDLE_VALUE) WriteAll(handle.get(), mark);
+}
+
+bool StartScript(const std::filesystem::path& script, const std::filesystem::path& folder,
+                 const std::vector<std::pair<std::string, std::string>>& vars) {
+    // What ShellExecute starts copies this process's environment when it's
+    // made, so the variables are set just for that and put back after.
+    std::vector<std::pair<std::wstring, std::optional<std::wstring>>> before;
+    for (const auto& [name, value] : vars) {
+        const std::wstring wname = Wide(name);
+        std::optional<std::wstring> old;
+        const DWORD size = GetEnvironmentVariableW(wname.c_str(), nullptr, 0);
+        if (size > 0) {
+            std::wstring text(size, L'\0');
+            const DWORD got = GetEnvironmentVariableW(wname.c_str(), text.data(), size);
+            text.resize(got < size ? got : 0);
+            old = text;
+        } else if (GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
+            old = std::wstring();  // set, but empty
+        }
+        before.emplace_back(wname, old);
+        SetEnvironmentVariableW(wname.c_str(), Wide(value).c_str());
+    }
+    const auto result = reinterpret_cast<INT_PTR>(
+        ShellExecuteW(nullptr, L"open", script.c_str(), nullptr, folder.c_str(), SW_SHOWNORMAL));
+    for (const auto& [name, old] : before) SetEnvironmentVariableW(name.c_str(), old ? old->c_str() : nullptr);
+    return result > 32;
 }
 
 std::filesystem::path ExecutableFolder() {

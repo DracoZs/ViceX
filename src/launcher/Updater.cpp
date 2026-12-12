@@ -1,5 +1,6 @@
 #include "launcher/Updater.h"
 
+#include <algorithm>
 #include <fstream>
 #include <set>
 #include <thread>
@@ -118,6 +119,14 @@ CheckOutcome Updater::Check(bool force, std::int64_t now) {
             if (auto parsed = ParseReleases(body)) lists[repo] = std::move(*parsed);
         }
     }
+    // New releases, one announcement per repository and version: larp's and
+    // VODKA's editions follow the same releases.
+    struct Fresh {
+        std::string repo;
+        std::string version;
+        std::vector<std::string> names;
+    };
+    std::vector<Fresh> fresh;
     for (const Product& p : Products()) {
         const auto list = lists.find(RepoKey(p));
         if (list == lists.end()) {
@@ -136,11 +145,29 @@ CheckOutcome Updater::Check(bool force, std::int64_t now) {
                 state_.seenVersions[p.key] = version;
                 if (seenVersion) {  // the first check only records where things stand
                     const std::string text = p.name + " " + version + " is out on GTA Hub";
-                    out.newReleases.push_back(text);
                     state_.AddActivity(now, "release", p.key, text);
+                    auto same = std::find_if(fresh.begin(), fresh.end(), [&](const Fresh& f) {
+                        return f.repo == RepoKey(p) && f.version == version;
+                    });
+                    if (same == fresh.end()) {
+                        fresh.push_back({RepoKey(p), version, {p.name}});
+                    } else {
+                        same->names.push_back(p.name);
+                    }
                 }
             }
         }
+    }
+    for (const Fresh& f : fresh) {
+        // "ViceX for larp and Vodka 1.2.0 is out on GTA Hub".
+        const std::string prefix = "ViceX for ";
+        std::string names = f.names.front();
+        for (std::size_t i = 1; i < f.names.size(); ++i) {
+            const std::string& name = f.names[i];
+            const bool shared = name.compare(0, prefix.size(), prefix) == 0 && names.compare(0, prefix.size(), prefix) == 0;
+            names += (i + 1 == f.names.size() ? " and " : ", ") + (shared ? name.substr(prefix.size()) : name);
+        }
+        out.newReleases.push_back(names + " " + f.version + " is out on GTA Hub");
     }
     if (out.ok) state_.lastCheck = now;
     return out;
@@ -236,7 +263,7 @@ EditionResult Updater::InstallEdition(ProductId id, const Offer& offer, const St
     }
     Payload payload;
     out.error = OpenPayload(zip, payload);
-    if (out.error.empty() && !payload.productKey.empty() && payload.productKey != product.key) {
+    if (out.error.empty() && !payload.productKey.empty() && !AcceptsPayload(product, payload.productKey)) {
         out.error = "That package is ViceX for " + payload.productKey + ", not for " + product.host.name + ".";
     }
     if (!out.error.empty()) {

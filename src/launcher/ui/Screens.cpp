@@ -66,14 +66,14 @@ void Host(EditionView& e, const std::string& version, const std::string& script)
     e.host.how = "found";
 }
 
-launcher::HostRelease SampleHostRelease(const std::string& tag) {
+launcher::HostRelease SampleHostRelease(const std::string& tag, bool vodka = false) {
     launcher::HostRelease r;
     r.tag = tag;
-    r.name = "LarpCity " + tag;
+    r.name = (vodka ? "Vodka " : "LarpCity ") + tag;
     r.version = *launcher::HostVersionFromText(tag);
     r.prerelease = tag.find('-') != std::string::npos;
     r.publishedAt = "2026-12-01T12:00:00Z";
-    r.pageUrl = "https://github.com/larpcity/larp/releases/tag/" + tag;
+    r.pageUrl = (vodka ? "https://github.com/skuza-oss/vodka/releases/tag/" : "https://github.com/larpcity/larp/releases/tag/") + tag;
     return r;
 }
 
@@ -100,6 +100,12 @@ LauncherView BaseView(std::int64_t now) {
     larp.state = CardState::UpdateAvailable;
     Host(larp, "LarpCity v1.2.6-rc.1", "series-x.cmd");
     larp.hostLatest = SampleHostRelease("v1.2.6-rc.1");
+    EditionView& vodka = v.editions[2];
+    Install(vodka, "1.1.0", "manifest");
+    vodka.offer = MakeOffer(*vodka.product, "1.1.0", false);
+    vodka.state = CardState::UpToDate;
+    Host(vodka, "Vodka v0.6.0", "vodka-launcher.exe");
+    vodka.hostLatest = SampleHostRelease("v0.6.0", true);
     v.launcherOffer = MakeOffer(launcher::ProductById(ProductId::Launcher), "9.9.0", false);
     v.launcherState = launcher::LauncherUpdateState::Available;
     v.settings.larpScript = "series-x.cmd";
@@ -112,7 +118,7 @@ LauncherView BaseView(std::int64_t now) {
     };
     v.notices = {
         {3, now - 180, Notice::Kind::Info, "2 updates available", "ViceX for larp 1.1.0, ViceX Launcher 9.9.0."},
-        {2, now - 3600, Notice::Kind::Success, "ViceX is loaded", "ViceX for darner: Press F5 in story mode to open the menu."},
+        {2, now - 3600, Notice::Kind::Success, "ViceX is loaded", "ViceX for darner: Press F4 in story mode to open the menu (or the key set in its Settings)."},
         {1, now - 90000, Notice::Kind::Success, "Update installed", "ViceX for darner 1.1.0 is installed and checked. Your settings and files were kept."},
     };
     v.unread = 2;
@@ -159,7 +165,7 @@ int RenderScreens(const fs::path& folder) {
              EditionView& darner = v.editions[0];
              darner.run = launcher::RunState::Loaded;
              darner.runTitle = "ViceX is loaded";
-             darner.runDetail = "Press F5 in story mode to open the menu.";
+             darner.runDetail = "Press F4 in story mode to open the menu (or the key set in its Settings).";
              v.launcherState = launcher::LauncherUpdateState::Downloading;
              v.launcherDone = 600u * 1024u;
              v.launcherTotal = 1400u * 1024u;
@@ -204,6 +210,18 @@ int RenderScreens(const fs::path& folder) {
         {"darner", Page::Darner, nullptr, nullptr},
         {"larp", Page::Larp, nullptr, nullptr},
         {"larp-nohost", Page::Larp, [](LauncherView& v) { v.editions[1].host = {}; }, nullptr},
+        {"vodka", Page::Vodka, nullptr, nullptr},
+        {"vodka-nohost", Page::Vodka, [](LauncherView& v) {
+             v.editions[2].host = {};
+             v.editions[2].install = {};
+             v.editions[2].install.home = "C:\\Users\\Player\\vicex-vodka";
+             v.editions[2].state = CardState::NotInstalled;
+         }, nullptr},
+        {"vodka-waiting", Page::Vodka, [](LauncherView& v) {
+             v.editions[2].run = launcher::RunState::Waiting;
+             v.editions[2].runTitle = "Waiting for the game";
+             v.editions[2].runDetail = "Opened Vodka's launcher: press Play there. ViceX loads by itself when the game opens.";
+         }, nullptr},
         {"larp-host-newer", Page::Larp, [](LauncherView& v) {
              v.editions[1].hostLatest = SampleHostRelease("v1.2.7");
              v.editions[1].hostNewer = true;
@@ -255,7 +273,7 @@ int RenderScreens(const fs::path& folder) {
     for (const Size& size : sizes) {
         for (const Shot& shot : shots) {
             // The big sizes only for the main pages.
-            if (size.w != 1200 && shot.name != "home" && shot.name != "larp" && shot.name != "settings" &&
+            if (size.w != 1200 && shot.name != "home" && shot.name != "larp" && shot.name != "vodka" && shot.name != "settings" &&
                 shot.name != "support" && shot.name != "dialog-install" && shot.name != "welcome") {
                 continue;
             }

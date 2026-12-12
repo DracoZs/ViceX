@@ -26,7 +26,11 @@ void Check(bool ok, const char* what) {
 
 using vicex::gta6::ErrorBlockHash;
 using vicex::gta6::HandlerLock;
+using vicex::gta6::StillUsableAfterFault;
 using vicex::gta6::Joaat;
+using vicex::gta6::NeverCalled;
+using vicex::gta6::MayReleaseNativeLock;
+namespace native = vicex::gta6::native;
 using vicex::gta6::ModelKey;
 using vicex::gta6::NativeScan;
 using vicex::gta6::Site;
@@ -155,6 +159,35 @@ void Natives() {
     std::uint8_t notStore[16] = {0x48, 0x8B, 0x06, 0x48, 0xB9, 1, 2, 3, 4, 5, 6, 7, 8, 0x48, 0x89, 0x10};
     std::uint64_t hash = 0;
     Check(!ErrorBlockHash(notStore, hash), "a store of another register isn't an error block");
+}
+
+void Refusals() {
+    // VI_CREATE_PED_ASYNC closed the game on larp and darner: refused on
+    // every path (options, the command console, actions.txt).
+    Check(NeverCalled(native::kCreatePedAsync), "the async ped native is refused");
+    Check(NeverCalled(0x84FAC91ED5FE7B56), "by its hash, as the console gives it");
+    Check(!NeverCalled(native::kSetEntityCoords), "other natives aren't");
+    Check(!NeverCalled(0), "nor nothing");
+}
+
+void LockRelease() {
+    // After a fault inside a native, the natives' lock is released only when
+    // it's this thread's, or its holder isn't a thread of the game's at all.
+    Check(MayReleaseNativeLock(1200, 1200, false), "this thread's lock is released");
+    Check(!MayReleaseNativeLock(1300, 1200, true), "another live game thread's is left to it");
+    Check(MayReleaseNativeLock(77, 1200, false), "an id that's no thread here: as before");
+}
+
+void Faults() {
+    // SET_ENTITY_COORDS on a vehicle that was deleted: it read +0x60 of nothing.
+    std::vector<std::pair<std::uint64_t, int>> missed;
+    const std::uint64_t setCoords = 0xF9F5FD94F97BC258, closest = 0xC9BAE7E4AD0BA2FC;
+    Check(StillUsableAfterFault(missed, setCoords, 0x60), "a stale handle's first fault keeps the native");
+    Check(StillUsableAfterFault(missed, closest, 0x650), "another native counts on its own");
+    Check(StillUsableAfterFault(missed, setCoords, 0x8), "a second one keeps it too");
+    Check(!StillUsableAfterFault(missed, setCoords, 0x60), "the third turns it off");
+    Check(!StillUsableAfterFault(missed, 0x1234, 0x7FF612340000), "a fault far from 0 turns it off at once");
+    Check(!StillUsableAfterFault(missed, 0x1235, 0x10000), "from the first mapped page on, too");
 }
 
 void Locks() {
@@ -336,6 +369,101 @@ void Pools() {
     VirtualFree(image, 0, MEM_RELEASE);
 }
 
+// Fake game memory for the script-task helpers: blocks at made-up addresses.
+std::vector<std::pair<std::uintptr_t, std::vector<std::uint8_t>>> g_fake;
+std::vector<std::uint8_t>& FakeAt(std::uintptr_t at, std::size_t size) {
+    g_fake.push_back({at, std::vector<std::uint8_t>(size)});
+    return g_fake.back().second;
+}
+bool FakeRead(std::uintptr_t at, void* out, std::size_t size) {
+    for (const auto& b : g_fake) {
+        if (at >= b.first && at + size <= b.first + b.second.size()) {
+            std::memcpy(out, b.second.data() + (at - b.first), size);
+            return true;
+        }
+    }
+    return false;
+}
+template <typename T>
+void Set(std::vector<std::uint8_t>& b, std::size_t at, T v) {
+    std::memcpy(b.data() + at, &v, sizeof(v));
+}
+
+void ScriptTasks() {
+    g_fake.clear();
+    // A program with two type ranges; the person task's type is the 3rd record of the second.
+    constexpr std::uintptr_t kProgram = 0x100000, kRanges = 0x200000, kModA = 0x300000, kModB = 0x310000,
+                             kRecA = 0x400000, kRecB = 0x500000;
+    auto& program = FakeAt(kProgram, 0x200);
+    Set<std::uint32_t>(program, 0x144, 2);
+    Set<std::uint64_t>(program, 0x148, kRanges);
+    auto& ranges = FakeAt(kRanges, 48);
+    Set<std::uint64_t>(ranges, 0, kModA);
+    Set<std::uint32_t>(ranges, 16, 0);
+    Set<std::uint32_t>(ranges, 20, 4);
+    Set<std::uint64_t>(ranges, 24, kModB);
+    Set<std::uint32_t>(ranges, 40, 6957);
+    Set<std::uint32_t>(ranges, 44, 6957 + 300);
+    Set<std::uint64_t>(FakeAt(kModA, 0x40), 0x30, kRecA);
+    Set<std::uint64_t>(FakeAt(kModB, 0x40), 0x30, kRecB);
+    auto& recA = FakeAt(kRecA, 4 * direct::kTaskRecordSize);
+    Set<std::uint64_t>(recA, 1 * direct::kTaskRecordSize + 0x10, 0x5A67CA801EB43EC7ull);  // the object task
+    auto& recB = FakeAt(kRecB, 300 * direct::kTaskRecordSize);
+    Set<std::uint64_t>(recB, 2 * direct::kTaskRecordSize + 0x10, direct::kPedTaskType);
+    Set<std::uint64_t>(recB, 290 * direct::kTaskRecordSize + 0x10, 0xB160382E3F59FF92ull);  // past the first chunk
+    Check(direct::TaskToken(kProgram, direct::kPedTaskType, FakeRead) == 6957 + 2, "the person task's token is its range's base plus its index");
+    Check(direct::TaskToken(kProgram, 0x5A67CA801EB43EC7ull, FakeRead) == 1, "a type in the first range");
+    Check(direct::TaskToken(kProgram, 0xB160382E3F59FF92ull, FakeRead) == 6957 + 290, "a type past the first chunk of records");
+    Check(direct::TaskToken(kProgram, 0x1234, FakeRead) == 0, "a type the program doesn't have: no token");
+    Check(direct::TaskToken(0, direct::kPedTaskType, FakeRead) == 0, "no program: no token");
+
+    // The strong slot: [context + 0x1610] + slot * [context + 0x161C], the object in the low 56 bits.
+    constexpr std::uintptr_t kContext = 0x600000, kSlots = 0x700000, kTask = 0x123450;
+    auto& context = FakeAt(kContext, 0x1700);
+    Set<std::uint64_t>(context, 0x1610, kSlots);
+    Set<std::uint32_t>(context, 0x161C, 8);
+    auto& slots = FakeAt(kSlots, 64 * 8);
+    Set<std::uint64_t>(slots, 5 * 8, kTask | 1ull << 56);
+    Check(direct::StrongObject(kContext, 0x80000000u | 5u << 4 | 2u, FakeRead) == kTask, "the strong slot gives where the task is now");
+    Check(direct::StrongObject(kContext, 0x80000000u | 6u << 4, FakeRead) == 0, "an empty slot gives nothing");
+
+    // The task: status at +0x12, error at +0x20, who it made at +0x28.
+    auto& task = FakeAt(kTask, 0x40);
+    direct::TaskState state;
+    task[0x12] = 3;
+    Check(direct::ReadTask(kTask, state, FakeRead) && !state.done, "status 3: still running");
+    task[0x12] = 5;
+    Set<std::uint64_t>(task, 0x28, 0x1111);
+    Set<std::uint64_t>(task, 0x30, 0x2222);
+    Check(direct::ReadTask(kTask, state, FakeRead) && state.done && !state.failed && state.ref[0] == 0x1111 &&
+              state.ref[1] == 0x2222,
+          "status 5: done, with who it made");
+    Set<std::uint64_t>(task, 0x20, 0x99);
+    Check(direct::ReadTask(kTask, state, FakeRead) && state.done && state.failed, "an error object: refused");
+    Check(!direct::ReadTask(0x10, state, FakeRead), "an address that can't be read");
+
+    // The ped native's cells, as the game's own calls pass them.
+    std::uint64_t cells[14];
+    direct::PedTaskCells(0xABCDEF, 0x4000000040000000ull, 0x41200000u, 90.0f, 6959, cells);
+    float heading = 0.0f;
+    std::memcpy(&heading, &cells[3], sizeof(heading));
+    Check(cells[0] == 0xABCDEF && cells[1] == 0x4000000040000000ull && cells[2] == 0x41200000u && heading == 90.0f,
+          "model, place and heading first");
+    Check(cells[4] == 1 && cells[5] == 0 && cells[6] == 1 && cells[7] == 0 && cells[8] == 0 && cells[10] == 1 &&
+              cells[11] == 0 && cells[12] == 0,
+          "the flags and zero cells of the game's calls");
+    Check(cells[9] == 0xFF0F0403u && cells[13] == 6959, "the game's -15793149 and the type token last");
+}
+
+void ScriptPaths() {
+    using vicex::gta6::ChooseScriptPath;
+    using vicex::gta6::ScriptPath;
+    Check(ChooseScriptPath(true, 0xE9, true) == ScriptPath::Own, "ViceX's own hook went in: it's used, ViceHook or not");
+    Check(ChooseScriptPath(false, 0xE9, true) == ScriptPath::ViceHook, "a detoured handler and ViceHook's calls: ViceHook's script");
+    Check(ChooseScriptPath(false, 0xE9, false) == ScriptPath::None, "a detoured handler without ViceHook: neither");
+    Check(ChooseScriptPath(false, 0x48, true) == ScriptPath::None, "a handler that's just different: neither, even with ViceHook");
+}
+
 void FunctionTable() {
     // Each function's entry in Fn's order, at its own address, with 16 bytes to check.
     const direct::FnSpec* specs = direct::Specs();
@@ -361,6 +489,11 @@ int main() {
     Sites();
     Natives();
     Locks();
+    Faults();
+    Refusals();
+    ScriptTasks();
+    ScriptPaths();
+    LockRelease();
     Names();
     CrimeStats();
     Aim();

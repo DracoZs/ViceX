@@ -1518,21 +1518,45 @@ void ProfilesSaveAndLoad() {
 
 void OpenKeyIsConfigurable() {
     Fixture f;
-    CHECK(f.trainer.OpenKeyName() == "F5");
+    CHECK(f.trainer.OpenKeyName() == "F4");  // darner and larp use F5
     f.Go(kSettingsRow, kOpenKeyRow);
     f.Press(Action::Right);
-    CHECK(f.trainer.OpenKeyName() == "F6");
+    CHECK(f.trainer.OpenKeyName() == "F5");
     f.Frame(100);
-    CHECK(f.game.Drew("The menu now opens with F6"));
+    CHECK(f.game.Drew("The menu now opens with F5"));
 
     f.Go(kSettingsRow, kResetRow);  // reset keeps the key
     f.Press(Action::Select);
-    CHECK(f.trainer.OpenKeyName() == "F6");
+    CHECK(f.trainer.OpenKeyName() == "F5");
 
+    // F5 chosen after the move is the player's: it stays.
     f.Frame(1100);
     Fixture restarted(f.game.storage);
-    CHECK(restarted.trainer.OpenKeyName() == "F6");
+    CHECK(restarted.trainer.OpenKeyName() == "F5");
+    restarted.Frame(100);
+    CHECK(!restarted.game.DrewStartingWith("The menu now opens with F4"));
     CHECK(Trainer::OpenKeyNames().size() == 10);
+}
+
+void OldF5MovesToF4Once() {
+    // Saved by a ViceX from before the move: F5 there was the old default.
+    Fixture old("menu.open_key=1\nmenu.language=0\n");
+    CHECK(old.trainer.OpenKeyName() == "F4");
+    old.Frame(100);
+    CHECK(old.game.DrewStartingWith("The menu now opens with F4"));
+    old.Frame(1100);  // saved with the mark
+    CHECK(old.game.storage.find("menu.open_key=0") != std::string::npos);
+    CHECK(old.game.storage.find("menu.open_key_f4=") != std::string::npos);
+    Fixture again(old.game.storage);
+    CHECK(again.trainer.OpenKeyName() == "F4");
+    again.Frame(100);
+    CHECK(!again.game.DrewStartingWith("The menu now opens with F4"));
+
+    // Another key chosen before the move stays as it was.
+    Fixture f8("menu.open_key=5\n");
+    CHECK(f8.trainer.OpenKeyName() == "F9");
+    f8.Frame(100);
+    CHECK(!f8.game.DrewStartingWith("The menu now opens with F4"));
 }
 
 void GamepadComboIsConfigurable() {
@@ -2127,6 +2151,38 @@ void TranslatesText() {
     lang::Set(0);
 }
 
+void TracesWhatIsUsedFirst() {
+    // The log line naming a row comes before its action: if the action brings
+    // the game down, it is the last line in vicex.log.
+    Menu menu;
+    const int main = menu.AddPage("Main menu", brand::kAccent);
+    std::vector<std::string> events;
+    menu.trace = [&](const std::string& what) { events.push_back("trace " + what); };
+    menu.AddAction(main, "Spawn", [&] { events.push_back("ran Spawn"); });
+    bool god = false;
+    menu.AddToggle(main, "God mode", &god, [&](bool on) { events.push_back(on ? "god on" : "god off"); });
+    int hour = 0;
+    menu.AddChoice(main, "Hour", {"6:00", "12:00"}, &hour, [&](int) { events.push_back("hour set"); });
+    int look = 0;
+    menu.AddChoice(main, "Look", {"A", "B"}, &look, {}, [&] { events.push_back("look applied"); });
+    menu.HandleAction(Action::ToggleMenu, 0.0);
+    menu.HandleAction(Action::Select, 0.0);
+    menu.HandleAction(Action::Down, 0.0);
+    menu.HandleAction(Action::Select, 0.0);
+    menu.HandleAction(Action::Down, 0.0);
+    menu.HandleAction(Action::Right, 0.0);
+    menu.HandleAction(Action::Down, 0.0);
+    menu.HandleAction(Action::Select, 0.0);
+    const std::vector<std::string> want{"trace Main menu/Spawn",   "ran Spawn",
+                                        "trace Main menu/God mode on", "god on",
+                                        "trace Main menu/Hour = 12:00", "hour set",
+                                        "trace Main menu/Look = A",    "look applied"};
+    CHECK(events == want);
+    if (events != want) {
+        for (const auto& e : events) std::printf("  got: %s\n", e.c_str());
+    }
+}
+
 void LanguageSetting() {
     Fixture f;
     f.Go(kSettingsRow, kLanguageRow);
@@ -2240,6 +2296,7 @@ int main() {
     Run(RecentRemembersUsedOptions);
     Run(ProfilesSaveAndLoad);
     Run(OpenKeyIsConfigurable);
+    Run(OldF5MovesToF4Once);
     Run(GamepadComboIsConfigurable);
     Run(FavoriteShortcutsRunFavorites);
     Run(HelpLineDescribesTheSelection);
@@ -2257,6 +2314,7 @@ int main() {
     Run(SetsRelationshipLevels);
     Run(LoadsTranslationFiles);
     Run(LanguageSetting);
+    Run(TracesWhatIsUsedFirst);
     Run(AnimationsSettle);
 
     if (g_failures == 0) {

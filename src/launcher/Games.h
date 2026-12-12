@@ -1,5 +1,6 @@
 // The games the launcher knows. Everything game-specific about loading ViceX
-// lives here: GTA V through Script Hook V, GTA VI through darner or larp.
+// lives here: GTA V through Script Hook V, GTA VI through darner, larp or
+// VODKA.
 #pragma once
 
 #include <string>
@@ -71,8 +72,9 @@ inline GameProfile GtaV() {
     return game;
 }
 
-// GTA VI on PC through darner or larp: the title runs inside the host's
-// exe, which maps the game as <host>-image-*.dll. There's no script loader
+// GTA VI on PC through darner, larp or VODKA: the title runs inside the
+// host's exe, which maps the game as <host>-image-*.dll (VODKA, a fork of
+// larp, keeps larp's name). There's no script loader
 // to fetch: the launcher carries vicex.dll itself and injects it once the
 // game is running (it could also sit in the host's mods folder, but the
 // injection works even with the host's mod loading off).
@@ -80,13 +82,13 @@ inline GameProfile GtaVI() {
     GameProfile game;
     game.name = "Grand Theft Auto VI";
     game.shortName = "GTA VI";
-    game.exeNames = {"darner.exe", "larp.exe"};
+    game.exeNames = {"darner.exe", "larp.exe", "vodka.exe"};
     game.modulePrefixes = {"darner-image-", "larp-image-"};
     game.loaderName = "the game host";  // only for failure texts; nothing is fetched
     game.trainerFile = "vicex.dll";
     game.bundledPayload = true;
     game.payloadDir = "vicex";
-    game.startHint = "Start it with darner or larp, the way you always do.";
+    game.startHint = "Start it with darner, larp or Vodka, the way you always do.";
     return game;
 }
 

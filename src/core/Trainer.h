@@ -207,7 +207,8 @@ private:
     int menuStyleIndex_ = 0;     // 0 Obsidian, 1 Hologram
     int menuSizeIndex_ = 1;      // kMenuSizes: Medium
     bool animatedLogo_ = true;   // Obsidian: the neon on the header's X
-    int openKeyIndex_ = 1;  // F5
+    int openKeyIndex_ = 0;  // F4
+    std::string startNotice_;  // shown on the first frame (the open key moved)
     int padOpenIndex_ = 0;  // PadOpen::RbRight
     int favoriteKeysIndex_ = 0;  // FavoriteKeys::Off
     int languageIndex_ = 0;  // lang::Language: English

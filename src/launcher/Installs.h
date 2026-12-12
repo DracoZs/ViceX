@@ -41,8 +41,8 @@ struct InstallInfo {
 InstallInfo InspectInstall(const std::filesystem::path& home);
 
 // For a folder from an older launcher: which edition it most likely is,
-// and why. The last host ViceX ran in (vicex.log's "loader in larp.exe")
-// decides; otherwise a 1.0.3 beta is larp's (those betas were larp's only),
+// and why. The last host ViceX ran in (vicex.log's "loader in larp.exe",
+// darner.exe or vodka.exe) decides; otherwise a 1.0.3 beta is larp's (those betas were larp's only),
 // and anything else darner's, the first edition.
 std::string GuessEdition(const std::filesystem::path& home, std::string& why);
 

@@ -35,16 +35,22 @@ const std::vector<Product>& Products() {
         darner.host.name = "darner";
         darner.host.exeNames = {"darner.exe"};
         darner.host.modulePrefixes = {"darner-image-"};
-        darner.host.startScripts = {"Play-Darner.cmd"};
+        // darner's releases: one darner.exe beside game_scarlett_master.exe,
+        // started by itself. Its FULL zip: Darner\series-x.cmd, series-s.cmd
+        // and bin\darner.exe, as larp's; built from source: Play-Darner.cmd.
+        darner.host.startScripts = {"series-x.cmd", "series-s.cmd", "Play-Darner.cmd"};
+        darner.host.sourceScript = "Play-Darner.cmd";
+        darner.host.gameExe = "game_scarlett_master.exe";
+        darner.host.startEnv = {{"DARNER_TRAINER", "1"}};
         darner.host.versionFile = "";
-        darner.host.homePage = "https://codefloe.com/TrustNo1/Darner";
+        darner.host.homePage = "https://git.gtahub.st/TrustNo1/Darner/releases";
         list.push_back(darner);
 
         Product larp;
         larp.id = ProductId::Larp;
         larp.key = "larp";
         larp.name = "ViceX for larp";
-        larp.shortName = "LARP";
+        larp.shortName = "LarpCity";
         larp.accentHex = "#C15CE0";  // the brand's Partner orchid
         larp.repoOwner = "Draco";
         larp.repoName = "ViceX-Larp";
@@ -59,6 +65,45 @@ const std::vector<Product>& Products() {
         larp.host.releasesApi = "https://api.github.com/repos/larpcity/larp/releases?per_page=20";
         larp.host.skipTags = {"linux", "macos", "mac-"};
         list.push_back(larp);
+
+        // VODKA (github.com/skuza-oss/vodka): skuza's fork of larp, a build of
+        // its own. Its release is vodka.exe and vodka-launcher.exe in one
+        // folder (the portable zip, or the installer's %LOCALAPPDATA%\VODKA),
+        // no start scripts and no BUILD.txt: the player presses Play in
+        // vodka-launcher.exe, which sets the game's settings and runs
+        // "vodka.exe run <game> --execute". vodka.exe maps the game as
+        // larp-image-<hash>.dll like larp, so the same ViceX payload runs in
+        // it; its own folder keeps its settings apart from larp's. It has no
+        // controller page for trainers (no LARP_TRAINER): the core holds the
+        // pad through vodka.exe's XInputGetState instead (gta6/XInputPadHold.h).
+        Product vodka;
+        vodka.id = ProductId::Vodka;
+        vodka.key = "vodka";
+        vodka.name = "ViceX for Vodka";
+        vodka.shortName = "Vodka";
+        vodka.accentHex = "#1D9E75";  // the brand's Vehicles teal
+        vodka.repoOwner = "Draco";
+        vodka.repoName = "ViceX-Larp";
+        vodka.tagPrefix = "v";
+        vodka.assetPatterns = {"ViceX-payload-{v}.zip", "ViceX-{v}.exe"};
+        vodka.payloadKeys = {"vodka", "larp"};
+        vodka.host.name = "Vodka";
+        vodka.host.exeNames = {"vodka.exe"};
+        vodka.host.modulePrefixes = {"larp-image-"};
+        vodka.host.launcherExe = "vodka-launcher.exe";
+        vodka.host.versionExe = "vodka-launcher.exe";
+        vodka.host.versionName = "Vodka";
+        // Run by itself, vodka.exe keeps larp's %LOCALAPPDATA%\larp\data; its
+        // launcher uses <game folder>\data when there is one, else
+        // %APPDATA%\app.skuza.vodka\data (launcher-config.json says which).
+        vodka.host.localDataDir = "larp";
+        vodka.host.roamingDataDir = "app.skuza.vodka";
+        vodka.host.configFile = "launcher-config.json";
+        vodka.host.installDirs = {"VODKA"};
+        vodka.host.installRegistryKey = "Software\\VODKA";  // its installer's InstallDir
+        vodka.host.homePage = "https://github.com/skuza-oss/vodka/releases";
+        vodka.host.releasesApi = "https://api.github.com/repos/skuza-oss/vodka/releases?per_page=20";
+        list.push_back(vodka);
         return list;
     }();
     return products;
@@ -123,6 +168,14 @@ bool IsTrustedReleaseUrl(const std::string& url) {
         if (c == '\\' || c == ' ' || c == '@' || static_cast<unsigned char>(c) < 0x21) return false;
     }
     return url.find("/../") == std::string::npos;
+}
+
+bool AcceptsPayload(const Product& product, const std::string& payloadKey) {
+    if (payloadKey == product.key) return true;
+    for (const std::string& key : product.payloadKeys) {
+        if (key == payloadKey) return true;
+    }
+    return false;
 }
 
 std::string AssetName(const std::string& pattern, const std::string& version) {

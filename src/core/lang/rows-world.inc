@@ -81,6 +81,7 @@
 {"Animated logo", "Logo animé", "Logo animado", "Анимированный логотип", "动态标志", "Animiertes Logo"},
 {"Open menu key", "Touche d'ouverture", "Tecla para abrir", "Клавиша меню", "打开菜单键", "Menütaste"},
 {"The menu now opens with {}", "Le menu s'ouvre maintenant avec {}", "El menú ahora se abre con {}", "Теперь меню открывается клавишей {}", "现在用 {} 打开菜单", "Das Menü öffnet sich jetzt mit {}"},
+{"The menu now opens with {}: darner and larp use F5", "Le menu s'ouvre maintenant avec {} : darner et larp utilisent F5", "El menú ahora se abre con {}: darner y larp usan F5", "Теперь меню открывается клавишей {}: darner и larp используют F5", "现在用 {} 打开菜单：darner 和 larp 使用 F5", "Das Menü öffnet sich jetzt mit {}: darner und larp nutzen F5"},
 {"Reset to defaults", "Réinitialiser", "Restablecer", "Сбросить настройки", "恢复默认", "Zurücksetzen"},
 {"Options reset. Locations, profiles and favorites kept", "Options réinitialisées. Positions, profils et favoris conservés", "Opciones restablecidas. Ubicaciones, perfiles y favoritos se conservan", "Опции сброшены. Места, профили и избранное сохранены", "选项已重置，位置、配置档和收藏已保留", "Optionen zurückgesetzt. Orte, Profile und Favoriten bleiben"},
 {"About ViceX", "À propos de ViceX", "Acerca de ViceX", "О ViceX", "关于 ViceX", "Über ViceX"},

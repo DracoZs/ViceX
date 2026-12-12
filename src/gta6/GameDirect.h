@@ -162,6 +162,8 @@ enum class Fn : int {
     InvCreateBatch,     // (inventory, u32 reason, 0, 0) -> a batch of inventory transactions
     LoadoutAddToTx,     // (loadout weapon[0x30]*, CPed*, 0, u8 entry[0x20]*, batch, 1, u32 reason)
     InvSubmitBatch,     // (inventory, u32* transaction, batch*)
+    TaskPin,            // (u64 holder[4]*, task): a strong handle to a script task, its id in holder's first word
+    TaskUnpin,          // (u64 holder[4]*, null): lets it go; only once the task is done
     Count,
 };
 constexpr int kFnCount = static_cast<int>(Fn::Count);
@@ -258,5 +260,42 @@ public:
 private:
     std::vector<std::pair<std::uint64_t, std::uint32_t>> keys_;  // sorted
 };
+
+// ---------- Script tasks ----------
+// GTA VI makes people through VI_CREATE_PED_ASYNC, which hands back a task
+// that the game fills in later. From ViceHook (MIT, by Ethan Aldrich;
+// github.com/0x000NULL/vicehook, docs/SPAWNING.md), build 1.0.2.1:
+// - The last cell is the calling script program's token for the task's type.
+//   Tokens differ between programs; the type itself is the hash at +0x10 of
+//   its 136-byte record. The program lists its types in ranges of 24 bytes
+//   {module, ?, first token, end} at +0x148 (how many at +0x144), a module's
+//   records at [module + 0x30].
+// - The task is weakly held: TaskPin keeps it, and the game moves it, so
+//   where it is now is in the strong slot: [heap context + 0x1610] + slot *
+//   [+0x161C], each slot `object | 1 << 56`, the slot (handle >> 4) & 0xFFFFFF.
+// - Status byte at +0x12: 3 running, 5 done; +0x20 not 0: the game refused
+//   it; +0x28 the 16-byte reference of who was made. Letting a task go before
+//   it's done corrupted the game's heap.
+constexpr std::uint64_t kPedTaskType = 0x50C400F33D4A0D55;
+constexpr std::uint32_t kTaskRecordSize = 136;
+
+// Reads the game's memory; false when it can't.
+using ReadFn = bool (*)(std::uintptr_t at, void* out, std::size_t size);
+
+// The program's token for a task type; 0 when the program has none.
+std::uint32_t TaskToken(std::uintptr_t program, std::uint64_t typeHash, ReadFn read);
+// Where the task a strong handle holds is now; 0 when it can't be read.
+std::uintptr_t StrongObject(std::uintptr_t heapContext, std::uint32_t handle, ReadFn read);
+struct TaskState {
+    bool done = false;    // status 5
+    bool failed = false;  // done, and the game refused it
+    std::uint64_t ref[2] = {};
+};
+bool ReadTask(std::uintptr_t task, TaskState& out, ReadFn read);
+// VI_CREATE_PED_ASYNC's fourteen cells as the game's own calls pass them:
+// model, place (x and y, then z), heading, true, false, true, (unread),
+// 0 for the per-call word, -15793149, true, 0, 0, the type token.
+void PedTaskCells(std::uint64_t model, std::uint64_t xy, std::uint32_t zBits, float heading, std::uint32_t token,
+                  std::uint64_t out[14]);
 
 }  // namespace vicex::gta6::direct

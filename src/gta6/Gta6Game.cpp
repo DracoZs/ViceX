@@ -100,6 +100,13 @@ constexpr std::uint64_t kSetEveryoneIgnorePlayer = 0x76DA47ADCB9CF589;
 constexpr std::uint64_t kSetEntityProofs = 0x9076F4470511F663;
 constexpr std::uint64_t kSetMaxWantedLevel = 0x11DC91E6D75B42D3;
 constexpr std::uint64_t kSetVehicleDoorsLocked = 0xF8A2AA2669087595;
+// No key needed: lock state 1 and the two immobilizer bits of the car's
+// powertrain cleared, as Kerosene (MIT, after oakboat/gta6master and VISE)
+// does it; checked by them in game on 1.0.2.1.
+constexpr std::uint64_t kClearImmobilizerA = 0xE0EF4FFB6A7C23C7;  // (vehicle, FALSE): bit 13
+constexpr std::uint64_t kClearImmobilizerB = 0xEF7185CF3B34C7C6;  // (vehicle, FALSE): bit 12
+// _SET_NITROUS_LEVEL (vehicle, 0..1), from VISE by way of Kerosene.
+constexpr std::uint64_t kSetNitrousLevel = 0xF8608BD96BB7A1E7;
 constexpr std::uint64_t kSetCreateRandomCops = 0xFDB2AC92EFD1974D;
 constexpr std::uint64_t kSetRain = 0xD97CF029E6C203FA;
 constexpr std::uint64_t kSetWindSpeed = 0x23FB56602FF3D27D;
@@ -130,6 +137,7 @@ constexpr std::uint64_t kStopGameplayCamShaking = 0x6F049A061F21BC2D;
 constexpr std::uint64_t kAnimpostfxStopAll = 0xB39B02DE99A9F5F2;
 constexpr std::uint64_t kClearTimecycleModifier = 0x29CB6E04F1C0B50D;
 constexpr std::uint64_t kSetTimecycleModifierStrength = 0x3AB3C0C80248B363;
+constexpr std::uint64_t kSetTransitionTimecycleModifier = 0x0B7E27F3006D85F6;  // (name hash, seconds)
 constexpr std::uint64_t kSetRelationshipBetweenGroups = 0xC8A5C85240DA1476;
 constexpr std::uint64_t kChargeSpecialAbility = 0x8C63A2329E25363C;  // VI_CHARGE_SPECIAL_ABILITY
 constexpr std::uint64_t kActivateSpecialAbility = 0xD4EA5753445EBFF9;  // _SPECIAL_ABILITY_SET_ACTIVATE
@@ -200,8 +208,16 @@ constexpr std::uint64_t kOutfit = 31;      // the game's outfits
 constexpr std::uint64_t kLivery = 32;      // the vehicle's livery
 constexpr std::uint64_t kExtras = 33;      // the vehicle's extras
 constexpr std::uint64_t kGuards = 34;      // armed people who follow the player
+constexpr std::uint64_t kSize = 35;        // the player's size: off, see kSizeWorks
 constexpr std::uint64_t kLast = 64;
 }  // namespace need
+
+// Size scales the matrix of the player's entity (menyoo-dx12's finding): in
+// Vodka 2026-12-12 the scale held (0.4, 0.7 read back) but the character
+// looked the same, and while it wasn't 1 it couldn't walk, jump or fall
+// (stuck 4.5 m up after a launch). Hidden, and a size kept in the settings
+// isn't applied, until it's found how the game draws a ped's size.
+constexpr bool kSizeWorks = false;
 
 // What the ESP, the shots and the nearby options need: the people and
 // vehicles around come from the entity pools (the game's nearby natives fault).
@@ -263,15 +279,19 @@ constexpr GuardKind kGuardKinds[] = {
     {"Gang member", 0x3A978560BD62CDE3},
     {"Dirty cop", 0x38F72C4759165F35},
 };
+// What a bodyguard carries: one of the game's loadouts, given as a weapon
+// collection from the script thread that made them (as Kerosene arms its
+// bodyguards). A single weapon's hash handed to the loadout function armed
+// nobody (2026-12-12, larp 1.3.1).
 struct GuardWeapon {
     const char* label;
-    std::uint32_t hash;
+    const char* loadout;
 };
 constexpr GuardWeapon kGuardWeapons[] = {
-    {"Assault rifle", 0xA13BCF8E},
-    {"Pistol", 0x7F0243FE},
-    {"Shotgun", 0xE33BF980},
-    {"Machine gun", 0x5AAE9333},
+    {"Assault rifle", "LO_MISSION_DEFAULT_ASSAULT"},
+    {"Pistol", "LO_MISSION_DEFAULT_PISTOL"},
+    {"Shotgun", "LO_MISSION_DEFAULT_SHOTGUN_PUMP"},
+    {"Machine gun", "LO_MISSION_DEFAULT_SMG_TACTICAL"},
 };
 constexpr const char* kOutfitKeys[] = {"Body and clothes/Jason's outfits", "Body and clothes/Lucia's outfits",
                                        "Body and clothes/Other outfits"};
@@ -306,6 +326,8 @@ const NativeOption kNativeOptions[] = {
     {"Player/Unlimited breath", {nat::kSetPedMaxTimeUnderwater}, false},
     {"Main menu/Vehicles", {nat::kSetVehicleForwardSpeed}, true, true},
     {"Vehicles/Flip upright", {nat::kSetVehicleOnGroundProperly}, true},
+    {"Vehicles/No key needed", {nat::kSetVehicleDoorsLocked, nat::kClearImmobilizerA, nat::kClearImmobilizerB}, true},
+    {"Vehicles/Unlimited nitrous", {nat::kSetNitrousLevel}, true},
     {"Vehicles/Wash", {nat::kSetVehicleDirtLevel}, true},
     {"Vehicles/Speed boost", {nat::kSetVehicleForwardSpeed}, true, true},
     {"Vehicles/Delete vehicle", {nat::kSetEntityAsMissionEntity, nat::kDeleteEntity}, true},
@@ -347,7 +369,7 @@ const NativeOption kNativeOptions[] = {
     {"Police/No police dispatched", {nat::kSetDispatchCopsForPlayer, native::kGetPlayerIndex}, false},
     {"Camera and HUD/Drunk effect", {nat::kSetPedIsDrunk}, false},
     {"World/Waves", {nat::kOverrideOceanBeaufort}, false},
-    {"World/Rain", {nat::kSetRain}, false},
+    {"World/Rain", {nat::kSetTransitionTimecycleModifier, nat::kClearTimecycleModifier}, false},
     {"World/Wind", {nat::kSetWindSpeed}, false},
     {"World/Lightning", {nat::kForceLightningFlash}, false},
     {"Weapons/Full ammo", {nat::kSetPedAmmoByType}, false, true},
@@ -493,7 +515,7 @@ const NativeOption kNativeOptions[] = {
     {"Vehicles/Autopilot to waypoint", {need::kAutopilot}, true},
     {"Vehicles/Stop autopilot", {need::kAutopilot}, false},
     {"Teleport/Into the nearest vehicle", {need::kBoard}, false},
-    {"Player/Size", {need::kMemory}, false},
+    {"Player/Size", {need::kSize}, false},
     {"Player/Stance", {need::kStance}, false},
     {"World/Sea level", {need::kMemory}, false},
     {"Body and clothes/Physique", {need::kPhysique}, false},
@@ -524,8 +546,13 @@ const std::pair<const char*, std::uint32_t> kProofs[] = {
     {"Player/Melee-proof", 16},
 };
 
-// World/Rain and World/Wind, by the index picked; a negative value gives it back to the weather.
-constexpr float kRainLevels[] = {-1.0f, 0.0f, 0.3f, 1.0f};
+// World/Rain, by the index picked: falling rain in GTA VI comes only from the
+// timecycle (each weather's W_MOD_precip_* module); SET_RAIN stores a value
+// nothing draws (Kerosene's weather research, MIT, and tried in Vodka
+// 2026-12-12: SET_RAIN 1.0 rained nothing). So Rain sets that module as the
+// script's timecycle modifier, and Weather's own clears it.
+constexpr const char* kRainModules[] = {nullptr, "w_mod_precip_0", "w_mod_precip_40_rain", "w_mod_precip_100_heavyrain"};
+// World/Wind, by the index picked; a negative value gives it back to the weather.
 constexpr float kWindSpeeds[] = {-1.0f, 0.0f, 5.0f, 12.0f};
 
 // World/Atmosphere: weather, rain, wind and lightning together.
@@ -554,7 +581,7 @@ enum HeldId : int {
     kHeldSpecial1, kHeldFreeze, kHeldNoGravity, kHeldNoCollision, kHeldRunSpeed, kHeldOpacity, kHeldCarStrong,
     kHeldCarVisible, kHeldCarLights, kHeldCarEngineFire, kHeldCarTankFire, kHeldRepairEngine, kHeldRepairBody,
     kHeldRepairTank, kHeldKeepEngine, kHeldCarGravity, kHeldNoTrains, kHeldNoBoats, kHeldFlee, kHeldPartnerGod,
-    kHeldNoShake, kHeldFilter, kHeldBlackout, kHeldSeatbelt, kHeldNoDispatch, kHeldDrunk,
+    kHeldNoShake, kHeldFilter, kHeldBlackout, kHeldSeatbelt, kHeldNoDispatch, kHeldDrunk, kHeldNitrous,
 };
 
 using A = GameActions;
@@ -637,6 +664,7 @@ std::string Hex(std::uint64_t value) {
 
 Gta6Game::Gta6Game(const std::filesystem::path& dataFolder, const std::atomic<bool>& stop)
     : dataFolder_(dataFolder), stop_(stop) {
+    log::Write(std::string("Host: ") + HostName(host_));
     icons_.fill(-1);
     auto load = [this](const char* name) {
         const int image = overlay_.LoadImageFile(dataFolder_ / name);
@@ -728,6 +756,8 @@ bool Gta6Game::Supports(const std::string& optionKey) {
     if (kDrawnOptions.count(optionKey) != 0) return true;
     if (optionKey == "Tools/Command console") return actions_.Hooked();
     if (optionKey == "Teleport/To coordinates" && player_.Located()) return true;
+    // Set down on the ground there by the game's teleport, which finds it.
+    if (optionKey == "Teleport/Landmarks") return landmarkCount_ > 0 && actions_.CanTeleport();
     // The game's own wallet and paint code, as worldsmith calls it.
     if (optionKey == "Player/Add cash") return actions_.CanCash();
     if (optionKey == "Player/Add bank money") return actions_.CanDirect({direct::Fn::PedInventory});
@@ -846,6 +876,8 @@ bool Gta6Game::Have(std::uint64_t hash) const {
             return can({F::ScriptHandle, F::Variation, F::ApplyVariation, F::SetLivery, F::GetLivery});
         case need::kExtras:
             return can({F::ScriptHandle, F::Variation, F::ApplyVariation, F::ExtraComp, F::ExtraOn, F::ExtraOff});
+        case need::kSize:
+            return kSizeWorks;
         case need::kGuards:
             return actions_.CanSpawnPeople() && actions_.CanPools() &&
                    can({F::ScriptHandle, F::PedConfigFlags, F::GiveLoadout, F::EquipWeapon, F::ProofComp, F::ProofFlag,
@@ -954,6 +986,51 @@ void Gta6Game::ClearWantedLevel() {
 std::vector<Choice> Gta6Game::WeatherTypes() { return kWeathers; }
 
 void Gta6Game::SetWeather(const std::string& weatherId) { actions_.ForceWeather(WeatherHash(weatherId)); }
+
+// Teleport > Landmarks, from vicex\locations.txt: "GTA VI Landmarks Data"
+// (CC BY 4.0) by gtadb.org and contributors, as Kerosene reformatted it. A line
+// per place, "id|x|y|z|region|district|category|flags|name|area"; z 0 means
+// "set down on the ground there". Places flagged closed, demolished, under
+// construction or maybe not there are left out. The positions are placed by
+// the community and approximate.
+std::vector<Place> Gta6Game::Landmarks() {
+    std::vector<Place> places;
+    std::ifstream file(dataFolder_ / "locations.txt");
+    std::string line;
+    while (std::getline(file, line) && places.size() < 2000) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        std::vector<std::string> cells;
+        std::size_t from = 0;
+        for (std::size_t bar; (bar = line.find('|', from)) != std::string::npos; from = bar + 1) {
+            cells.push_back(line.substr(from, bar - from));
+        }
+        cells.push_back(line.substr(from));
+        if (cells.size() < 9) continue;
+        const std::string& flags = cells[7];
+        if (flags.find("closed") != std::string::npos || flags.find("demolished") != std::string::npos ||
+            flags.find("under-construction") != std::string::npos || flags.find("may-not-exist") != std::string::npos) {
+            continue;
+        }
+        Place place;
+        try {
+            place.position = Vec3{std::stof(cells[1]), std::stof(cells[2]), std::stof(cells[3])};
+        } catch (...) {
+            continue;
+        }
+        if (!std::isfinite(place.position.x) || !std::isfinite(place.position.y) || !std::isfinite(place.position.z)) continue;
+        std::string name = cells[8];
+        if (name.size() >= 2 && name.front() == '"' && name.back() == '"') name = name.substr(1, name.size() - 2);
+        if (name.empty() || name.size() > 60) continue;
+        std::string district = cells[5];
+        if (district.find("(unspecified)") != std::string::npos) district.clear();
+        place.label = district.empty() || district == name ? name : name + " (" + district + ")";
+        places.push_back(std::move(place));
+    }
+    landmarkCount_ = places.size();
+    if (!places.empty()) log::Write("Teleport: " + std::to_string(places.size()) + " landmarks from locations.txt");
+    return places;
+}
 
 // The vehicles to offer, from vicex\vehicles.txt or worldsmith's
 // vehicles.txt in the mods folder. Names come from the game's data, so
@@ -1457,6 +1534,9 @@ std::vector<GameOption> Gta6Game::GameOptions() {
                "Locks or unlocks your vehicle from wherever you are; Select applies it", {"Unlock", "Lock"}),
         action("Vehicles", "Bring last vehicle", "Your last vehicle, in front of you"),
         action("Vehicles", "Refuel", "Fills every fuel tank of the vehicle you're in"),
+        action("Vehicles", "No key needed",
+               "Unlocks the vehicle you're in and turns off its immobilizer, so it starts without cloning its key"),
+        toggle("Vehicles", "Unlimited nitrous", "The vehicle you're in keeps its nitrous full (cars fitted with nitrous)"),
         toggle("Vehicles", "Infinite fuel", "The vehicle you're in never runs out of fuel"),
         toggle("Vehicles", "Always clean", "The vehicle you're in stays clean"),
         action("Vehicles", "Make it filthy", "Covers the vehicle you're in with dirt"),
@@ -1780,6 +1860,9 @@ void Gta6Game::SetGameOption(const std::string& key, bool on) {
         }
     } else if (key == "Vehicles/Always clean") {
         if (on) actions_.KeepDirect(A::kHoldClean);
+    } else if (key == "Vehicles/Unlimited nitrous") {
+        if (!on) return Release(kHeldNitrous);
+        Hold(kHeldNitrous, nat::kSetNitrousLevel, {A::Car(), A::Float(1.0f)}, 10);
     } else if (key == "Police/No witnesses") {
         if (on) actions_.KeepDirect(A::kHoldNoWitnesses);
     } else if (key == "Camera and HUD/Night vision") {
@@ -1829,7 +1912,7 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
         return value == 1 ? "Your vehicle is locked" : "Your vehicle is unlocked";
     }
     if (key == "World/Rain") {
-        actions_.Call(nat::kSetRain, {A::Float(kRainLevels[std::clamp(value, 0, 3)])});
+        SetRainModule(kRainModules[std::clamp(value, 0, 3)]);
         return {};
     }
     if (key == "World/Wind") {
@@ -1907,7 +1990,7 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
         const auto& kind = kGuardKinds[static_cast<std::size_t>(std::clamp(value, 0, static_cast<int>(std::size(kGuardKinds)) - 1))];
         const auto& weapon =
             kGuardWeapons[static_cast<std::size_t>(std::clamp(Pick("NPCs/Bodyguard weapon"), 0, static_cast<int>(std::size(kGuardWeapons)) - 1))];
-        actions_.SpawnGuard(kind.model, weapon.hash);
+        actions_.SpawnGuard(kind.model, Joaat(weapon.loadout));
         return "Bodyguard on the way";
     }
     if (key == "NPCs/Bodyguard weapon") return {};
@@ -1942,6 +2025,13 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
     }
     if (key.rfind("Criminal profile/", 0) == 0) return UseProfileOption(key);
     if (key == "Weapons/Damage multiplier") return {};
+    if (key == "Vehicles/No key needed") {
+        if (!InVehicle()) return "Get in a vehicle first";
+        actions_.Call(nat::kSetVehicleDoorsLocked, {A::Car(), A::Num(1)});
+        actions_.Call(nat::kClearImmobilizerA, {A::Car(), A::Num(0)});
+        actions_.Call(nat::kClearImmobilizerB, {A::Car(), A::Num(0)});
+        return "It starts without its key now";
+    }
     if (key == "Vehicles/Refuel") {
         if (!InVehicle()) return "Get in a vehicle first";
         actions_.Do(A::DirectOp::Refuel);
@@ -2299,11 +2389,23 @@ std::vector<Choice> Gta6Game::WeatherScenes() {
     return scenes;
 }
 
+// The script's timecycle modifier for the rain (one at a time: it replaces a
+// screen filter), or none: the weather's own rain again.
+void Gta6Game::SetRainModule(const char* module) {
+    actions_.Call(nat::kSetRain, {A::Float(-1.0f)});
+    if (module == nullptr) {
+        actions_.Call(nat::kClearTimecycleModifier, std::vector<GameActions::Arg>{}, false);
+        return;
+    }
+    actions_.Call(nat::kSetTransitionTimecycleModifier, {A::Num(Joaat(module)), A::Float(1.0f)});
+    actions_.Call(nat::kSetTimecycleModifierStrength, {A::Float(1.0f)});
+}
+
 void Gta6Game::ApplyWeatherScene(const std::string& sceneId) {
     for (const auto& scene : kScenes) {
         if (sceneId != scene.id) continue;
         actions_.ForceWeather(WeatherHash(scene.weather));
-        actions_.Call(nat::kSetRain, {A::Float(scene.rain)});
+        SetRainModule(scene.rain >= 0.5f ? "w_mod_precip_100_heavyrain" : scene.rain > 0.0f ? "w_mod_precip_100_drizzle" : nullptr);
         actions_.Call(nat::kSetWindSpeed, {A::Float(scene.wind)});
         if (scene.lightning) actions_.Call(nat::kForceLightningFlash, std::vector<GameActions::Arg>{}, false);
     }
@@ -2710,7 +2812,7 @@ void Gta6Game::KeepDirectOptions() {
     // The player's size, set every frame while it isn't normal.
     static constexpr float kSizes[] = {1.0f, 0.4f, 0.7f, 1.5f, 2.5f};
     const int size = std::clamp(Pick("Player/Size"), 0, 4);
-    if (size > 0) actions_.KeepDirect(A::kHoldScale, kSizes[size]);
+    if (kSizeWorks && size > 0) actions_.KeepDirect(A::kHoldScale, kSizes[size]);
 }
 
 // ---------- Criminal profile ----------
@@ -3011,6 +3113,8 @@ void Gta6Game::DrawProfile() {
 
 // ---------- Screen ----------
 
+void Gta6Game::Trace(const std::string& what) { log::Write(what); }
+
 void Gta6Game::TrackPlay() {
     if (!actions_.SeesPlayer()) {
         inPlay_ = true;
@@ -3048,7 +3152,8 @@ void Gta6Game::BeginFrame() {
         for (const char* told : {"Mission: ", "Autopilot: ", "Into the nearest vehicle: none", "Sea level: the water",
                                  "Outfit: that", "Outfit: the game", "Outfit: your", "Livery: ", "Extras: this",
                                  "Extras: you", "Bodyguard: ready", "Bodyguard: nobody came", "Bodyguard: wait",
-                                 "Bodyguards: dismissed", "Give all weapons: the", "Give all weapons: a call",
+                                 "Bodyguards: dismissed", "Give all weapons: the player", "Give all weapons: the game",
+                                 "Give all weapons: a call", "Paint: the game didn't",
                                  // Add bank money's failures (its success is the menu's own notice).
                                  "Bank money: no", "Bank money: the", "Bank money: couldn't"}) {
             if (line.rfind(told, 0) == 0) notices_.push_back(line);

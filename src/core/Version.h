@@ -5,7 +5,7 @@
 // a final release). Keep them in step with kVersion below; the launcher
 // tests check that they match.
 #define VICEX_VERSION_MAJOR 1
-#define VICEX_VERSION_MINOR 1
+#define VICEX_VERSION_MINOR 2
 #define VICEX_VERSION_PATCH 0
 #define VICEX_VERSION_LABEL ""
 
@@ -14,6 +14,6 @@
 namespace vicex {
 
 inline constexpr const char* kName = "ViceX";
-inline constexpr const char* kVersion = "1.1.0";
+inline constexpr const char* kVersion = "1.2.0";
 
 }  // namespace vicex

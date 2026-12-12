@@ -394,11 +394,11 @@ Status Flow::Report(Stage stage, const std::string& detail) const {
         case Stage::Ready:
             status.title = "ViceX is ready";
             status.detail = game_.bundledPayload
-                                ? "Press F5 in story mode to open the menu. If it doesn't open, the log "
+                                ? "Press F4 in story mode to open the menu (or the key set in its Settings). If it doesn't open, the log "
                                   "is " +
                                       DisplayPath(game_.payloadDir) + "\\vicex\\vicex.log in your user folder. "
                                       "You can close this window."
-                                : "Press F5 in story mode to open the menu. If it doesn't open, the log in the "
+                                : "Press F4 in story mode to open the menu (or the key set in its Settings). If it doesn't open, the log in the "
                                   "ViceX folder next to ViceX.exe (vicex.log) says why. You can close this window.";
             gameStep = {StepState::Done, "Game", "Running"};
             vicex = {StepState::Done, "ViceX", "Loaded"};
@@ -406,7 +406,7 @@ Status Flow::Report(Stage stage, const std::string& detail) const {
         case Stage::AlreadyLoaded:
             status.title = "ViceX is already in the game";
             status.detail = "It's installed in the game's folder, so there's nothing to load. "
-                            "Press F5 in story mode. You can close this window.";
+                            "Press F4 in story mode. You can close this window.";
             gameStep = {StepState::Done, "Game", "Running"};
             vicex = {StepState::Done, "ViceX", "Already loaded"};
             break;

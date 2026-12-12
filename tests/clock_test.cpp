@@ -1,5 +1,7 @@
-// The clock (src/gta6/GameClock.cpp) and darner's menu page
-// (src/gta6/DarnerPadHold.cpp).
+// The clock (src/gta6/GameClock.cpp), darner's menu page
+// (src/gta6/DarnerPadHold.cpp), and for VODKA the host (src/gta6/Host.h)
+// and the controller hold on the host's XInputGetState import
+// (src/gta6/XInputPadHold.cpp), here on this test's own import.
 //
 //   clock_test <clock_fake_image.dll>
 //
@@ -8,6 +10,7 @@
 // darner gives the game: find the clock, wait for the story, set the time,
 // stop and restart the clock. Then the menu page, on a page of our own.
 #include <windows.h>
+#include <xinput.h>
 
 #include <chrono>
 #include <cstdint>
@@ -22,7 +25,15 @@
 #include "gta6/DarnerTitle.h"
 #include "gta6/GameClock.h"
 #include "gta6/GameMemory.h"
+#include "gta6/Host.h"
 #include "gta6/Log.h"
+#include "gta6/XInputPadHold.h"
+
+#pragma comment(lib, "xinput.lib")
+
+// This test's import slot for XInputGetState (xinput.h doesn't declare it
+// dllimport, so &XInputGetState is the linker's jump stub, not the slot).
+extern "C" void* __imp_XInputGetState;
 
 namespace {
 
@@ -130,6 +141,70 @@ void PadHoldTests() {
     VirtualFree(const_cast<long*>(bare), 0, MEM_RELEASE);
 }
 
+void HostTests() {
+    using vicex::gta6::Host;
+    using vicex::gta6::HostFromExeName;
+    Check(HostFromExeName(L"darner.exe") == Host::Darner && HostFromExeName(L"larp.exe") == Host::Larp &&
+              HostFromExeName(L"vodka.exe") == Host::Vodka,
+          "darner.exe, larp.exe and vodka.exe are told apart");
+    Check(HostFromExeName(L"VODKA.EXE") == Host::Vodka, "in any case");
+    Check(HostFromExeName(L"vodka-launcher.exe") == Host::Unknown && HostFromExeName(L"clock_test.exe") == Host::Unknown &&
+              HostFromExeName(L"") == Host::Unknown,
+          "VODKA's launcher and anything else aren't a host");
+    Check(vicex::gta6::CurrentHost() == Host::Unknown, "this test isn't a host");
+}
+
+// What the game gets of the buttons while the menu holds the pad, and after.
+void XInputHoldLogicTests() {
+    using vicex::gta6::PadButtonsForGame;
+    constexpr std::uint16_t up = XINPUT_GAMEPAD_DPAD_UP, a = XINPUT_GAMEPAD_A, b = XINPUT_GAMEPAD_B,
+                            y = XINPUT_GAMEPAD_Y, rb = XINPUT_GAMEPAD_RIGHT_SHOULDER, start = XINPUT_GAMEPAD_START,
+                            lt = XINPUT_GAMEPAD_LEFT_THUMB;
+    std::uint16_t sticky = 0;
+    Check(PadButtonsForGame(up | a | y | start, false, sticky) == (up | a | y | start) && sticky == 0,
+          "with the menu shut the game gets every button");
+    Check(PadButtonsForGame(up | a | rb | y | start | lt, true, sticky) == (y | start | lt),
+          "while it's open, the D-pad, A, B, X, LB and RB stay away from the game; Y, Start and the sticks don't");
+    sticky = 0;
+    PadButtonsForGame(b, true, sticky);
+    Check(PadButtonsForGame(b | y, false, sticky) == y, "the B that closed the menu stays hidden while it's held");
+    Check(PadButtonsForGame(0, false, sticky) == 0 && sticky == 0, "let go,");
+    Check(PadButtonsForGame(b, false, sticky) == b, "the next press of B reaches the game");
+    sticky = 0;
+    PadButtonsForGame(a | b, true, sticky);
+    Check(PadButtonsForGame(a, false, sticky) == 0 && PadButtonsForGame(a | b, false, sticky) == b &&
+              PadButtonsForGame(0, false, sticky) == 0 && PadButtonsForGame(a | b, false, sticky) == (a | b),
+          "each held button comes back on its own once it's let go");
+}
+
+// The hook on this test's own XInputGetState import: in VODKA it's
+// vodka.exe's. Without a controller the real function says none is there,
+// and the hook passes that on.
+void XInputHoldHookTests() {
+    using vicex::gta6::XInputPadHold;
+    const auto imported = [] { return *static_cast<void* volatile*>(&__imp_XInputGetState); };
+    void* const real = imported();
+    XINPUT_STATE before{};
+    const DWORD realResult = XInputGetState(0, &before);
+    {
+        XInputPadHold off(false);
+        Check(!off.Installed() && imported() == real, "not in VODKA, the import isn't touched");
+    }
+    {
+        XInputPadHold hold(true);
+        Check(hold.Installed() && imported() != real, "in VODKA, the host's XInputGetState import is hooked");
+        hold.MenuOpenThisFrame();
+        XINPUT_STATE state{};
+        const DWORD result = XInputGetState(0, &state);
+        Check(result == realResult, "the hook gives the real function's answer");
+        if (result == ERROR_SUCCESS) {
+            Check((state.Gamepad.wButtons & vicex::gta6::kPadMenuButtons) == 0, "and, with the menu open, none of its buttons");
+        }
+        Check(XInputGetState(XUSER_MAX_COUNT, &state) != ERROR_SUCCESS, "a pad that can't exist stays an error");
+    }
+    Check(imported() == real, "ViceX stopping gives the import back");
+}
+
 void TitleTests() {
     using vicex::gta6::FpsFromDarnerTitle;
     Check(FpsFromDarnerTitle(L"Americas | Darner v2026.12.03.01 35 fps 28.8 ms/frame 5130 draws/frame") == 35.0f,
@@ -159,6 +234,9 @@ int wmain(int argc, wchar_t** argv) {
     std::filesystem::create_directories(folder);
     vicex::log::Open(folder);
     PadHoldTests();
+    HostTests();
+    XInputHoldLogicTests();
+    XInputHoldHookTests();
     TitleTests();
 
     const auto imagePath = folder / "darner-image-fedcba9876543210.dll";

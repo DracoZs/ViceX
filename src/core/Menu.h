@@ -125,6 +125,9 @@ public:
     holo::Style style;       // hologram look, from Settings > Hologram
     // Called for the menu's sounds; the trainer wires it to the game's UiSound.
     std::function<void(UiSound)> sound;
+    // Told each row the player uses ("Page/Label", and on or off), before its
+    // action runs: if the action brings the game down, it's the last line.
+    std::function<void(const std::string&)> trace;
 
 private:
     struct Level {

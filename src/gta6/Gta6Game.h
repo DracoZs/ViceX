@@ -5,7 +5,7 @@
 // settings, profiles, favorites, search and both styles; the clock (World:
 // Time and Freeze time, GameClock.h); and, with darner's DARNER_TRAINER=1,
 // the controller's menu buttons held back from the game while the menu is
-// open (DarnerPadHold.h).
+// open (DarnerPadHold.h; in VODKA, which has no page for it, XInputPadHold.h).
 //
 // What doesn't yet: the rest of what changes the game. GTA VI under darner
 // has no script loader and no native database, so each game function has to
@@ -24,7 +24,9 @@
 
 #include "core/IGame.h"
 #include "gta6/DarnerPadHold.h"
+#include "gta6/Host.h"
 #include "gta6/MenuKeyBlock.h"
+#include "gta6/XInputPadHold.h"
 #include "gta6/MenuSounds.h"
 #include "gta6/GameClock.h"
 #include "gta6/GameMemory.h"
@@ -72,9 +74,11 @@ public:
     bool RequestText(const std::string& title, std::string& text) override;
     void BlockGameInputThisFrame() override {
         padHold_.MenuOpenThisFrame();
+        xinputHold_.MenuOpenThisFrame();
         keyBlock_.MenuOpenThisFrame();
     }
     void UiSound(vicex::UiSound sound) override { PlayUiSound(sound); }
+    void Trace(const std::string& what) override;
     void HideHudThisFrame() override {}
 
     // Player
@@ -155,7 +159,8 @@ public:
 
     // Teleport
     bool TeleportToWaypoint() override;
-    std::vector<Place> Landmarks() override { return {}; }
+    void SetRainModule(const char* module);
+    std::vector<Place> Landmarks() override;
     bool TeleportForward(float meters) override;
     bool PlayerPosition(Vec3& position) override;
     bool TeleportTo(const Vec3& position) override;
@@ -295,9 +300,12 @@ private:
     unsigned long long commandsCheckedAt_ = 0;
 
     std::filesystem::path dataFolder_;
+    std::size_t landmarkCount_ = 0;  // places read from locations.txt
     const std::atomic<bool>& stop_;
     Overlay overlay_;
-    DarnerPadHold padHold_;
+    Host host_ = CurrentHost();
+    DarnerPadHold padHold_;                        // darner and larp (their trainer page)
+    XInputPadHold xinputHold_{host_ == Host::Vodka};  // VODKA: no trainer page, its XInput import instead
     MenuKeyBlock keyBlock_;
 
     GameImage image_;

@@ -5,6 +5,7 @@
 // refusing damaged packages, rolling back, adopting older folders.
 // tests/update_integration_test.cpp covers downloads over HTTP.
 #define _CRT_SECURE_NO_WARNINGS  // getenv, for an optional input
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -554,7 +555,10 @@ void UpdatesThroughGtaHub() {
     Publish(hub, larp, "ViceX-Larp", "1.2.0", MakePayload("larp 1.2.0"));
     hub.pages[ListUrl("ViceX-Larp")] = Joined(larp);
     check = updater.Check(true, 2000);
+    // One announcement for larp's and VODKA's editions, which follow the same releases.
     CHECK(check.newReleases.size() == 1);
+    CHECK(!check.newReleases.empty() && check.newReleases[0] == "ViceX for larp and Vodka 1.2.0 is out on GTA Hub");
+    CHECK(check.offers[ProductId::Vodka] && check.offers[ProductId::Vodka]->version.ToString() == "1.2.0");
     CHECK(check.offers[ProductId::Larp]->version.ToString() == "1.2.0");
     CHECK(updater.Check(true, 2001).newReleases.empty());
 
@@ -684,19 +688,57 @@ void FindsHosts() {
     // darner from its repository: Play-Darner.cmd at the top.
     const fs::path darnerFolder = root / "Games" / "GTA VI" / "darner";
     Write(darnerFolder / "Play-Darner.cmd", "@echo off");
+    // darner from its FULL zip (December 2026 on): larp's layout.
+    const fs::path darnerFull = root / "Other" / "Darner";
+    Write(darnerFull / "series-x.cmd", "@echo off");
+    Write(darnerFull / "series-s.cmd", "@echo off");
+    Write(darnerFull / "bin" / "darner.exe", "exe");
+    // darner as its releases go: darner.exe beside the game's own exe, no script.
+    const fs::path dump = root / "Dump" / "GTA VI" / "gta";  // deeper than darnerFull
+    Write(dump / "game_scarlett_master.exe", "game");
+    Write(dump / "darner.exe", "exe");
     // Look-alikes that aren't hosts.
     Write(root / "Games" / "notlarp" / "series-x.cmd", "no exe");
+    Write(root / "Dump" / "nodarner" / "game_scarlett_master.exe", "game, no darner");
+    Write(root / "Dump" / "nogame" / "darner.exe", "darner, no game");
 
     CHECK(IsHostFolder(larp, larpFolder));
     CHECK(!IsHostFolder(larp, root / "Games" / "notlarp"));
     CHECK(HostFolderFromExe(larp, larpFolder / "bin" / "larp.exe") == larpFolder);
     const HostInstall found = SearchHost(larp, {root});
     CHECK(found.found && found.folder == larpFolder);
-    CHECK(found.version == "LarpCity v1.2.5-rc.1");
+    CHECK(found.version == "LarpCity v1.2.5-rc.1" && found.build.empty());
+    // A build named only in BUILD.txt's words (larp's stable releases).
+    Write(larpFolder / "BUILD.txt", "LarpCity v1.3.0 - Windows AMD (FULL)\r\n");
+    const HostInstall amd = DescribeHost(larp, larpFolder);
+    CHECK(amd.version == "LarpCity v1.3.0" && amd.build == "amd");
+    Write(larpFolder / "BUILD.txt", "LarpCity v1.3.1-arc-rc.4 - Windows Intel Arc [Test] (UPDATE)\r\n");
+    CHECK(DescribeHost(larp, larpFolder).build == "arc");
     CHECK(found.startScript.filename() == "series-x.cmd");
     CHECK(DescribeHost(larp, larpFolder, "series-s.cmd").startScript.filename() == "series-s.cmd");
-    const HostInstall d = SearchHost(darner, {root});
+    const HostInstall d = SearchHost(darner, {root / "Games"});
     CHECK(d.found && d.folder == darnerFolder && d.version.empty());
+    CHECK(SearchHost(darner, {root}).folder == darnerFull);  // the shallower one
+    CHECK(DescribeHost(darner, darnerFolder).startScript.filename() == "Play-Darner.cmd");
+    CHECK(IsHostFolder(darner, darnerFull));
+    CHECK(DescribeHost(darner, darnerFull).startScript.filename() == "series-x.cmd");
+    CHECK(HostFolderFromExe(darner, darnerFull / "bin" / "darner.exe") == darnerFull);
+    // The release's darner.exe starts the game itself, with DARNER_TRAINER
+    // so the controller page for ViceX's menu is there.
+    CHECK(IsHostFolder(darner, dump));
+    const HostInstall bare = SearchHost(darner, {root / "Dump"});
+    CHECK(bare.found && bare.folder == dump && bare.startScript == dump / "darner.exe");
+    CHECK(HostFolderFromExe(darner, dump / "darner.exe") == dump);
+    CHECK(!IsHostFolder(darner, root / "Dump" / "nodarner"));
+    CHECK(!IsHostFolder(darner, root / "Dump" / "nogame"));
+    CHECK(!IsHostFolder(larp, dump));
+    bool trainer = false;
+    for (const auto& [name, value] : darner.startEnv) trainer = trainer || (name == "DARNER_TRAINER" && value == "1");
+    CHECK(trainer);
+    // Each host's scripts in the other's folder don't make it theirs.
+    CHECK(!IsHostFolder(darner, larpFolder));
+    CHECK(!IsHostFolder(larp, darnerFull));
+    CHECK(!IsHostFolder(darner, root / "Games" / "notlarp"));
     CHECK(!SearchHost(larp, {root / "Games" / "notlarp"}).found);
     CHECK(!SearchHost(larp, {root}, 1).found);  // deeper than allowed
 }
@@ -745,12 +787,247 @@ void ReadsHostReleases() {
     CHECK(!NewestHostRelease(larp, "{}", true).has_value());
     CHECK(!NewestHostRelease(larp, "not json", true).has_value());
     CHECK(!NewestHostRelease(larp, "[" + rel("nightly", false, page + "nightly") + "]", true).has_value());
+    // One release list holds a build for each kind of graphics card: an
+    // Intel Arc larp only sees Arc builds, NVIDIA's (no name in the tag)
+    // only its own, and test builds never count.
+    CHECK(HostVersionFromText("LarpCity v1.3.1-arc-rc.4 - Windows Intel Arc [Test]")->ToString() == "1.3.1-rc.4");
+    CHECK(HostBuildFromText("LarpCity v1.3.1-arc-rc.4") == "arc");
+    CHECK(HostBuildFromText("LarpCity v1.3.1-rc.4").empty());
+    CHECK(HostBuildFromText("LarpCity v1.2.4-amd") == "amd");
+    CHECK(HostVersionFromText("LarpCity v1.2.4-amd")->ToString() == "1.2.4");
+    CHECK(HostBuildFromText("LarpCity").empty());
+    const std::string builds =
+        "[" + rel("v1.3.1-rc.4", true, page + "v1.3.1-rc.4") + "," + rel("v1.3.1-linux-rc.4", true, page + "v1.3.1-linux-rc.4") +
+        "," + rel("v1.3.1-arc-rc.4", true, page + "v1.3.1-arc-rc.4") + "," + rel("v1.3.1-amd-rc.4", true, page + "v1.3.1-amd-rc.4") +
+        "," + rel("v1.3.1-rc.3-test1", true, page + "v1.3.1-rc.3-test1") + "," + rel("v1.3.1-arc-rc.3", true, page + "v1.3.1-arc-rc.3") +
+        "," + rel("v1.3.0", false, page + "v1.3.0") + "," + rel("v1.2.4-amd", false, page + "v1.2.4-amd") + "]";
+    const std::string arcText = "LarpCity v1.3.1-arc-rc.3 - Windows Intel Arc [Test] (UPDATE)";
+    const auto arc = NewestHostRelease(larp, builds, false, HostVersionFromText(arcText), HostBuildFromText(arcText));
+    CHECK(arc && arc->tag == "v1.3.1-arc-rc.4" && *HostVersionFromText(arcText) < arc->version);
+    const auto arcNow = HostVersionFromText("LarpCity v1.3.1-arc-rc.4");
+    CHECK(arc && !(*arcNow < arc->version));  // the newest Arc build isn't behind NVIDIA's
+    const auto nvidia = NewestHostRelease(larp, builds, false, HostVersionFromText("LarpCity v1.3.1-rc.3"));
+    CHECK(nvidia && nvidia->tag == "v1.3.1-rc.4");
+    const auto stableNvidia = NewestHostRelease(larp, builds, false, HostVersionFromText("LarpCity v1.3.0"));
+    CHECK(stableNvidia && stableNvidia->tag == "v1.3.0");
+    const auto amdStable = NewestHostRelease(larp, builds, false, HostVersionFromText("LarpCity v1.2.4-amd"), "amd");
+    CHECK(amdStable && amdStable->tag == "v1.2.4-amd");  // its rc only with betas on
+    CHECK(NewestHostRelease(larp, builds, true, HostVersionFromText("LarpCity v1.2.4-amd"), "amd")->tag == "v1.3.1-amd-rc.4");
+    CHECK(!NewestHostRelease(larp, "[" + rel("v1.3.1-rc.3-test1", true, page + "v1.3.1-rc.3-test1") + "]", true).has_value());
+    // larp's stable v1.3.0 holds every build's zips under one tag: an AMD
+    // larp on an rc is behind it, and Linux's is, but not Arc's.
+    CHECK(HostBuildFromText("LarpCity v1.3.0 - Windows AMD (FULL)") == "amd");
+    CHECK(HostBuildFromText("LarpCity v1.3.0 - Windows NVIDIA (FULL)").empty());
+    CHECK(HostBuildFromText("LarpCity v1.3.0 - Linux / Proton (UPDATE)") == "linux");
+    CHECK(HostBuildFromText("LarpCity v1.3.1-arc-rc.4 - Windows Intel Arc [Test] (UPDATE)") == "arc");
+    auto withZips = [&](const std::string& tag, bool pre, const std::vector<std::string>& zips) {
+        std::string r = rel(tag, pre, page + tag);
+        std::string assets = ",\"assets\":[";
+        for (std::size_t i = 0; i < zips.size(); ++i) assets += (i ? "," : "") + std::string("{\"name\":\"") + zips[i] + "\"}";
+        return r.substr(0, r.size() - 1) + assets + "]}";
+    };
+    const std::string stableAll =
+        "[" + withZips("v1.3.0", false, {"larp-v1.3.0-amd-windows-amd-FULL.zip", "larp-v1.3.0-linux-linux-UPDATE.zip",
+                                          "larp-v1.3.0-windows-FULL.zip", "SHA256SUMS.txt"}) +
+        "," + withZips("v1.3.0-amd-rc.2", true, {"larp-v1.3.0-amd-rc.2-windows-amd-FULL.zip"}) +
+        "," + withZips("v1.3.0-arc-rc.1", true, {"larp-v1.3.0-arc-rc.1-windows-arc-FULL.zip"}) + "]";
+    const auto amdRc = HostVersionFromText("LarpCity v1.3.0-amd-rc.2");
+    const auto amdBehind = NewestHostRelease(larp, stableAll, false, amdRc, "amd");
+    CHECK(amdBehind && amdBehind->tag == "v1.3.0" && *amdRc < amdBehind->version);
+    CHECK(NewestHostRelease(larp, stableAll, false, HostVersionFromText("LarpCity v1.2.9"), "linux")->tag == "v1.3.0");
+    CHECK(NewestHostRelease(larp, stableAll, false, HostVersionFromText("LarpCity v1.2.9"))->tag == "v1.3.0");
+    const auto arcOnly = NewestHostRelease(larp, stableAll, true, HostVersionFromText("LarpCity v1.3.0-arc-rc.1"), "arc");
+    CHECK(arcOnly && arcOnly->tag == "v1.3.0-arc-rc.1");  // v1.3.0 has no Arc zip
     // darner has no list the launcher reads.
     CHECK(HostReleasesUrl(ProductById(ProductId::Darner).host).empty());
     CHECK(HostReleasesUrl(larp).rfind("https://api.github.com/repos/larpcity/larp/releases", 0) == 0);
 }
 
 }  // namespace
+
+void ReadsHostCrashLogs() {
+    ++g_tests;
+    const fs::path root = Scratch("crashlogs");
+    const HostInfo& larp = ProductById(ProductId::Larp).host;
+    const HostInfo& darner = ProductById(ProductId::Darner).host;
+    // A crashes.log as larp writes it, not in time order: the first report is the newest.
+    const std::string log =
+        "unix time 1796908591, process 1900\r\n"
+        "larp: host GPU failure: host GPU device removed\r\n"
+        "\r\n"
+        "unix time 1796651532, process 29244\r\n"
+        "larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x558f1ea (read 0x30008)\r\n"
+        "  rax 0x0 rbx 0x283df0000\r\n"
+        "  #0  larp-image-b99f876b74d4a77f.dll+0x558f1ea\r\n"
+        "\r\n";
+    const std::string newest = LastCrashReport(log);
+    CHECK(newest.rfind("unix time 1796908591", 0) == 0);
+    CHECK(newest.find("GPU device removed") != std::string::npos);
+    CHECK(newest.find("29244") == std::string::npos);  // stops at the next report
+    // In order, the last one; the game's upload lines are left out.
+    const std::string inOrder =
+        "unix time 100, process 1\n"
+        "darner: unhandled exception 0xc0000005 at a.dll+0x10\n"
+        "\n"
+        "unix time 200, process 2\n"
+        "darner: unhandled exception 0xc0000005 at b.dll+0x20\n"
+        "title said: crash upload queued\n"
+        "  #0  b.dll+0x20\n";
+    const std::string last = LastCrashReport(inOrder);
+    CHECK(last.rfind("unix time 200, process 2\r\n", 0) == 0);
+    CHECK(last.find("b.dll+0x20") != std::string::npos);
+    CHECK(last.find("title said") == std::string::npos);
+    CHECK(last.find("a.dll") == std::string::npos);
+    CHECK(LastCrashReport(inOrder, 2).find("#0") == std::string::npos);  // at most two lines
+    CHECK(LastCrashReport("").empty());
+    CHECK(LastCrashReport("no reports here\nnor unix time 5 mid-line\n").empty());
+
+    // Where they are: the host's folder, or %LOCALAPPDATA%\<host> (darner's).
+    const fs::path larpFolder = root / "Larp";
+    const fs::path local = root / "Local";
+    CHECK(HostCrashLogs(larp, larpFolder, local).empty());
+    Write(larpFolder / "data" / "7952987A" / "crashes.log", log);
+    const auto larpLogs = HostCrashLogs(larp, larpFolder, local);
+    CHECK(larpLogs.size() == 1 && larpLogs[0] == larpFolder / "data" / "7952987A" / "crashes.log");
+    Write(local / "darner" / "data" / "7952987A" / "crashes.log", inOrder);
+    const auto darnerLogs = HostCrashLogs(darner, root / "Dump", local);
+    CHECK(darnerLogs.size() == 1 && darnerLogs[0] == local / "darner" / "data" / "7952987A" / "crashes.log");
+    CHECK(HostCrashLogs(darner, root / "Dump", fs::path()).empty());
+}
+
+// VODKA (skuza-oss/vodka), larp's fork, as an edition of its own: its folder
+// (vodka.exe beside vodka-launcher.exe), its version (the launcher's version
+// resource), its data folders (launcher-config.json), its release list, and
+// the larp payload it runs.
+void TreatsVodkaAsAThirdHost() {
+    ++g_tests;
+    const fs::path root = Scratch("vodka");
+    const Product& vodkaProduct = ProductById(ProductId::Vodka);
+    const HostInfo& vodka = vodkaProduct.host;
+    const HostInfo& larp = ProductById(ProductId::Larp).host;
+    const HostInfo& darner = ProductById(ProductId::Darner).host;
+
+    // Three editions, VODKA last, with a key and a folder of its own.
+    const auto editions = Editions();
+    CHECK(editions.size() == 3);
+    CHECK(editions.size() == 3 && editions[2]->id == ProductId::Vodka);
+    CHECK(ProductByKey("vodka") == &vodkaProduct);
+    CHECK(vodka.exeNames == std::vector<std::string>{"vodka.exe"});
+    CHECK(vodka.modulePrefixes == std::vector<std::string>{"larp-image-"});  // vodka.exe maps the game as larp does
+    // It installs larp's payload, and one made for it; nothing else. larp's
+    // and darner's editions still take only their own.
+    CHECK(AcceptsPayload(vodkaProduct, "vodka"));
+    CHECK(AcceptsPayload(vodkaProduct, "larp"));
+    CHECK(!AcceptsPayload(vodkaProduct, "darner"));
+    CHECK(AcceptsPayload(ProductById(ProductId::Larp), "larp"));
+    CHECK(!AcceptsPayload(ProductById(ProductId::Larp), "vodka"));
+    CHECK(!AcceptsPayload(ProductById(ProductId::Darner), "larp"));
+
+    // The portable zip (or the installer): vodka.exe beside vodka-launcher.exe.
+    const fs::path folder = root / "Games" / "vodka";
+    Write(folder / "vodka.exe", "exe");
+    Write(folder / "vodka-launcher.exe", "launcher, no version resource");
+    Write(folder / "shader-replace" / "x.dxil", "shader");
+    CHECK(IsHostFolder(vodka, folder));
+    CHECK(!IsHostFolder(larp, folder));
+    CHECK(!IsHostFolder(darner, folder));
+    HostInstall h = DescribeHost(vodka, folder);
+    CHECK(h.found);
+    CHECK(h.startScript == folder / "vodka-launcher.exe");  // the player presses Play there
+    CHECK(h.version.empty());                                 // no version resource in this stand-in
+    // vodka.exe alone, or the launcher alone, isn't a VODKA folder.
+    Write(root / "Other" / "exeonly" / "vodka.exe", "exe");
+    Write(root / "Other" / "launcheronly" / "vodka-launcher.exe", "launcher");
+    CHECK(!IsHostFolder(vodka, root / "Other" / "exeonly"));
+    CHECK(!IsHostFolder(vodka, root / "Other" / "launcheronly"));
+    // A larp folder isn't VODKA's either.
+    const fs::path larpFolder = root / "Games" / "Larp";
+    Write(larpFolder / "bin" / "larp.exe", "exe");
+    Write(larpFolder / "series-x.cmd", "@echo off");
+    CHECK(IsHostFolder(larp, larpFolder));
+    CHECK(!IsHostFolder(vodka, larpFolder));
+    const HostInstall found = SearchHost(vodka, {root});
+    CHECK(found.found && found.folder == folder);
+    CHECK(HostFolderFromExe(vodka, folder / "vodka.exe") == folder);
+
+    // The version, from vodka-launcher.exe's version resource ("0.6.0.0" ->
+    // "VODKA v0.6.0"): this repository's launcher stands in for it.
+    if (const char* exe = std::getenv("VICEX_TEST_LAUNCHER_EXE")) {
+        std::error_code ec;
+        fs::copy_file(exe, folder / "vodka-launcher.exe", fs::copy_options::overwrite_existing, ec);
+        CHECK(!ec);
+        std::ifstream in(exe, std::ios::binary);
+        const Bytes file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::string want = ReadExeInfo(file).fileVersion;
+        if (want.size() > 2 && want.compare(want.size() - 2, 2, ".0") == 0) want.resize(want.size() - 2);
+        h = DescribeHost(vodka, folder);
+        CHECK(h.version == "Vodka v" + want);
+        CHECK(HostVersionFromText(h.version).has_value());
+    } else {
+        std::printf("skip  VODKA version resource: VICEX_TEST_LAUNCHER_EXE isn't set\n");
+    }
+    CHECK(HostVersionFromText("VODKA v0.6.0") == SemVer::Parse("0.6.0"));
+    CHECK(HostBuildFromText("VODKA v0.6.0").empty());  // one build, NVIDIA's
+
+    // Its data: where launcher-config.json says (the game folder's data, as
+    // VODKA's launcher picks it), then its own folder, %LOCALAPPDATA%\larp
+    // (vodka.exe run by hand) and %APPDATA%\app.skuza.vodka.
+    const fs::path local = root / "Local";
+    const fs::path roaming = root / "Roaming";
+    const fs::path game = root / "Games" / "GTA VI";
+    auto dirs = HostDataDirs(vodka, folder, local, roaming);
+    CHECK(dirs.size() == 3);
+    CHECK(dirs.size() == 3 && dirs[0] == folder / "data" && dirs[1] == local / "larp" / "data" &&
+          dirs[2] == roaming / "app.skuza.vodka" / "data");
+    std::string gameJson = game.u8string();
+    for (std::size_t at = 0; (at = gameJson.find('\\', at)) != std::string::npos; at += 2) gameJson.insert(at, "\\");
+    Write(roaming / "app.skuza.vodka" / "launcher-config.json",
+          "{\"paths\":{\"gameDir\":\"" + gameJson + "\",\"larpExe\":\"\",\"dataDir\":\"\"}}");
+    dirs = HostDataDirs(vodka, folder, local, roaming);
+    CHECK(!dirs.empty() && dirs[0] == game / "data");
+    CHECK(HostCrashLogs(vodka, folder, local, roaming).empty());
+    Write(game / "data" / "7952987A" / "crashes.log", "unix time 5, process 9\nlarp: unhandled exception\n");
+    const auto logs = HostCrashLogs(vodka, folder, local, roaming);
+    CHECK(logs.size() == 1 && logs[0] == game / "data" / "7952987A" / "crashes.log");
+    // A portable launcher-config.json beside the launcher wins, and its dataDir first.
+    const fs::path chosen = root / "VodkaData";
+    std::string chosenJson = chosen.u8string();
+    for (std::size_t at = 0; (at = chosenJson.find('\\', at)) != std::string::npos; at += 2) chosenJson.insert(at, "\\");
+    Write(folder / "launcher-config.json", "{\"paths\":{\"dataDir\":\"" + chosenJson + "\"}}");
+    dirs = HostDataDirs(vodka, folder, local, roaming);
+    CHECK(!dirs.empty() && dirs[0] == chosen);
+    CHECK(std::find(dirs.begin(), dirs.end(), game / "data") == dirs.end());  // the %APPDATA% config isn't read then
+    Write(folder / "launcher-config.json", "not json");
+    CHECK(!HostDataDirs(vodka, folder, local, roaming).empty());  // a broken config is skipped
+    // larp's and darner's data folders are as before.
+    const auto larpDirs = HostDataDirs(larp, larpFolder, local, roaming);
+    CHECK(larpDirs.size() == 2 && larpDirs[0] == larpFolder / "data" && larpDirs[1] == local / "larp" / "data");
+
+    // Its releases: GitHub's list for skuza-oss/vodka, plain tags.
+    CHECK(HostReleasesUrl(vodka) == "https://api.github.com/repos/skuza-oss/vodka/releases?per_page=20");
+    const std::string list =
+        "[{\"tag_name\":\"v0.6.0\",\"name\":\"VODKA v0.6.0\",\"draft\":false,\"prerelease\":false,"
+        "\"published_at\":\"2026-12-11T23:18:26Z\",\"html_url\":\"https://github.com/skuza-oss/vodka/releases/tag/v0.6.0\","
+        "\"assets\":[{\"name\":\"vodka-win64.zip\"},{\"name\":\"VODKA-Setup.exe\"}]},"
+        "{\"tag_name\":\"v0.5.5\",\"name\":\"VODKA v0.5.5\",\"draft\":false,\"prerelease\":false,"
+        "\"published_at\":\"2026-12-11T05:06:46Z\",\"html_url\":\"https://github.com/skuza-oss/vodka/releases/tag/v0.5.5\","
+        "\"assets\":[{\"name\":\"vodka-win64.zip\"}]},"
+        "{\"tag_name\":\"v0.7.0\",\"name\":\"draft\",\"draft\":true,\"prerelease\":false,"
+        "\"published_at\":\"\",\"html_url\":\"https://github.com/skuza-oss/vodka/releases/tag/v0.7.0\",\"assets\":[]}]";
+    const auto newest = NewestHostRelease(vodka, list, false, HostVersionFromText("VODKA v0.5.5"), "");
+    CHECK(newest && newest->tag == "v0.6.0");
+    CHECK(newest && newest->pageUrl == "https://github.com/skuza-oss/vodka/releases/tag/v0.6.0");
+
+    // An older single-folder ViceX that last ran in VODKA is VODKA's.
+    const fs::path old = root / "oldvicex";
+    Write(old / "vicex" / "vicex.log",
+          "12:00:00.000  ViceX 1.1.0 loader in larp.exe (process 1)\n12:10:00.000  ViceX 1.1.0 loader in vodka.exe (process 2)\n");
+    std::string why;
+    CHECK(GuessEdition(old, why) == "vodka");
+    CHECK(why == "ViceX last ran in Vodka");
+    Write(old / "vicex" / "vicex.log", "12:10:00.000  ViceX 1.1.0 loader in vodka.exe (process 2)\n12:20:00.000  ViceX 1.1.0 loader in larp.exe (process 3)\n");
+    CHECK(GuessEdition(old, why) == "larp");
+}
 
 int main() {
     ComparesVersions();
@@ -767,6 +1044,8 @@ int main() {
     RemembersState();
     FindsHosts();
     ReadsHostReleases();
+    ReadsHostCrashLogs();
+    TreatsVodkaAsAThirdHost();
     if (g_failures > 0) {
         std::printf("%d check(s) failed\n", g_failures);
         return 1;

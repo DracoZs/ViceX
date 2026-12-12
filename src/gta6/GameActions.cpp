@@ -137,6 +137,11 @@ extern "C" void ViceXScript() {
     if (GameActions* self = g_actions.load()) self->OnScript();
 }
 
+// ViceHook's script of ViceX's (ViceHookBridge), the same work.
+void ViceXViceHookScript() {
+    if (GameActions* self = g_actions.load()) self->OnScript();
+}
+
 // The stub, near the game's code (a call reaches 2 GB): the hook's entry,
 // the deferred call's function and a function that does nothing, each
 // through a pointer ViceX clears when it stops, so a call that comes late
@@ -786,9 +791,18 @@ bool GameActions::Start(const GameImage& image, std::vector<std::string>& log) {
         return false;
     }
     log.push_back("Game actions: on (the game's cheat update goes through ViceX)");
-    log.push_back(scriptStub_ != nullptr
-                      ? "Game actions: the script hook is on (PLAYER_PED_ID's handler); Spawn person can be asked"
-                      : "Game actions: PLAYER_PED_ID's handler isn't what ViceX expects; no script hook, no Spawn person");
+    const char* spawn = CanSpawnPeople() ? "Spawn person can be asked"
+                                         : "Spawn person stays off (the game's task functions aren't what ViceX expects)";
+    if (scriptStub_ != nullptr) {
+        log.push_back(std::string("Game actions: the script hook is on (PLAYER_PED_ID's handler); ") + spawn);
+    } else if (viceHook_.On()) {
+        const std::uint32_t v = viceHook_.Version();
+        log.push_back("Game actions: ViceHook " + std::to_string(v >> 16) + "." + std::to_string((v >> 8) & 0xFF) + "." +
+                      std::to_string(v & 0xFF) + " owns PLAYER_PED_ID's handler; ViceX's script work runs as a ViceHook script; " +
+                      spawn);
+    } else {
+        log.push_back("Game actions: PLAYER_PED_ID's handler isn't what ViceX expects; no script hook, no Spawn person");
+    }
     return true;
 }
 
@@ -813,8 +827,17 @@ bool GameActions::Install() {
         return false;
     }
     stub_ = stub;
-    InstallScriptHook();
+    if (!InstallScriptHook()) UseViceHook();
     return true;
+}
+
+void GameActions::UseViceHook() {
+    const auto it = std::lower_bound(natives_.begin(), natives_.end(), std::make_pair(native::kPlayerPedId, std::uint32_t{0}));
+    if (it == natives_.end() || it->first != native::kPlayerPedId) return;
+    std::uint8_t first = 0;
+    if (ReadMemory(image_.base + it->second, &first, sizeof(first)) != sizeof(first)) return;
+    const bool there = viceHook_.Find();
+    if (ChooseScriptPath(false, first, there) == ScriptPath::ViceHook) viceHook_.Start(&ViceXViceHookScript);
 }
 
 bool GameActions::InstallScriptHook() {
@@ -870,6 +893,8 @@ void GameActions::Remove() {
         CloseHandle(typeThread_);
         typeThread_ = nullptr;
     }
+    // ViceHook drops ViceX's script before ViceX's code can go.
+    viceHook_.Stop(2000);
     if (scriptStub_ != nullptr) {
         // The handler's own bytes back; a call already in the stub finds the slot empty.
         DWORD old = 0;
@@ -938,8 +963,14 @@ void GameActions::Call(std::uint64_t hash, std::initializer_list<Arg> args, bool
     Call(hash, std::vector<Arg>(args), log);
 }
 
+bool GameActions::Refused(std::uint64_t hash) {
+    if (!NeverCalled(hash)) return false;
+    NoteHex("Natives: refused, it closes the game (hash)", hash, 0, 0, 0);
+    return true;
+}
+
 void GameActions::Call(std::uint64_t hash, const std::vector<Arg>& args, bool log) {
-    if (!HasNative(hash) || args.size() > static_cast<std::size_t>(kMostArgs)) return;
+    if (!HasNative(hash) || args.size() > static_cast<std::size_t>(kMostArgs) || Refused(hash)) return;
     Request r;
     r.kind = Kind::Native;
     r.call.hash = hash;
@@ -954,7 +985,7 @@ void GameActions::Keep(int id, std::uint64_t hash, std::initializer_list<Arg> ar
 }
 
 void GameActions::Keep(int id, std::uint64_t hash, const std::vector<Arg>& args, int every) {
-    if (!HasNative(hash) || args.size() > static_cast<std::size_t>(kMostArgs) || id == 0) return;
+    if (!HasNative(hash) || args.size() > static_cast<std::size_t>(kMostArgs) || id == 0 || Refused(hash)) return;
     AcquireSRWLockExclusive(&lock_);
     KeptCall* slot = nullptr;
     for (auto& k : kept_) {
@@ -1237,7 +1268,7 @@ void GameActions::OnUpdate(void* a, void* b, void* c, void* d) {
         ReleaseSRWLockShared(&lock_);
         const unsigned long long now = GetTickCount64();
         waits = waits || owning_.load() || personWatch_.load() || wantedSample_.load() || godOffAsked_.load() || spawning_.key != 0 || trip_.on ||
-                flying_.on || now - flyAt_.load() < 750 || now - superJumpAt_.load() < 750 || jumpFrames_ != 0 ||
+                flying_.on || now - flyAt_.load() < 750 || now - superJumpAt_.load() < 750 || jumpFrames_ != 0 || launchFrames_ != 0 || paintCheck_.frames != 0 ||
                 (trip_.safeUntil != 0 && frame >= trip_.safeUntil) ||
                 frame >= waypointAt_ + kWaypointEvery ||
                 (keepWanted_.load() >= 0 && frame % kWantedEvery == 0) ||
@@ -1311,7 +1342,9 @@ void GameActions::OnDeferred() {
 
 void GameActions::OnScript() {
     // Called all the time: nothing but this check when nothing is asked.
-    if (scriptAsked_.load(std::memory_order_relaxed) == 0 || broken_.load()) return;
+    if ((scriptAsked_.load(std::memory_order_relaxed) == 0 && !taskHeld_.load(std::memory_order_relaxed)) || broken_.load()) {
+        return;
+    }
     ++inside_;
     bool idle = false;
     if (working_.compare_exchange_strong(idle, true)) {
@@ -1327,15 +1360,28 @@ void GameActions::OnScript() {
     --inside_;
 }
 
+bool StillUsableAfterFault(std::vector<std::pair<std::uint64_t, int>>& missed, std::uint64_t hash,
+                           std::uintptr_t faultAddress) {
+    constexpr std::uintptr_t kNearZero = 0x10000;  // the first page Windows never maps
+    constexpr int kMostMissed = 3;
+    if (faultAddress >= kNearZero) return false;
+    auto it = std::find_if(missed.begin(), missed.end(), [&](const auto& m) { return m.first == hash; });
+    if (it == missed.end()) it = missed.insert(missed.end(), {hash, 0});
+    return ++it->second < kMostMissed;
+}
+
 bool GameActions::Recover(std::uintptr_t faultAt, std::uintptr_t faultAddress) {
     const Flight flight = flight_;
     flight_.on = false;
     if (!flight.on) return false;
-    faulted_.push_back(flight.hash);
+    const bool stillUsable = StillUsableAfterFault(missed_, flight.hash, faultAddress);
+    if (!stillUsable) faulted_.push_back(flight.hash);
     // The lock: the owner's thread id in the high half of its first word
     // (all ones when free) and how many times the owner holds it at +0x10.
     // Release what the native took: all of it if the lock wasn't this
-    // thread's before the call, back to the count it had if it was.
+    // thread's before the call, back to the count it had if it was. Never a
+    // lock another game thread holds (the native may have faulted before
+    // taking it): that would break the game's lock for that thread.
     int released = 0;
     const std::uintptr_t unlock = At(Site::NativeUnlock);
     if (flight.lock != 0 && unlock != 0) {
@@ -1343,14 +1389,26 @@ bool GameActions::Recover(std::uintptr_t faultAt, std::uintptr_t faultAddress) {
         const volatile std::uint64_t* word = reinterpret_cast<const volatile std::uint64_t*>(flight.lock);
         const volatile std::int32_t* count = reinterpret_cast<const volatile std::int32_t*>(flight.lock + 0x10);
         const std::uint32_t holder = owner(*word);
-        if (holder != 0xFFFFFFFFu) {
+        const std::uint32_t self = GetCurrentThreadId();
+        bool another = false;  // the holder is another thread of this process
+        if (holder != 0xFFFFFFFFu && holder != self) {
+            if (const HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, holder)) {
+                another = GetProcessIdOfThread(thread) == GetCurrentProcessId();
+                CloseHandle(thread);
+            }
+        }
+        if (holder != 0xFFFFFFFFu && !MayReleaseNativeLock(holder, self, another)) {
+            NoteHex("Game actions: the natives' lock is another game thread's; left to it (thread)", holder, 0, 0, 0);
+        } else if (holder != 0xFFFFFFFFu) {
             const std::int32_t keep = holder == owner(flight.word) ? flight.count : 0;
             while (released < 8 && *count > keep && owner(*word) == holder && Unlock(unlock, flight.lock)) ++released;
         }
     }
     const std::uintptr_t inImage = faultAt >= image_.base && faultAt < image_.base + image_.size ? faultAt - image_.base : faultAt;
-    NoteHex("Game actions: a native faulted and won't be called again (hash, at, address, locks released)", flight.hash,
-            inImage, faultAddress, static_cast<std::uint64_t>(released));
+    NoteHex(stillUsable ? "Game actions: a native faulted on an object that's gone; skipped this time (hash, at, address, locks "
+                   "released)"
+                 : "Game actions: a native faulted and won't be called again (hash, at, address, locks released)",
+            flight.hash, inImage, faultAddress, static_cast<std::uint64_t>(released));
     return true;
 }
 
@@ -1461,6 +1519,7 @@ bool GameActions::RunCall(const NativeCall& call, Refs& refs) {
                 continue;
             }
         }
+        if (two == nullptr) return false;  // a kind this switch doesn't know yet
         args[n++] = two[0];
         args[n++] = two[1];
     }
@@ -1856,8 +1915,7 @@ void GameActions::DoNearby(NearbyOp op, bool vehicles, float radius) {
                 const float d = std::sqrt(dx * dx + dy * dy);
                 dx = d > 0.1f ? dx / d : 0.0f;
                 dy = d > 0.1f ? dy / d : 0.0f;
-                const std::uint64_t args[4] = {e[0], e[1], PackXy(dx * 6.0f, dy * 6.0f), FloatBits(22.0f)};
-                Native(native::kSetEntityVelocity, args, 4, nullptr);
+                StartLaunch(e, found[i].at, dx * 6.0f, dy * 6.0f, 22.0f);
                 break;
             }
             case NearbyOp::Unlock:
@@ -1884,7 +1942,7 @@ void GameActions::DoNearby(NearbyOp op, bool vehicles, float radius) {
 }
 
 void GameActions::DoLaunch(Refs& refs, float up, float forward) {
-    if (!PlayerRef(refs) || CarRef(refs)) return;
+    if (!PlayerRef(refs) || CarRef(refs) || !PositionOf(refs)) return;
     std::uint64_t ahead[4] = {};
     float x = 0.0f, y = 0.0f;
     if (Native(native::kGetEntityForwardVector, refs.me, 2, ahead)) {
@@ -1892,8 +1950,74 @@ void GameActions::DoLaunch(Refs& refs, float up, float forward) {
         y = AsFloat(ahead[0], 1);
         if (!std::isfinite(x) || !std::isfinite(y) || std::fabs(x) > 1.5f || std::fabs(y) > 1.5f) x = y = 0.0f;
     }
-    const std::uint64_t push[4] = {refs.me[0], refs.me[1], PackXy(x * forward, y * forward), FloatBits(up)};
+    const float at[3] = {AsFloat(refs.pos[0]), AsFloat(refs.pos[0], 1), AsFloat(refs.pos[1])};
+    StartLaunch(refs.me, at, x * forward, y * forward, up);
+}
+
+// On the ground a ped's animation sets its speed again every update, and in
+// the air the game soon ignores a speed set on a ped too; a push
+// (APPLY_FORCE_TO_ENTITY) still moves it (Kerosene's player research, MIT; seen
+// in Vodka 2026-12-12: a speed set, even for 8 updates in the air, moved no
+// one). Lifted half a metre, then pushed for a few updates by what's missing
+// from the speed asked: a push of 1 is about 0.2 m/s (Kerosene, measured).
+namespace {
+constexpr std::uint64_t kApplyForceToEntity = 0xCCC0F63B0EA170A2;  // (entity, type, force, offset, bone, 5 flags)
+constexpr std::uint64_t kGetEntitySpeedVector = 0x95BE623A0D24F67E;  // (entity, relative) -> world speed
+constexpr int kLaunchFrames = 12;
+constexpr float kLaunchGain = 2.5f, kLaunchMaxPush = 30.0f;
+}  // namespace
+
+void GameActions::StartLaunch(const std::uint64_t* entity, const float at[3], float vx, float vy, float vz) {
+    if (!std::isfinite(at[0]) || !std::isfinite(at[1]) || !std::isfinite(at[2]) || launches_.size() >= 64) return;
+    Place(entity, PackXy(at[0], at[1]), FloatBits(at[2] + 0.5f), false);
+    LaunchJob job;
+    job.entity[0] = entity[0];
+    job.entity[1] = entity[1];
+    job.velocity[0] = vx;
+    job.velocity[1] = vy;
+    job.velocity[2] = vz;
+    const std::uint64_t push[4] = {entity[0], entity[1], PackXy(vx, vy), FloatBits(vz)};
     Native(native::kSetEntityVelocity, push, 4, nullptr);
+    launches_.push_back(job);
+    launchFrames_ = kLaunchFrames;
+    launchTopZ_ = 0.0f;
+    StepLaunch();
+}
+
+void GameActions::StepLaunch() {
+    if (launchFrames_ <= 0) return;
+    const bool canRead = HasNative(kGetEntitySpeedVector);
+    for (const auto& job : launches_) {
+        float push[3];
+        bool read = false;
+        if (canRead) {
+            const std::uint64_t args[3] = {job.entity[0], job.entity[1], 0};
+            std::uint64_t speed[4] = {};
+            if (Native(kGetEntitySpeedVector, args, 3, speed)) {
+                const float now[3] = {AsFloat(speed[0]), AsFloat(speed[0], 1), AsFloat(speed[1])};
+                read = std::isfinite(now[0]) && std::isfinite(now[1]) && std::isfinite(now[2]);
+                if (read) {
+                    for (int i = 0; i < 3; ++i) {
+                        float missing = job.velocity[i] - now[i];
+                        if (i == 2 && missing < 0.0f) missing = 0.0f;  // never pushed down
+                        push[i] = std::clamp(missing * kLaunchGain, -kLaunchMaxPush, kLaunchMaxPush);
+                    }
+                    if (&job == &launches_.front()) launchTopZ_ = std::max(launchTopZ_, now[2]);
+                }
+            }
+        }
+        // No reading: the whole speed spread over the updates (about 0.2 m/s a push).
+        if (!read) {
+            for (int i = 0; i < 3; ++i) push[i] = job.velocity[i] * 5.0f / static_cast<float>(kLaunchFrames);
+        }
+        const std::uint64_t force[13] = {job.entity[0], job.entity[1], 1, PackXy(push[0], push[1]), FloatBits(push[2]),
+                                         0, 0, 0, 0, 1, 1, 0, 1};
+        Native(kApplyForceToEntity, force, 13, nullptr);
+    }
+    if (--launchFrames_ <= 0) {
+        Note("Launch: the fastest climb of the first one (m/s x10)", static_cast<long long>(launchTopZ_ * 10.0f));
+        launches_.clear();
+    }
 }
 
 void GameActions::DoVitals(bool fill, bool read) {
@@ -2088,13 +2212,183 @@ void GameActions::DoCash(std::uint64_t amount) {
     Note("Add cash: added", static_cast<long long>(amount));
 }
 
+// Paint, the way the game's mod shop does it (Kerosene 0.10.2, MIT, after
+// letilav0/VISE's research, MIT): a car's colours are mod items in named
+// slots, so ViceX fits the game's paint nearest the colour asked. Writing the
+// colour into the paint's memory (below, the old way) shows nothing in GTA VI
+// (tried in Vodka 2026-12-12); it stays as the fallback when the catalog can't
+// be read.
+namespace {
+constexpr std::uint32_t kModItemCatalogRva = 0x0AB83EB8;  // +0x14 count, +0x18 u32 offsets into the item database
+constexpr std::uint32_t kItemDatabaseRva = 0x0AB83EC0;
+constexpr std::uint64_t kModItemSlot = 0xAC7E989CA0303B7A;  // (item) -> slot hash
+constexpr std::uint64_t kPaintRgb = 0xCC9674C536710C5C;     // (item, int* r, int* g, int* b) -> bool
+constexpr std::uint64_t kGetModSlot = 0x5F92584040AFFA8B;   // (vehicle, slot) -> item, the slot itself when unknown
+constexpr std::uint64_t kFitModItem = 0xF8D9720AB9633C40;   // (vehicle, item, false)
+constexpr std::uint64_t kRemoveModItem = 0xBAF45734DD937C4E;  // (vehicle, item)
+constexpr std::uint32_t kSlotPrimary = 0xFDB508CB, kSlotSecondary = 0x96853611, kSlotThird = 0x5A3D8325,
+                        kSlotSecondaryAlt = 0x32A87BF6;
+constexpr std::uint32_t kTraitPaint = 0x03;
+bool PaintSlot(std::uint32_t s) { return s == kSlotPrimary || s == kSlotSecondary || s == kSlotThird || s == kSlotSecondaryAlt; }
+bool PointerLike(std::uint64_t p) { return p >= 0x10000 && (p >> 47) == 0; }
+}  // namespace
+
+bool GameActions::ReadPaints() {
+    if (!paints_.empty()) return true;
+    if (paintReads_ >= 3) return false;
+    ++paintReads_;
+    for (std::uint64_t hash : {kModItemSlot, kPaintRgb, kGetModSlot, kFitModItem, kRemoveModItem}) {
+        if (!HasNative(hash)) {
+            paintReads_ = 3;
+            Note("Paint: the game's mod item natives aren't there");
+            return false;
+        }
+    }
+    const std::uint64_t catalog = *reinterpret_cast<const std::uint64_t*>(image_.base + kModItemCatalogRva);
+    const std::uint64_t database = *reinterpret_cast<const std::uint64_t*>(image_.base + kItemDatabaseRva);
+    if (!PointerLike(catalog) || !PointerLike(database)) return false;
+    const std::uint32_t count = *reinterpret_cast<const std::uint32_t*>(catalog + 0x14);
+    const std::uint64_t offsetsAt = *reinterpret_cast<const std::uint64_t*>(catalog + 0x18);
+    if (count == 0 || count > 262144 || !PointerLike(offsetsAt)) return false;
+    const auto* offsets = reinterpret_cast<const std::uint32_t*>(offsetsAt);
+    std::vector<std::uint32_t> candidates;
+    for (std::uint32_t i = 0; i < count && candidates.size() < 65536; ++i) {
+        const std::uint32_t offset = offsets[i];
+        if (offset == 0) continue;
+        const auto* e = reinterpret_cast<const std::uint8_t*>(database + offset);
+        if (e[0x19] != 1) continue;  // not a mod item
+        const std::uint32_t hash = *reinterpret_cast<const std::uint32_t*>(e + 0x20);
+        if (hash == 0) continue;
+        bool paint = false;
+        const std::uint64_t meta = *reinterpret_cast<const std::uint64_t*>(e + 0x10);
+        if (PointerLike(meta)) paint = PaintSlot(*reinterpret_cast<const std::uint32_t*>(meta + 0x0C));
+        if (!paint) {
+            const std::uint32_t all = *reinterpret_cast<const std::uint32_t*>(e + 0x2C);
+            const std::uint32_t first = e[0x70];
+            const std::uint64_t traits = *reinterpret_cast<const std::uint64_t*>(e + 0x50);
+            if (PointerLike(traits) && all > first && all - first <= 64) {
+                const auto* ids = reinterpret_cast<const std::uint32_t*>(traits + static_cast<std::uint32_t>(e[0x71]) * 4u);
+                for (std::uint32_t j = 0; j < all - first && !paint; ++j) paint = ids[j] == kTraitPaint;
+            }
+        }
+        if (paint) candidates.push_back(hash);
+    }
+    paints_.reserve(candidates.size());
+    for (std::uint32_t hash : candidates) {
+        alignas(16) std::uint64_t r[2] = {}, g[2] = {}, b[2] = {};
+        const std::uint64_t rgbArgs[4] = {hash, reinterpret_cast<std::uint64_t>(r), reinterpret_cast<std::uint64_t>(g),
+                                          reinterpret_cast<std::uint64_t>(b)};
+        std::uint64_t ok[4] = {};
+        if (!Native(kPaintRgb, rgbArgs, 4, ok) || (ok[0] & 0xFF) == 0) continue;  // no colour: not a paint you can buy
+        const std::uint64_t slotArgs[1] = {hash};
+        std::uint64_t slot[4] = {};
+        if (!Native(kModItemSlot, slotArgs, 1, slot) || !PaintSlot(static_cast<std::uint32_t>(slot[0]))) continue;
+        const auto byte = [](std::uint64_t v) {
+            const auto i = static_cast<std::int32_t>(static_cast<std::uint32_t>(v));
+            return static_cast<std::uint8_t>(std::clamp(i, 0, 255));
+        };
+        paints_.push_back({hash, static_cast<std::uint32_t>(slot[0]), byte(r[0]), byte(g[0]), byte(b[0])});
+    }
+    Note("Paint: the game's catalog (entries, paints with a colour)", count, static_cast<long long>(paints_.size()));
+    return !paints_.empty();
+}
+
+const GameActions::PaintItem* GameActions::NearestPaint(std::uint32_t slot, int r, int g, int b) const {
+    const PaintItem* best = nullptr;
+    long long bestDistance = -1;
+    for (const auto& p : paints_) {
+        if (p.slot != slot) continue;
+        const long long dr = p.r - r, dg = p.g - g, db = p.b - b;
+        const long long d = dr * dr + dg * dg + db * db;
+        if (best == nullptr || d < bestDistance) {
+            best = &p;
+            bestDistance = d;
+            if (d == 0) break;
+        }
+    }
+    return best;
+}
+
+// The item in a slot; 0 when empty or unknown (the reader's result keeps the
+// slot itself when it can't answer: Kerosene's research, MIT).
+std::uint32_t GameActions::PaintIn(const std::uint64_t* car, std::uint32_t slot) {
+    const std::uint64_t readArgs[3] = {car[0], car[1], slot};
+    std::uint64_t now[4] = {};
+    if (!Native(kGetModSlot, readArgs, 3, now)) return 0;
+    const auto item = static_cast<std::uint32_t>(now[0]);
+    return item == slot ? 0 : item;
+}
+
+// What's in the slot off first, then the new item on, as the shop does. The
+// slot shows the new item only a moment later (Kerosene checks it 0.4 s on;
+// read at once, it said "didn't take" on a car it then painted, Vodka
+// 2026-12-12): true when the fit was asked.
+bool GameActions::FitPaint(const std::uint64_t* car, std::uint32_t slot, std::uint32_t item) {
+    const std::uint32_t current = PaintIn(car, slot);
+    if (current == item) return true;
+    if (current != 0) {
+        const std::uint64_t removeArgs[3] = {car[0], car[1], current};
+        Native(kRemoveModItem, removeArgs, 3, nullptr);
+    }
+    const std::uint64_t fitArgs[4] = {car[0], car[1], item, 0};
+    return Native(kFitModItem, fitArgs, 4, nullptr);
+}
+
 void GameActions::DoPaint(const float rgb[3], bool quiet) {
     if (!CanPaint()) return;
-    const std::uintptr_t vehicle = PlayerVehicle();
-    if (vehicle == 0) {
+    if (PlayerVehicle() == 0) {
         if (!quiet) Note("Paint: you're not in a vehicle");
         return;
     }
+    float color[3];
+    for (int i = 0; i < 3; ++i) color[i] = std::clamp(std::isfinite(rgb[i]) ? rgb[i] : 0.0f, 0.0f, 1.0f);
+    Refs refs;
+    if (ReadPaints() && CarRef(refs)) {
+        const int r = static_cast<int>(color[0] * 255.0f + 0.5f), g = static_cast<int>(color[1] * 255.0f + 0.5f),
+                  b = static_cast<int>(color[2] * 255.0f + 0.5f);
+        const PaintItem* primary = NearestPaint(kSlotPrimary, r, g, b);
+        const PaintItem* secondary = NearestPaint(kSlotSecondary, r, g, b);
+        if (secondary == nullptr) secondary = NearestPaint(kSlotSecondaryAlt, r, g, b);
+        const bool a = primary != nullptr && FitPaint(refs.car, primary->slot, primary->item);
+        const bool c = secondary != nullptr && FitPaint(refs.car, secondary->slot, secondary->item);
+        if (!quiet) {
+            NoteHex("Paint: fitted the game's paints (primary, secondary, asked)", primary ? primary->item : 0,
+                    secondary ? secondary->item : 0, a ? 1 : 0, c ? 1 : 0);
+        }
+        if (a) {
+            // Checked about 0.4 s on (24 updates at 60 a second).
+            paintCheck_.frames = 24;
+            paintCheck_.car[0] = refs.car[0];
+            paintCheck_.car[1] = refs.car[1];
+            paintCheck_.slot = primary->slot;
+            paintCheck_.item = primary->item;
+            std::memcpy(paintCheck_.color, color, sizeof(color));
+            paintCheck_.quiet = quiet;
+            return;
+        }
+    }
+    PaintOldWay(color, quiet);
+}
+
+void GameActions::StepPaintCheck() {
+    if (paintCheck_.frames <= 0 || --paintCheck_.frames > 0) return;
+    const std::uint32_t now = PaintIn(paintCheck_.car, paintCheck_.slot);
+    if (now == paintCheck_.item) {
+        if (!paintCheck_.quiet) Note("Paint: done");
+        return;
+    }
+    if (!paintCheck_.quiet) {
+        NoteHex("Paint: the slot a moment later (asked, has)", paintCheck_.item, now);
+        Note("Paint: the game didn't take the paint on this vehicle");
+    }
+    if (PlayerVehicle() != 0) PaintOldWay(paintCheck_.color, paintCheck_.quiet);
+}
+
+// Into the paint's memory: what ViceX did before the mod items. Kept for when
+// the catalog can't be read or a fit doesn't take.
+void GameActions::PaintOldWay(const float color[3], bool quiet) {
+    const std::uintptr_t vehicle = PlayerVehicle();
+    if (vehicle == 0) return;
     const std::uintptr_t body = *reinterpret_cast<const std::uintptr_t*>(vehicle + kBodyAt);
     if (!Plausible(body)) {
         if (!quiet) Note("Paint: this vehicle has no body to paint");
@@ -2106,11 +2400,9 @@ void GameActions::DoPaint(const float rgb[3], bool quiet) {
         if (!quiet) Note("Paint: this vehicle can't be painted");
         return;
     }
-    float color[3];
-    for (int i = 0; i < 3; ++i) color[i] = std::clamp(std::isfinite(rgb[i]) ? rgb[i] : 0.0f, 0.0f, 1.0f);
-    std::memcpy(reinterpret_cast<void*>(paint + kPrimaryAt), color, sizeof(color));
-    std::memcpy(reinterpret_cast<void*>(paint + kSecondaryAt), color, sizeof(color));
-    if (!quiet) Note("Paint: done");
+    std::memcpy(reinterpret_cast<void*>(paint + kPrimaryAt), color, 3 * sizeof(float));
+    std::memcpy(reinterpret_cast<void*>(paint + kSecondaryAt), color, 3 * sizeof(float));
+    if (!quiet) Note("Paint: done (the old way)");
 }
 
 // ViceX's thread: every object of the game's whose vtable is a type object's,
@@ -2678,6 +2970,8 @@ void GameActions::SpawnGuard(std::uint64_t model, std::uint32_t weapon) {
 }
 
 void GameActions::ScriptWork() {
+    if (taskHeld_.load()) StepTask();
+    if (scriptAsked_.load() == 0) return;
     std::vector<Request> asked;
     AcquireSRWLockExclusive(&lock_);
     asked.swap(scriptQueue_);
@@ -2689,11 +2983,28 @@ void GameActions::ScriptWork() {
         Native(native::kGetIdOfThisThread, nullptr, 0, id);
         Note("Script hook: ViceX's work ran inside the game's script thread", static_cast<long long>(id[0] & 0xFFFFFFFFu));
     }
+    std::vector<Request> again;
     for (const auto& r : asked) {
         if (r.kind != Kind::Person) continue;
         std::uint32_t weapon = 0;
         std::memcpy(&weapon, &r.place[0], sizeof(weapon));
-        DoPerson(r.number == 1, r.number == 2 ? r.value : 0, r.number == 2, weapon);
+        if (DoPerson(r.number == 1, r.number == 2 ? r.value : 0, r.number == 2, weapon)) continue;
+        // This thread's program has no person task type: another script thread may.
+        Request next = r;
+        if (++next.tries < 16) {
+            again.push_back(next);
+        } else {
+            Note(r.number == 2 ? "Bodyguard: no script thread of the game could make people"
+                               : "Spawn person: no script thread of the game could make people");
+        }
+    }
+    if (!again.empty()) {
+        AcquireSRWLockExclusive(&lock_);
+        for (const auto& r : again) {
+            if (scriptQueue_.size() < 8) scriptQueue_.push_back(r);
+        }
+        scriptAsked_ = static_cast<int>(scriptQueue_.size());
+        ReleaseSRWLockExclusive(&lock_);
     }
 }
 
@@ -2708,11 +3019,12 @@ std::vector<std::uintptr_t> GameActions::PeopleOf(std::uint64_t key) {
     return out;
 }
 
-void GameActions::DoPerson(bool likeNearest, std::uint64_t model, bool guard, std::uint32_t weapon) {
+bool GameActions::DoPerson(bool likeNearest, std::uint64_t model, bool guard, std::uint32_t weapon) {
+    if (!CanSpawnPeople()) return true;
     Refs refs;
-    if (!PlayerRef(refs)) return Note(guard ? "Bodyguard: no player" : "Spawn person: no player");
+    if (!PlayerRef(refs)) return Note(guard ? "Bodyguard: no player" : "Spawn person: no player"), true;
     if (personWatch_.load()) {
-        return Note(guard ? "Bodyguard: wait for the last one to appear" : "Spawn person: wait for the last one to appear");
+        return Note(guard ? "Bodyguard: wait for the last one to appear" : "Spawn person: wait for the last one to appear"), true;
     }
     std::uint64_t key = model;
     if (key == 0 && likeNearest) {
@@ -2726,44 +3038,89 @@ void GameActions::DoPerson(bool likeNearest, std::uint64_t model, bool guard, st
                 key = found;
             }
         }
-        if (key == 0) return Note("Spawn person: nobody near you to copy");
+        if (key == 0) return Note("Spawn person: nobody near you to copy"), true;
     } else if (key == 0 && (key = ModelOf(refs.me)) == 0) {
-        return Note("Spawn person: your model couldn't be read");
+        return Note("Spawn person: your model couldn't be read"), true;
     }
     // Three metres in front of the player, facing them.
     const std::uint64_t ahead[4] = {refs.me[0], refs.me[1], PackXy(0.0f, 3.0f), FloatBits(0.0f)};
     std::uint64_t at[4] = {};
-    if (!Native(native::kGetOffsetInWorldCoords, ahead, 4, at)) return Note("Spawn person: no place in front of you");
+    if (!Native(native::kGetOffsetInWorldCoords, ahead, 4, at)) return Note("Spawn person: no place in front of you"), true;
     std::uint64_t heading[4] = {};
     float facing = 180.0f;
     if (Native(native::kGetEntityHeading, refs.me, 2, heading)) facing += AsFloat(heading[0]);
     if (facing >= 360.0f) facing -= 360.0f;
     std::vector<std::uintptr_t> before = PeopleOf(key);
-    // As the game's scripts call it (modpapi/scripthook-vi's notes): the
-    // model, the place (two slots), the heading, three flags of which the
-    // third is 1, a cell, a flag that is 1, a reference and a number.
+    // The calling program's token for the person task's type (GameDirect.h).
+    const std::uintptr_t program = ScriptProgram();
+    const std::uint32_t token = program != 0 ? direct::TaskToken(program, direct::kPedTaskType, ReadGame) : 0;
+    if (token == 0) return false;
     std::uint64_t args[14] = {};
-    args[0] = key;
-    args[1] = at[0];
-    args[2] = at[1] & 0xFFFFFFFFu;
-    args[3] = FloatBits(facing);
-    args[6] = 1;
-    args[10] = 1;
+    direct::PedTaskCells(key, at[0], static_cast<std::uint32_t>(at[1]), facing, token, args);
     std::uint64_t task[4] = {};
-    if (!Native(native::kCreatePedAsync, args, 14, task)) return Note("Spawn person: the game's ped native isn't there");
-    person_ = PersonWatch{key, task[0], std::move(before), frames_.load() + 30, GetTickCount64() + 15000, guard, weapon};
+    if (!Native(native::kCreatePedAsync, args, 14, task)) return Note("Spawn person: the game's ped native isn't there"), true;
+    PersonWatch watch{key, task[0], std::move(before), frames_.load() + 30, GetTickCount64() + 15000, guard, weapon};
+    // Held at once: a task nobody holds is reclaimed within a frame.
+    if (task[0] < 0x10000 || !PinTask(watch.holder, static_cast<std::uintptr_t>(task[0]))) {
+        NoteHex(guard ? "Bodyguard: the game gave no task ViceX could hold (model, task)"
+                      : "Spawn person: the game gave no task ViceX could hold (model, task)",
+                key, task[0]);
+        return true;
+    }
+    watch.thread = ThisScriptThread();
+    watch.held = true;
+    person_ = std::move(watch);
     personWatch_ = true;
-    NoteHex(guard ? "Bodyguard: asked the game (model, task)" : "Spawn person: asked the game (model, task)", key, task[0]);
+    taskHeld_ = true;
+    NoteHex(guard ? "Bodyguard: asked the game (model, task, token, thread)" : "Spawn person: asked the game (model, task, token, thread)",
+            key, task[0], token, person_.thread);
+    return true;
 }
 
 void GameActions::StepPerson(unsigned long long frame) {
     if (!personWatch_.load() || frame < person_.next) return;
     person_.next = frame + 30;
+    if (person_.held) {
+        // Still the script thread's (StepTask). If that thread stopped coming
+        // by, the task stays held for good: letting a running task go breaks
+        // the game's heap. Only the watch ends.
+        if (GetTickCount64() > person_.until + 10000) {
+            NoteHex(person_.guard ? "Bodyguard: the game's task never finished; it stays held (model, task)"
+                                  : "Spawn person: the game's task never finished; it stays held (model, task)",
+                    person_.key, person_.task);
+            taskHeld_ = false;
+            personWatch_ = false;
+        }
+        return;
+    }
     std::uintptr_t fresh = 0;
-    for (std::uintptr_t ped : PeopleOf(person_.key)) {
-        if (std::find(person_.before.begin(), person_.before.end(), ped) == person_.before.end()) {
-            fresh = ped;  // nearest first
-            break;
+    if (person_.made) {
+        // Who the task made, by its reference.
+        Refs refs;
+        std::array<Around, 64> around{};
+        const int n = LookAround(refs, false, 30.0f, around.data(), static_cast<int>(around.size()));
+        for (int i = 0; i < n && fresh == 0; ++i) {
+            if (around[i].ref[0] == person_.ref[0] && around[i].ref[1] == person_.ref[1]) {
+                fresh = around[i].entity;
+                Note(person_.guard ? "Bodyguard: found by the task's reference, metres away"
+                                   : "Spawn person: found by the task's reference, metres away",
+                     static_cast<long long>(around[i].distance));
+            }
+        }
+    }
+    if (fresh == 0) {
+        for (std::uintptr_t ped : PeopleOf(person_.key)) {
+            if (std::find(person_.before.begin(), person_.before.end(), ped) == person_.before.end()) {
+                fresh = ped;  // nearest first
+                float at[3] = {}, here[3] = {};
+                const std::uintptr_t me = Ped();
+                if (me != 0 && direct::EntityPosition(ped, at) && direct::EntityPosition(me, here)) {
+                    Note(person_.guard ? "Bodyguard: found by model, metres away" : "Spawn person: found by model, metres away",
+                         static_cast<long long>(std::hypot(at[0] - here[0], at[1] - here[1])),
+                         static_cast<long long>(at[2] - here[2]));
+                }
+                break;
+            }
         }
     }
     if (fresh != 0) {
@@ -3033,6 +3390,8 @@ void GameActions::Perform(const Request& r) {
                 if (Native(native::kPlayerPedId, nullptr, 0, me) && me[0] != 0) {
                     Native(native::kClearPlayerWantedLevel, me, 2, nullptr);
                 }
+                // And the level the stars show, which neither of those clears (seen in Vodka, 2026-12-12).
+                ClearHeat(ped);
             }
             wanted_ = ReadWanted(ped);
             return;
@@ -3067,7 +3426,20 @@ void GameActions::Perform(const Request& r) {
             if (!CanTeleport() || !PlayerRef(refs)) return Note("Teleport: no player");
             // A place is two slots: x and y, then z.
             const std::uint64_t xy = FloatBits(r.place[0]) | (FloatBits(r.place[1]) << 32);
-            Place(CarRef(refs) ? refs.car : refs.me, xy, FloatBits(r.place[2]));
+            const std::uint64_t* who = CarRef(refs) ? refs.car : refs.me;
+            if (r.place[2] == 0.0f) {
+                // No height (Teleport > Landmarks): set down on the ground there, as
+                // at a waypoint, once it has loaded.
+                if (trip_.on) EndTrip(frames_.load(), 0);
+                trip_ = WaypointTrip{};
+                trip_.on = true;
+                trip_.xy = xy;
+                trip_.entity[0] = who[0];
+                trip_.entity[1] = who[1];
+                trip_.next = frames_.load();
+                return;
+            }
+            Place(who, xy, FloatBits(r.place[2]));
             return;
         }
         case Kind::Waypoint: {
@@ -3079,6 +3451,9 @@ void GameActions::Perform(const Request& r) {
             }
             if (!Native(native::kGetWaypointCoords, nullptr, 0, at)) return;
             const std::uint64_t* who = CarRef(refs) ? refs.car : refs.me;
+            // A trip still under way lets its entity go first: it may not be
+            // this one (on foot then, in a car now), and would stay frozen.
+            if (trip_.on) EndTrip(frames_.load(), 0);
             trip_ = WaypointTrip{};
             trip_.on = true;
             trip_.xy = at[0];
@@ -3218,6 +3593,8 @@ void GameActions::Work() {
     LookForSpawned(frame);
     StepWaypoint(frame);
     StepSuperJump();
+    StepLaunch();
+    StepPaintCheck();
     StepFly(frame);
     StepWatch(frame);
     StepForcefield(frame);
@@ -3255,6 +3632,9 @@ void GameActions::Work() {
                 hold.kind = Kind::Wanted;
                 hold.number = keep;
                 Perform(hold);
+            } else if (keep == 0 && HeatLevel() > 0) {
+                // Stars on screen with no wanted level under them: Never wanted clears those too.
+                ClearHeat(ped);
             }
         }
     }

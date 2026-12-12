@@ -824,6 +824,7 @@ void Menu::Change(int delta) {
     const std::string key = item.key;
     // Choices that act as soon as they change (time, weather, paint) count as used.
     if (item.onChange) {
+        if (trace) trace(key + " = " + item.options[static_cast<std::size_t>(*item.index)]);
         const auto onChange = item.onChange;
         onChange(*item.index);
         Remember(key);
@@ -847,6 +848,7 @@ void Menu::Select(double nowMs) {
             break;
         case ItemType::Action:
             if (item.onSelect) {
+                if (trace) trace(key);
                 const auto action = item.onSelect;
                 action();
                 if (sound) sound(UiSound::Select);
@@ -860,6 +862,7 @@ void Menu::Select(double nowMs) {
                 if (sound) sound(on ? UiSound::ToggleOn : UiSound::ToggleOff);
                 const std::string spoken = item.label + (on ? ", on" : ", off");
                 const std::size_t before = announcements_.size();
+                if (trace) trace(key + (on ? " on" : " off"));
                 if (item.onToggle) {
                     const auto onToggle = item.onToggle;
                     onToggle(on);
@@ -872,6 +875,10 @@ void Menu::Select(double nowMs) {
             break;
         case ItemType::Choice:
             if (item.onSelect) {
+                if (trace) trace(key + " = " + (item.index != nullptr && *item.index >= 0 &&
+                                                        *item.index < static_cast<int>(item.options.size())
+                                                    ? item.options[static_cast<std::size_t>(*item.index)]
+                                                    : std::string("?")));
                 const auto onSelect = item.onSelect;
                 onSelect();
                 if (sound) sound(UiSound::Select);

@@ -612,7 +612,8 @@ struct DarnerFixture {
 
 void GtaVIProfile() {
     const GameProfile game = GtaVI();
-    CHECK(game.exeNames.size() == 2 && game.exeNames[0] == "darner.exe" && game.exeNames[1] == "larp.exe");
+    CHECK(game.exeNames.size() == 3 && game.exeNames[0] == "darner.exe" && game.exeNames[1] == "larp.exe" &&
+          game.exeNames[2] == "vodka.exe");
     CHECK(game.modulePrefixes.size() == 2 && game.modulePrefixes[0] == "darner-image-" &&
           game.modulePrefixes[1] == "larp-image-");
     CHECK(game.trainerFile == "vicex.dll");

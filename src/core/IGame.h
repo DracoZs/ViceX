@@ -155,6 +155,8 @@ public:
     virtual void Announce(const std::string& /*text*/) {}
     // Plays one of the menu's sounds. Adapters without sound can ignore it.
     virtual void UiSound(UiSound /*sound*/) {}
+    // Notes what the player just used, for the log (nothing else reads it).
+    virtual void Trace(const std::string& /*what*/) {}
     // Stops game controls that clash with menu keys (phone, weapon wheel...).
     // The frame rate the game runs at, when the adapter can read it; negative
     // when it can't, and the FPS counter counts the menu's own frames instead.
