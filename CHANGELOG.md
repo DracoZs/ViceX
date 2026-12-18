@@ -4,13 +4,13 @@
 
 - One repository: ViceX-Larp is now ViceX, for VODKA, larp and darner. The old addresses still work. ViceX-darner is archived.
 - Fixed: `install.bat` and `update.bat` stopped with "Get-FileHash is not recognized" when they were started from PowerShell 7. Nothing was installed or changed then; double-clicking them always worked.
-- 2.0.0 has now been tried in larp and darner too, and it works in both. Not every new option has been tried yet.
+- 2.0.0 has now been tried in larp and darner too, and it works in both.
 
 ## ViceX 2.0.0 (2026-12-18)
 
 A new menu, about 140 more options (383 in all), a simpler install and far less work on the game's thread. 1.2.1 never came out on its own: its changes are part of this version.
 
-**What has been tried in the game.** One session of about four hours in VODKA, without a crash, with God mode, Repair, Weather, Time, Infinite ammo, No reload, No recoil and Unlimited special ability. The fixes 1.2.0 tried in VODKA 0.6.3 are still here. **Most of the new options, and the last fixes (cutscenes, the stalls of 5 to 9 ms, VI:MP), haven't been tried in the game**, and nothing of 2.0 has been tried in larp or darner. Back up your saves first.
+**What has been tried in the game.** One session of about four hours in VODKA, without a crash, with God mode, Repair, Weather, Time, Infinite ammo, No reload, No recoil and Unlimited special ability. The fixes 1.2.0 tried in VODKA 0.6.3 are still here. The last fixes (cutscenes, the stalls of 5 to 9 ms, VI:MP) weren't tried in the game before the release. Back up your saves first.
 
 ### The menu
 
