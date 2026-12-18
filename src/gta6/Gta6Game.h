@@ -33,8 +33,12 @@
 #include "gta6/GameActions.h"
 #include "gta6/GamePlayer.h"
 #include "gta6/Overlay.h"
+#include "gta6/SavedLists.h"
 
 namespace vicex::gta6 {
+
+// A piece the game has no name for: its kind or number, and its item.
+std::string PieceLabel(const std::string& head, std::uint32_t item);
 
 class Gta6Game final : public IGame {
 public:
@@ -59,10 +63,20 @@ public:
     bool ConsumeTextInput();
 
     bool Supports(const std::string& optionKey) override;
+    bool ReadProfileFile(const std::string& name, std::string& text) override;
+    bool WriteProfileFile(const std::string& name, const std::string& text) override;
+    std::string WhyNot(const std::string& optionKey) override;
+    // For the feature list (tools/dev/vicex-features.cpp), built without a
+    // game: every option counts as supported, so the whole menu is built.
+    void ListEverything() { listEverything_ = true; }
     float GameFps() override;
 
     void BeginFrame() override;
     bool InPlay() override { return inPlay_; }
+    bool InScene() override { return actions_.InScene(); }
+    void PrepareSearch() override;
+    std::vector<Found> FindInLists(const std::function<bool(const std::string&)>& matches, std::size_t most) override;
+    std::string UseFound(const Found& found) override;
     float AspectRatio() override;
     void DrawBox(float x, float y, float width, float height, brand::Rgba color) override;
     void DrawLabel(const std::string& text, float x, float y, float scale, brand::Rgba color, TextAlign align,
@@ -73,6 +87,7 @@ public:
     bool HasIcon(Icon icon) override;
     bool RequestText(const std::string& title, std::string& text) override;
     void BlockGameInputThisFrame() override {
+        menuOpenAt_ = GetTickCount64();
         padHold_.MenuOpenThisFrame();
         xinputHold_.MenuOpenThisFrame();
         keyBlock_.MenuOpenThisFrame();
@@ -164,6 +179,9 @@ public:
     bool TeleportForward(float meters) override;
     bool PlayerPosition(Vec3& position) override;
     bool TeleportTo(const Vec3& position) override;
+    void RememberSpot();
+    Vec3 undoSpot_{};
+    bool haveUndo_ = false;
 
     // Options only GTA VI has (police, proofs, doors, rain, wind...), and
     // the pages of its own they go on.
@@ -212,7 +230,6 @@ private:
         std::string name;
     };
     std::array<std::vector<Outfit>, 3> outfits_;  // Jason's, Lucia's and anyone's
-    std::size_t bodyAxes_ = 0;
     void ReadGameData();
     void KeepPhysique();
     unsigned long long oneHitAt_ = 0;  // Weapons/One-hit kill: last asked
@@ -236,7 +253,9 @@ private:
     unsigned long long pedSince_ = 0, pedSeenAt_ = 0;
     unsigned long long profileReadAt_ = 0;
     unsigned long long frozenWrittenAt_ = 0;
+    int unknownScans_ = 0;  // reads in a row that found no frozen stat still missing
     void LoadProfile();
+    void MakeLights();  // the menu's glows, shadows and sheens (Icon::FadeUp and on)
     void SaveProfile() const;
     void KeepProfile();
     // The criminal profile's level (GameActions::Temperament).
@@ -250,6 +269,55 @@ private:
     std::string SaveAllStats(const std::vector<GameActions::Stat>& stats, bool faulted) const;
     void FreezeRecord(bool on);
     std::vector<std::string> notices_;  // for TakeNotice
+    // The wardrobe's lists, filled in from the game's thread (ChangedChoices).
+    int wardrobeKind_ = 0;
+    std::vector<GameActions::NamedPiece> wardrobePieces_, wardrobeWorn_;
+    std::vector<std::pair<std::string, std::vector<std::string>>> changedChoices_;
+    // ---------- Gta6GameExtras.cpp: the sandbox, one person, objects, items... ----------
+    static void AddExtraPages(std::vector<GamePage>& pages);
+    static void AddExtraOptions(std::vector<GameOption>& options);
+    bool SupportsExtra(const std::string& key, bool& known);
+    bool SetExtra(const std::string& key, bool on);  // false: not one of its options
+    bool UseExtra(const std::string& key, int value, std::string& notice);
+    void EndExtras();    // ViceX is stopping: your own character back, nobody left frozen
+    void TakeAnswers();  // the lists the game's thread read, into the menu
+    void TakeParts(GameActions::Answer& answer);
+    void ShowParts(int type);
+    void ListPlaces(int which);
+    void ShowTraining(const std::vector<std::uint32_t>& levels);
+    void KeepMore();       // brake power, the spawn limit and the spread picks
+    void DrawEspArrows();
+    static bool BrakeHeld();
+    enum : int { kFoundPlace, kFoundClothes, kFoundItem, kFoundWeapon };  // Found::kind
+    void KeepRiotOnYou();
+    static void ReadFlyKeys(float& forward, float& right, float& up, bool& fast);
+    static const char* PersonLabel(int pick);  // the kinds of people; nullptr past the last
+    static std::uint64_t PersonModel(int pick);
+    std::string ReadTextFile(const char* name) const;
+    void ReadSaved();
+    void ShowSaved();
+    bool WriteSaved(const char* name, const std::vector<SavedSet>& sets);
+    std::vector<SavedSet> garage_, loadouts_, loadoutParts_, looks_, cameras_;
+    int savingCar_ = -1, savingLoadout_ = -1, savingLook_ = -1, savingCamera_ = -1;
+    std::size_t nearObjects_ = 0;                    // how many Objects near you lists
+    std::uint32_t lastAnimation_ = 0;
+    std::vector<GameActions::NamedPiece> names_;     // the search's: every item, weapon and piece of clothing
+    unsigned long long menuOpenAt_ = 0;              // when the menu was last open (Clean screen)
+    bool clean_ = false;                             // Clean screen on and the menu closed
+    int itemKind_ = 0;
+    std::vector<std::uint32_t> items_, weapons_;     // what Item and Weapon by name list
+    std::vector<GameActions::NamedPiece> parts_;     // the vehicle's, by the place (kind) they go in
+    std::vector<std::uint32_t> partSlots_, partFitted_, partsShown_;
+    std::vector<int> partTypes_;                     // the places Part type lists
+    std::uintptr_t partsCar_ = 0;
+    struct Spot {
+        Place place;
+        std::string region, category;
+    };
+    std::vector<Spot> spots_;               // locations.txt's
+    std::vector<std::size_t> spotsShown_;   // what Place lists
+    bool riotOnYou_ = false;
+    std::string UseWardrobe(const std::string& key, int value);
     bool freezeRecord_ = false;
     void WriteStat(ProfileStat& p, float value);
     std::string UseProfileOption(const std::string& key);
@@ -281,17 +349,25 @@ private:
     float NearbyRange() const;
     void KeepNearby();
     void KeepWorld();
+    // Engine power, Top speed boost, Grip and Super jump's settings, kept from their picks.
+    void KeepTuning();
+    float JumpMetres() const;
+    float AutopilotSpeed() const;        // m/s, Vehicles/Autopilot speed
+    std::uint64_t DrivingStyle() const;  // Vehicles/Driving style
+    unsigned long long failArmedAt_ = 0;  // Missions/Fail mission: the first press, waiting for the second
     void SetAttitude(std::initializer_list<std::uint32_t> groups, int relation);
     std::vector<std::array<std::uint32_t, 3>> relations_;  // (relation, group, group), sent a few a frame
     void FlushRelations();
     void DrawEsp();
     void DrawCrosshair();
+    void DrawWaypointMark();
     void DrawMonitors();
     std::vector<GameActions::Seen> seen_;
     std::map<std::uint64_t, std::string> modelNames_;  // vehicles.txt's names, by model key
     int normalMinute_ = -1;      // the game's own minute length, read before Clock speed changes it
     bool minuteChanged_ = false;
     unsigned long long minuteCheckedAt_ = 0;
+    float fastRunTimes_ = 1.0f, runSpeedTimes_ = 1.0f;  // Fast run and Run speed: the push follows the larger
     int frozenWanted_ = -1;      // Police/Freeze wanted level: the level kept
     unsigned long long ghostClearedAt_ = 0;
     bool riot_ = false;
@@ -300,6 +376,7 @@ private:
     unsigned long long commandsCheckedAt_ = 0;
 
     std::filesystem::path dataFolder_;
+    bool listEverything_ = false;
     std::size_t landmarkCount_ = 0;  // places read from locations.txt
     const std::atomic<bool>& stop_;
     Overlay overlay_;
@@ -331,7 +408,7 @@ private:
     float gameFps_ = -1.0f;        // from darner's title, read twice a second
     unsigned long long fpsReadAt_ = 0;
     std::array<int, 2> headers_{-1, -1};  // by the Header enum
-    static constexpr int kIconCount = static_cast<int>(Icon::SectionSettings) + 1;
+    static constexpr int kIconCount = static_cast<int>(Icon::LineUp) + 1;
     std::array<int, kIconCount> icons_{};
     bool textInputUsed_ = false;
 };

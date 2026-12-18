@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace vicex::brand {
@@ -46,6 +47,14 @@ inline constexpr Rgba kDisplay    {0xD4, 0x53, 0x7E, 255};
 inline constexpr Rgba kSettings   {0xAF, 0xA9, 0xEC, 255};
 inline constexpr Rgba kPink       {0xD4, 0x53, 0x7E, 255};  // extra choice for the fixed accent
 
+// Obsidian's panel and the text steps over it (Menu.cpp draws with them;
+// core_tests ThemesStayReadable checks their contrast, REQ-UX-007).
+inline constexpr Rgba kObsidianPanel {15, 18, 40, 236};    // a touch see-through
+inline constexpr Rgba kObsidianLabel {172, 180, 213, 255}; // options that aren't selected
+inline constexpr Rgba kObsidianValue {146, 154, 192, 255}; // values on rows that aren't selected
+inline constexpr Rgba kObsidianArrow {90, 98, 142, 255};   // arrows on rows that aren't selected (3:1 at least)
+inline constexpr Rgba kObsidianHelp  {146, 157, 190, 255};
+
 // Chase mode: alternates while the player is wanted
 inline constexpr Rgba kChaseRed   {0xE2, 0x4B, 0x4A, 255};
 inline constexpr Rgba kChaseBlue  {0x37, 0x8A, 0xDD, 255};
@@ -63,6 +72,18 @@ inline constexpr int kHoloSweepMs      = 4200;  // a band of light passes over t
 inline constexpr int kHoloFlickerMs    = 45;    // flicker step while the menu materializes
 
 // Smooth ease-out, close to cubic-bezier(.2,.8,.2,1). t goes from 0 to 1.
+// WCAG's contrast ratio of two opaque colors, 1 to 21: text wants 4.5,
+// marks and icons 3.
+inline double ContrastRatio(Rgba a, Rgba b) {
+    auto channel = [](std::uint8_t v) {
+        const double c = v / 255.0;
+        return c <= 0.03928 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+    };
+    auto luminance = [&](Rgba c) { return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b); };
+    const double la = luminance(a), lb = luminance(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
 inline float EaseOut(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     const float u = 1.0f - t;

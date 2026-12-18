@@ -63,15 +63,14 @@ void DrawLabel(Canvas& game, const Style& style, const std::string& text, float 
 }
 
 void DrawScan(Canvas& game, const Style& style, float x, float y, float width, float height,
-              float alpha, double nowMs) {
+              float alpha, double sinceMs) {
     if (style.scanlines) {
         game.DrawIcon(Icon::Scanlines, x, y, width, height, Fade(style.tint, alpha * 0.07f));
     }
-    if (!style.sweep) return;
+    if (!style.sweep || sinceMs < 0.0 || sinceMs >= brand::kHoloSweepMs) return;
 
-    // The band enters above the area, crosses it, and leaves below.
-    const float t = static_cast<float>(std::fmod(nowMs, static_cast<double>(brand::kHoloSweepMs)) /
-                                       brand::kHoloSweepMs);
+    // The band enters above the area, crosses it once, and leaves below.
+    const float t = static_cast<float>(sinceMs / brand::kHoloSweepMs);
     const float bandTop = y - kSweepBand + t * (height + kSweepBand);
     const float top = std::max(y, bandTop);
     const float bottom = std::min(y + height, bandTop + kSweepBand);

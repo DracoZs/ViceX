@@ -3,9 +3,9 @@
 //
 // The host maps GTA VI as a DLL named <host>-image-<hash>.dll, after it has
 // loaded the mods, so the image may not be there yet when ViceX starts.
-// Reads and writes go through ReadProcessMemory and WriteProcessMemory on
-// this process, which fail instead of faulting, and skip guarded pages
-// (the host guards some memory to see the game's writes).
+// Reads and writes ask Windows about the pages first, skip guarded ones (the
+// host guards some memory to see the game's writes) and fail instead of
+// faulting. GameMemory.cpp says how that stays off the game's frames.
 #pragma once
 
 #include <cstddef>

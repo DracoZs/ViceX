@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
+#include <set>
 
 #include "core/Brand.h"
 #include "core/Holo.h"
@@ -89,11 +90,29 @@ constexpr const char* kOpenKeySetting = "menu.open_key";
 constexpr const char* kOpenKeyMovedSetting = "menu.open_key_f4";
 constexpr int kOldOpenKey = 1;  // F5 in kOpenKeys
 // The gamepad's open combo. RB + right is also darner's and larp's character
-// switch, so it can move to LB + RB, or be turned off.
-const std::vector<std::string> kPadOpenNames{"RB + right", "LB + RB", "Off"};
+// switch, so it can move to LB + RB or LS + RS (both sticks pressed in), or be
+// turned off.
+const std::vector<std::string> kPadOpenNames{"RB + right", "LB + RB", "LS + RS", "Off"};
 constexpr const char* kPadOpenSetting = "menu.pad_open";
+// Written once LS + RS took Off's place: a 2 saved before that meant Off.
+constexpr const char* kPadOpenSticksSetting = "menu.pad_open_sticks";
+constexpr const char* kHintShownSetting = "menu.open_hint_shown";
+// Written once Sidebar became the default look (V2): a later Obsidian or
+// Aurora is the player's choice, not an old default. Builds of V2 in the
+// making wrote the Aurora mark when Aurora was their default.
+constexpr const char* kMenuStyleSetting = "menu.style";
+constexpr const char* kAuroraDefaultSetting = "menu.style_aurora";
+constexpr const char* kSidebarDefaultSetting = "menu.style_sidebar";
+constexpr int kObsidianStyle = 0;  // in Menu style's choices
+constexpr int kAuroraStyle = 2;
+constexpr int kSidebarStyle = 3;
+constexpr double kHintMs = 9000;  // long enough to read once the game shows
+constexpr int kOldPadOff = 2;
 const std::vector<std::string> kFavoriteKeyNames{"Off", "Ctrl + 1-9", "Alt + 1-9"};
 constexpr const char* kFavoriteKeysSetting = "menu.favorite_keys";
+constexpr double kWaitForKeyMs = 8000.0;
+constexpr std::size_t kMostShortcuts = 24;
+constexpr std::size_t kMostFound = 60;  // what a search shows of the game's own lists
 // Settings that belong to the player's keyboard and gamepad, not to a profile.
 bool IsDeviceSetting(const std::string& key) {
     return key == kOpenKeySetting || key == kPadOpenSetting || key == kFavoriteKeysSetting;
@@ -132,6 +151,27 @@ std::vector<std::string> ProfileSlots() {
     for (int i = 1; i <= kProfileSlots; ++i) slots.push_back("Profile " + std::to_string(i));
     return slots;
 }
+
+// A name typed or read from a shared file: one short line, nothing that breaks settings.ini.
+std::string CleanProfileName(const std::string& text) {
+    std::string name;
+    for (char c : text) {
+        if (c == '\r' || c == '\n' || c == '=' || c == '\t') c = ' ';
+        if (c == ' ' && (name.empty() || name.back() == ' ')) continue;
+        name.push_back(c);
+    }
+    while (!name.empty() && name.back() == ' ') name.pop_back();
+    if (name.size() > 24) {
+        // 24 bytes at most, cut between characters (UTF-8).
+        std::size_t cut = 24;
+        while (cut > 0 && (static_cast<unsigned char>(name[cut]) & 0xC0) == 0x80) --cut;
+        name.resize(cut);
+        while (!name.empty() && name.back() == ' ') name.pop_back();
+    }
+    return name;
+}
+
+std::string ProfileFile(int slot) { return "profile-" + std::to_string(slot + 1) + ".ini"; }
 
 // Hologram look (Settings > Hologram).
 struct GlassLevel {
@@ -311,16 +351,86 @@ void Trainer::UseFavorite(int n, double nowMs) {
     }
 }
 
+const std::vector<std::string>& Trainer::ShortcutKeyNames() {
+    static const std::vector<std::string> names = [] {
+        std::vector<std::string> all;
+        for (int i = 1; i <= 12; ++i) all.push_back("F" + std::to_string(i));
+        for (char c = '0'; c <= '9'; ++c) all.push_back(std::string(1, c));
+        for (char c = '0'; c <= '9'; ++c) all.push_back(std::string("Num ") + c);
+        // Not the keys you walk with.
+        for (char c = 'A'; c <= 'Z'; ++c) {
+            if (c != 'W' && c != 'A' && c != 'S' && c != 'D') all.push_back(std::string(1, c));
+        }
+        return all;
+    }();
+    return names;
+}
+
+void Trainer::AskForKey() {
+    const MenuItem* item = menu_.IsOpen() ? menu_.SelectedItem() : nullptr;
+    if (item == nullptr) return;
+    if (!menu_.CanUseOption(item->key)) return Notify("This option can't have a key");
+    waitingFor_ = item->key;
+    waitingUntilMs_ = nowMs_ + kWaitForKeyMs;
+    menu_.Notify(lang::Tr("Press the key for it (Backspace: none)") + ": " + lang::Tr(item->label), nowMs_, kWaitForKeyMs);
+}
+
+void Trainer::PickKey(const std::string& name, double nowMs) {
+    nowMs_ = nowMs;
+    if (waitingFor_.empty()) return;
+    if (!name.empty() && name == OpenKeyName()) return Notify("That key opens the menu: pick another");
+    const std::string option = std::move(waitingFor_);
+    waitingFor_.clear();
+    // One key for each option, and one option for each key.
+    shortcuts_.erase(std::remove_if(shortcuts_.begin(), shortcuts_.end(),
+                                    [&](const ShortcutKey& s) { return s.option == option || s.key == name; }),
+                     shortcuts_.end());
+    const std::string label = lang::Tr(menu_.LabelOf(option));
+    if (name.empty()) {
+        Notify(label + ": " + lang::Tr("no key"));
+    } else if (shortcuts_.size() >= kMostShortcuts) {
+        Notify("No room for more keys: remove one in Settings");
+    } else {
+        shortcuts_.push_back({name, option});
+        Notify(name + ": " + label);
+    }
+    RefreshShortcuts();
+}
+
+void Trainer::UseShortcut(const std::string& name, double nowMs) {
+    nowMs_ = nowMs;
+    if (menu_.IsOpen() || name == OpenKeyName()) return;
+    for (const ShortcutKey& shortcut : shortcuts_) {
+        if (shortcut.key != name) continue;
+        if (!menu_.UseOption(shortcut.option, nowMs)) Notify("That key's option isn't here now");
+        return;
+    }
+}
+
+void Trainer::RefreshShortcuts() {
+    std::vector<std::string> labels;
+    for (const ShortcutKey& shortcut : shortcuts_) {
+        const std::string label = menu_.LabelOf(shortcut.option);
+        labels.push_back(shortcut.key + ": " + (label.empty() ? shortcut.option : lang::Tr(label)));
+    }
+    if (labels.empty()) labels.emplace_back("None yet");
+    menu_.SetChoices("Settings/Shortcut keys", std::move(labels));
+    shortcutsLanguage_ = languageIndex_;
+}
+
 void Trainer::Notify(const std::string& text) { menu_.Notify(text, nowMs_); }
 
 void Trainer::OnAction(Action action, double nowMs) {
     nowMs_ = nowMs;
+    if (action == Action::Shortcut) return AskForKey();
     menu_.HandleAction(action, nowMs);
 }
 
 void Trainer::Tick(double nowMs) {
     nowMs_ = nowMs;
     lang::Set(languageIndex_);  // also after a profile or the settings load
+    if (shortcutsLanguage_ != languageIndex_) RefreshShortcuts();
+    if (!waitingFor_.empty() && (nowMs > waitingUntilMs_ || !menu_.IsOpen())) waitingFor_.clear();
     game_.BeginFrame();
     ApplyPerFrameFeatures();
     std::string changedKey;
@@ -332,14 +442,26 @@ void Trainer::Tick(double nowMs) {
     if (!startNotice_.empty()) {
         Notify(startNotice_);
         startNotice_.clear();
+    } else if (hintPending_ && game_.InPlay()) {
+        // Saved at the next settings check, so it shows once.
+        hintPending_ = false;
+        const PadOpen pad = PadOpenCombo();
+        menu_.Notify(pad == PadOpen::Off ? "ViceX is ready: press " + OpenKeyName() + " to open the menu"
+                                         : "ViceX is ready: press " + OpenKeyName() + " (gamepad: " +
+                                               At(kPadOpenNames, static_cast<int>(pad)) + ") to open the menu",
+                     nowMs, kHintMs);
     }
     for (std::string notice; game_.TakeNotice(notice);) Notify(notice);
 
     menu_.chase = chaseWhenWanted_ && game_.WantedLevel() > 0;
     menu_.rightSide = menuSideIndex_ == 1;
     menu_.scale = kMenuSizes[std::clamp(menuSizeIndex_, 0, static_cast<int>(std::size(kMenuSizes)) - 1)];
-    menu_.look = menuStyleIndex_ == 1 ? MenuLook::Hologram : MenuLook::Obsidian;
-    menu_.neon = animatedLogo_;
+    menu_.look = menuStyleIndex_ == 1               ? MenuLook::Hologram
+                 : menuStyleIndex_ == kAuroraStyle  ? MenuLook::Aurora
+                 : menuStyleIndex_ == kSidebarStyle ? MenuLook::Sidebar
+                                                    : MenuLook::Obsidian;
+    menu_.neon = animatedLogo_ && !reduceMotion_;
+    menu_.reduceMotion = reduceMotion_;
     menu_.showHelp = showHelp_;
     overlays_.useMph = speedUnitsIndex_ == 1;
     ApplyHoloStyle();
@@ -454,6 +576,31 @@ void Trainer::TurnEverythingOff() {
     ApplyAccent();
 }
 
+// Actions that change the game wait for it: while a save or a mission loads
+// (no character for 3 s), they're refused with a notice instead (REQ-REL-004).
+// Toggles and choices left on already wait and apply once it's playing.
+// The same in a cutscene, where an action can crash the game (D-004); what's
+// left on stays on there.
+bool Trainer::InGameOrSay() {
+    if (!game_.InPlay()) {
+        Notify("Not while the game is loading: try again once you're playing");
+        return false;
+    }
+    if (game_.InScene()) {
+        Notify("Not during a cutscene: try again once you're playing");
+        return false;
+    }
+    return true;
+}
+
+void Trainer::StartSafe(const std::string& notice) {
+    TurnEverythingOff();
+    // What's saved is what the file has: nothing is written until the player
+    // changes something.
+    savedSettings_ = CurrentSettings().Serialize();
+    startNotice_ = notice;
+}
+
 void Trainer::ApplyHoloStyle() {
     const HoloTint& tint = At(kHoloTints, Clamp(holoTintIndex_, kHoloTints.size()));
     holo::Style style;
@@ -462,9 +609,10 @@ void Trainer::ApplyHoloStyle() {
     style.glassAlpha = At(kGlassLevels, Clamp(holoGlassIndex_, kGlassLevels.size())).alpha;
     style.glow = At(kGlowLevels, Clamp(holoGlowIndex_, kGlowLevels.size())).strength;
     style.scanlines = holoScanlines_;
-    style.sweep = holoSweep_;
+    // Reduce motion stills the hologram too; its own settings stay as they are.
+    style.sweep = holoSweep_ && !reduceMotion_;
     style.colorSplit = holoColorSplit_;
-    style.flicker = holoFlicker_;
+    style.flicker = holoFlicker_ && !reduceMotion_;
     style.brackets = holoBrackets_;
     menu_.style = style;
     overlays_.style = style;
@@ -520,6 +668,7 @@ void Trainer::RegisterSettings() {
         {"display.help_line", &showHelp_, true},
         {"menu.chase_colors", &chaseWhenWanted_, true},
         {"menu.animated_logo", &animatedLogo_, true},
+        {"menu.reduce_motion", &reduceMotion_, false},
         {"hologram.scanlines", &holoScanlines_, true},
         {"hologram.light_sweep", &holoSweep_, true},
         {"hologram.color_split", &holoColorSplit_, true},
@@ -536,7 +685,7 @@ void Trainer::RegisterSettings() {
         {"menu.fixed_color", &fixedColorIndex_, 0, static_cast<int>(kAccentColors.size())},
         {"menu.position", &menuSideIndex_, 0, 2},
         {"menu.size", &menuSizeIndex_, 1, static_cast<int>(kMenuSizeNames.size())},
-        {"menu.style", &menuStyleIndex_, 0, 2},
+        {kMenuStyleSetting, &menuStyleIndex_, kSidebarStyle, 4},
         {kOpenKeySetting, &openKeyIndex_, 0, static_cast<int>(kOpenKeys.size())},
         {kPadOpenSetting, &padOpenIndex_, 0, static_cast<int>(kPadOpenNames.size())},
         {kFavoriteKeysSetting, &favoriteKeysIndex_, 0, static_cast<int>(kFavoriteKeyNames.size())},
@@ -547,7 +696,7 @@ void Trainer::RegisterSettings() {
     };
     // The game's own toggles are saved under game.<page>.<label>.
     for (std::size_t i = 0; i < gameOptions_.size(); ++i) {
-        if (gameOptions_[i].kind != GameOption::Kind::Toggle) continue;
+        if (gameOptions_[i].kind != GameOption::Kind::Toggle || !gameOptions_[i].saved) continue;
         std::string key = "game." + gameOptions_[i].page + "." + gameOptions_[i].label;
         for (char& c : key) {
             if (c == ' ') c = '_';
@@ -557,7 +706,7 @@ void Trainer::RegisterSettings() {
     }
     // And their live choices, by the same name.
     for (std::size_t i = 0; i < gameOptions_.size(); ++i) {
-        if (gameOptions_[i].kind != GameOption::Kind::Choice || !gameOptions_[i].live) continue;
+        if (gameOptions_[i].kind != GameOption::Kind::Choice || !gameOptions_[i].live || !gameOptions_[i].saved) continue;
         std::string key = "game." + gameOptions_[i].page + "." + gameOptions_[i].label;
         for (char& c : key) {
             if (c == ' ') c = '_';
@@ -579,6 +728,19 @@ void Trainer::LoadSettings() {
     }
     menu_.SetFavorites(SplitList(s.GetString("menu.favorites", "")));
     menu_.SetRecent(SplitList(s.GetString("menu.recent", "")));
+    // "F7=Player/God mode", as many as there are.
+    shortcuts_.clear();
+    for (const std::string& entry : SplitList(s.GetString("menu.shortcuts", ""))) {
+        const auto equals = entry.find('=');
+        if (equals == std::string::npos || shortcuts_.size() >= kMostShortcuts) continue;
+        const std::string name = entry.substr(0, equals), option = entry.substr(equals + 1);
+        const auto& names = ShortcutKeyNames();
+        const bool taken = std::any_of(shortcuts_.begin(), shortcuts_.end(),
+                                       [&](const ShortcutKey& k) { return k.key == name || k.option == option; });
+        if (option.empty() || taken || std::find(names.begin(), names.end(), name) == names.end()) continue;
+        shortcuts_.push_back({name, option});
+    }
+    RefreshShortcuts();
     // F5 saved before the open key moved was the old default, not a choice:
     // it now opens darner's and larp's on-foot keys too, so it moves to F4.
     const bool moveOpenKey = !s.GetBool(kOpenKeyMovedSetting, false) && s.Has(kOpenKeySetting) &&
@@ -587,6 +749,20 @@ void Trainer::LoadSettings() {
         openKeyIndex_ = 0;
         startNotice_ = "The menu now opens with " + OpenKeyName() + ": darner, larp and VODKA use F5";
     }
+    // An old default moves to Sidebar once (Settings > Menu style brings it back):
+    // Obsidian saved before V2, or Aurora saved while it was the default.
+    // Hologram was always a choice and stays.
+    if (!s.GetBool(kSidebarDefaultSetting, false) && s.Has(kMenuStyleSetting)) {
+        const bool auroraWasDefault = s.GetBool(kAuroraDefaultSetting, false);
+        if ((menuStyleIndex_ == kObsidianStyle && !auroraWasDefault) || (menuStyleIndex_ == kAuroraStyle && auroraWasDefault)) {
+            menuStyleIndex_ = kSidebarStyle;
+        }
+    }
+    const bool movePadOff = !s.GetBool(kPadOpenSticksSetting, false) && s.Has(kPadOpenSetting) &&
+                            padOpenIndex_ == kOldPadOff;
+    if (movePadOff) padOpenIndex_ = static_cast<int>(PadOpen::Off);
+    // A new ViceX: no settings saved yet (a file from before the hint has the open key in it).
+    hintPending_ = !s.GetBool(kHintShownSetting, false) && !s.Has(kOpenKeySetting);
 
     // A profile slot exists if the file has any of its values.
     for (int slot = 0; slot < kProfileSlots; ++slot) {
@@ -600,9 +776,11 @@ void Trainer::LoadSettings() {
         for (const auto& setting : boolSettings_) copy(setting.key);
         for (const auto& setting : intSettings_) copy(setting.key);
         if (found) profiles_[static_cast<std::size_t>(slot)] = profile;
+        profileNames_[static_cast<std::size_t>(slot)] = CleanProfileName(s.GetString(ProfileKey(slot, "name"), ""));
     }
+    RefreshProfileChoices();
     // Saved at the next check when the key moved, so it moves once.
-    savedSettings_ = moveOpenKey ? std::string() : CurrentSettings().Serialize();
+    savedSettings_ = moveOpenKey || movePadOff ? std::string() : CurrentSettings().Serialize();
 }
 
 Settings Trainer::CurrentSettings() const {
@@ -610,14 +788,24 @@ Settings Trainer::CurrentSettings() const {
     for (const auto& setting : boolSettings_) s.SetBool(setting.key, *setting.value);
     for (const auto& setting : intSettings_) s.SetInt(setting.key, *setting.value);
     s.SetBool(kOpenKeyMovedSetting, true);
+    s.SetBool(kPadOpenSticksSetting, true);
+    s.SetBool(kHintShownSetting, !hintPending_);
+    s.SetBool(kSidebarDefaultSetting, true);
     for (int i = 0; i < kLocationSlots; ++i) {
         const auto& location = locations_[static_cast<std::size_t>(i)];
         if (location) s.SetString("teleport.slot" + std::to_string(i + 1), FormatPosition(*location));
     }
     if (!menu_.Favorites().empty()) s.SetString("menu.favorites", JoinList(menu_.Favorites()));
     if (!menu_.Recent().empty()) s.SetString("menu.recent", JoinList(menu_.Recent()));
+    if (!shortcuts_.empty()) {
+        std::vector<std::string> entries;
+        for (const ShortcutKey& shortcut : shortcuts_) entries.push_back(shortcut.key + "=" + shortcut.option);
+        s.SetString("menu.shortcuts", JoinList(entries));
+    }
     for (int slot = 0; slot < kProfileSlots; ++slot) {
         const auto& profile = profiles_[static_cast<std::size_t>(slot)];
+        const std::string& name = profileNames_[static_cast<std::size_t>(slot)];
+        if (!name.empty()) s.SetString(ProfileKey(slot, "name"), name);
         if (!profile) continue;
         auto copy = [&](const std::string& key) {
             if (profile->Has(key)) s.SetString(ProfileKey(slot, key), profile->GetString(key, ""));
@@ -677,43 +865,48 @@ const std::map<std::string, std::vector<OptionGroup>>& MenuGroups() {
         {"Player",
          {
              {"Movement",
-              {"Air jump", "Run speed", "Size", "Stance", "No gravity", "No collision",
-               "Launch into the air"}},
+              {"Air jump", "Jump height", "Jump forward", "Explosive landing", "Run speed", "Size", "Stance", "No gravity",
+               "No collision", "Launch into the air"}},
              {"Defenses",
               {"Bulletproof", "Fireproof", "Explosion-proof", "No fall or crash damage",
                "Melee-proof", "Fast health regeneration", "Max health", "Restore all vitals",
                "Keep vitals full", "Freeze yourself", "Opacity", "Unlimited special ability",
-               "Use special ability"}},
-             {"Money", {}},
+               "Use special ability", "Refill focus"}},
+             {"Money", {"Set cash", "Set bank money", "Lock cash", "Lock bank money"}},
          }},
         {"Vehicles",
          {
-             {"Performance", {"Auto repair"}},
+             {"Performance",
+              {"Auto repair", "Vehicle jump", "Engine power", "Top speed boost", "Grip", "Brake power", "Refill nitrous"}},
              {"Fuel & engine", {"Refuel", "Infinite fuel", "Engine", "Keep engine running", "Stop dead"}},
              {"Customize",
-              {"Always clean", "Make it filthy", "Lights", "Doors", "Indicators", "Livery", "Extras"}},
+              {"Always clean", "Make it filthy", "Lights", "Doors", "Indicators", "Livery", "Extras", "Police siren"}},
              {"Safety & assists",
-              {"No vehicle damage", "No vehicle gravity", "Autopilot to waypoint", "Stop autopilot"}},
+              {"No vehicle damage", "Fix tires", "No vehicle gravity", "Autopilot to waypoint", "Cruise around",
+               "Stop autopilot", "Autopilot speed", "Driving style"}},
              {"Ownership",
               {"Make it mine", "Remove tracker", "Bring last vehicle", "Doors of your last vehicle",
-               "Explode last vehicle"}},
+               "Explode last vehicle", "Delete last spawned"}},
          }},
         {"Weapons",
          {
              {"Ammo",
-              {"Full ammo", "No reload", "Refill current weapon", "Explosive ammo type",
+              {"Full ammo", "No reload", "Refill current weapon", "Remove all ammo", "No spread", "No recoil", "Explosive ammo type",
                "Fire ammo type"}},
+             {"Aiming",
+              {"Aim assist", "Aim assist: where", "Aim assist: circle", "Bullet spread", "Crosshair bloom", "Bloom per shot",
+               "Crosshair recovery"}},
              {"Damage", {"Damage multiplier"}},
          }},
         {"World",
          {
-             {"Weather & sky", {"Rain", "Wind", "Waves", "Lightning"}},
+             {"Weather & sky", {"Rain", "Snow", "Wind", "Waves", "Lightning"}},
              {"Traffic & population",
               {"No trains", "No boats", "Traffic density", "Pedestrian density", "Ghost town",
-               "Put out fires"}},
+               "Keep area clear", "Put out fires"}},
              {"Time & physics", {"Clock speed", "Time of day", "Sea level"}},
          }},
-        {"Teleport", {{"Saved & custom", {"To coordinates", "Into the nearest vehicle", "To the other character"}}}},
+        {"Teleport", {{"Saved & custom", {"To coordinates", "Undo last teleport", "Into the nearest vehicle", "To the other character"}}}},
         {"NPCs",
          {
              {"People",
@@ -723,14 +916,16 @@ const std::map<std::string, std::vector<OptionGroup>>& MenuGroups() {
              {"Vehicles nearby",
               {"Freeze vehicles nearby", "Explode vehicles nearby", "Launch vehicles nearby",
                "Doors of vehicles nearby"}},
-             {"Bodyguards", {"Bodyguard", "Bodyguard weapon", "Dismiss bodyguards"}},
+             {"Bodyguards",
+              {"Bodyguard", "Bodyguard weapon", "Bodyguard squad", "Recruit aimed person", "Bodyguards attack aimed", "Bring bodyguards",
+               "Bodyguards hold position", "Dismiss bodyguards"}},
              {"Forcefield", {"Forcefield", "Forcefield strength", "Forcefield radius"}},
          }},
         {"Police",
          {
              {"Wanted",
               {"Max wanted level", "Wanted difficulty", "Six-star wanted level", "Clear wanted level",
-               "Freeze wanted level", "Never busted"}},
+               "Freeze wanted level", "Never busted", "Clear heat", "Clear identification"}},
              {"Behavior",
               {"Police ignore you", "Police attitude", "Gang attitude", "Military attitude",
                "No random police", "No police dispatched", "No witnesses"}},
@@ -738,8 +933,11 @@ const std::map<std::string, std::vector<OptionGroup>>& MenuGroups() {
         {"Camera and HUD",
          {
              {"Camera",
-              {"No camera shake", "Cinematic bars", "Clear screen effects", "Screen filter strength",
+              {"First person", "First person in vehicles", "No camera shake", "Cinematic bars", "Clear screen effects", "Screen filter strength",
                "Drunk effect"}},
+             {"Camera places",
+              {"Free camera", "Free camera speed", "Go where the camera is", "Camera place", "Camera to the saved place",
+               "Save the camera's place"}},
              {"Crosshair & monitors",
               {"Crosshair", "Crosshair color", "Crosshair size", "Performance monitor",
                "Player monitor"}},
@@ -811,23 +1009,33 @@ void Trainer::BuildMenu() {
     MenuItem& favoritesRow = menu_.AddSubmenu(main, "Favorites", favorites);
     favoritesRow.searchable = false;
     favoritesRow.lead = Icon::SectionFavorites;
+    favoritesRow.group = "Quick access";
     MenuItem& recentRow = menu_.AddSubmenu(main, "Recent", recent);
     recentRow.searchable = false;
     recentRow.lead = Icon::SectionRecent;
-    menu_.AddSubmenu(main, "Player", player).lead = Icon::SectionPlayer;
-    menu_.AddSubmenu(main, "Vehicles", vehicles).lead = Icon::SectionVehicles;
-    menu_.AddSubmenu(main, "Weapons", weapons).lead = Icon::SectionWeapons;
-    menu_.AddSubmenu(main, "World", world).lead = Icon::SectionWorld;
-    menu_.AddSubmenu(main, "Teleport", teleport).lead = Icon::SectionTeleport;
-    menu_.AddSubmenu(main, "Partner", partner).lead = Icon::SectionPartner;
+    recentRow.group = "Quick access";
+    // The main menu's sections, under the headings the Sidebar look shows.
+    const auto section = [&](const std::string& name, int page, Icon icon, const char* group) {
+        MenuItem& row = menu_.AddSubmenu(main, name, page);
+        row.lead = icon;
+        row.group = group;
+    };
+    section("Player", player, Icon::SectionPlayer, "You");
+    section("Vehicles", vehicles, Icon::SectionVehicles, "You");
+    section("Weapons", weapons, Icon::SectionWeapons, "You");
+    section("World", world, Icon::SectionWorld, "World");
+    section("Teleport", teleport, Icon::SectionTeleport, "World");
+    section("Partner", partner, Icon::SectionPartner, "World");
+    // The game's own sections: under "World" unless they name their heading.
     for (std::size_t i = 0; i < gamePages_.size(); ++i) {
-        if (gamePages_[i].parent.empty()) {
-            menu_.AddSubmenu(main, gamePages_[i].name, gamePages[i].second).lead = gamePages_[i].icon;
-        }
+        if (!gamePages_[i].parent.empty()) continue;
+        const std::string group = gamePages_[i].group.empty() ? "World" : gamePages_[i].group;
+        section(gamePages_[i].name, gamePages[i].second, gamePages_[i].icon, group.c_str());
     }
-    menu_.AddSubmenu(main, "Display", display).lead = Icon::SectionDisplay;
-    menu_.AddSubmenu(main, "Settings", settings).lead = Icon::SectionSettings;
+    section("Display", display, Icon::SectionDisplay, "ViceX");
+    section("Settings", settings, Icon::SectionSettings, "ViceX");
     MenuItem& searchRow = menu_.AddAction(main, "Search", [this] { RunSearch(); });
+    searchRow.group = "ViceX";
     searchRow.icon = Icon::Search;  // on the right in the hologram style, before the name in Obsidian
     searchRow.lead = Icon::Search;
     searchRow.searchable = false;
@@ -870,14 +1078,51 @@ void Trainer::BuildMenu() {
         item.help = "Select to open";
     }
     AddHelp();
+    // What this game can't do, noted with why before it leaves the menu
+    // (REQ-UX-002: "where is X?" gets an answer in the menu itself).
+    std::vector<std::pair<std::string, std::string>> unavailable;  // label, why
+    std::set<std::string> seen;
+    for (int p = 0; p < menu_.PageCount(); ++p) {
+        if (menu_.IsDynamicPage(p)) continue;
+        for (const MenuItem& item : menu_.GetPage(p).items) {
+            if (item.type == ItemType::Submenu || !item.searchable || game_.Supports(item.key)) continue;
+            if (!seen.insert(item.key).second) continue;
+            unavailable.emplace_back(item.label, game_.WhyNot(item.key));
+        }
+    }
     // Last, so every option already has its key and help line.
     menu_.RemoveUnsupported([this](const std::string& key) { return game_.Supports(key); });
+    if (!unavailable.empty()) {
+        const int page = menu_.AddPage("Not available here", brand::kSettings);
+        MenuItem& row = menu_.AddSubmenu(settings, "Not available here", page);
+        row.help = "Options this game build or host doesn't have, and why";
+        for (const auto& [label, why] : unavailable) {
+            MenuItem& item = menu_.AddAction(page, label, [this, why] { Notify(why); });
+            item.help = why;
+            item.searchable = false;  // not a favorite, not a search result: it does nothing
+        }
+    }
 }
 
 void Trainer::RunSearch() {
     std::string query;
+    game_.PrepareSearch();  // its lists are read while the player types
     if (!game_.RequestText("Search ViceX", query)) return;
-    const int found = menu_.ShowSearchResults(query, nowMs_);
+    // The game's own lists (places, items, clothes...), each a row to select.
+    std::vector<MenuItem> more;
+    const auto has = Menu::Matcher(query);
+    for (const IGame::Found& thing : game_.FindInLists([&has](const std::string& name) { return has(name); }, kMostFound)) {
+        MenuItem row;
+        row.label = thing.label;
+        row.help = thing.help;
+        row.onSelect = [this, thing] {
+            if (!InGameOrSay()) return;
+            const std::string notice = game_.UseFound(thing);
+            if (!notice.empty()) Notify(notice);
+        };
+        more.push_back(std::move(row));
+    }
+    const int found = menu_.ShowSearchResults(query, nowMs_, std::move(more));
     if (found == 0) {
         Notify("No matches for \"" + query + "\"");
     } else {
@@ -899,10 +1144,12 @@ void Trainer::BuildPlayer(int page) {
     menu_.AddChoice(page, "Wanted level", {"0", "1", "2", "3", "4", "5"}, &wantedChoice_,
                     [this](int level) { game_.SetWantedLevel(level); });
     menu_.AddAction(page, "Heal and armor", [this] {
+        if (!InGameOrSay()) return;
         game_.HealPlayer();
         Notify("Health and armor restored");
     });
     menu_.AddAction(page, "Clean up", [this] {
+        if (!InGameOrSay()) return;
         game_.CleanPlayer();
         Notify("Blood, dirt and water cleaned off");
     });
@@ -927,10 +1174,12 @@ void Trainer::BuildPlayer(int page) {
         if (!on) game_.SetInvisible(false);
     });
     AddFeatureToggle(df, "Explosive melee", &explosiveMelee_);
-    menu_.AddChoice(mn, "Add cash", {"$10,000", "$100,000", "$1,000,000"}, &cashIndex_, {}, [this] {
-        static constexpr int kAmounts[] = {10000, 100000, 1000000};
-        static const char* kLabels[] = {"$10,000", "$100,000", "$1,000,000"};
-        const int i = Clamp(cashIndex_, 3);
+    // The game holds cash in hand to $20,000 a character: more goes to the bank.
+    menu_.AddChoice(mn, "Add cash", {"$1,000", "$5,000", "$10,000", "$20,000"}, &cashIndex_, {}, [this] {
+        if (!InGameOrSay()) return;
+        static constexpr int kAmounts[] = {1000, 5000, 10000, 20000};
+        static const char* kLabels[] = {"$1,000", "$5,000", "$10,000", "$20,000"};
+        const int i = Clamp(cashIndex_, 4);
         Notify(game_.AddCash(kAmounts[i]) ? std::string("Added ") + kLabels[i]
                                           : "This character has no story wallet");
     });
@@ -960,6 +1209,7 @@ void Trainer::BuildPartner(int page) {
         if (!on && game_.HasPartner()) game_.SetPartnerInvincible(false);
     });
     menu_.AddAction(page, "Dismiss partner", [this] {
+        if (!InGameOrSay()) return;
         if (!game_.HasPartner()) {
             Notify("You don't have a partner right now");
             return;
@@ -980,15 +1230,19 @@ void Trainer::BuildVehicles(int page, int spawner) {
     const int ow = own >= 0 ? own : page;
     menu_.AddSubmenu(page, "Spawn vehicle", spawner);
     menu_.AddAction(page, "Repair", [this] {
+        if (!InGameOrSay()) return;
         Notify(game_.RepairVehicle() ? "Vehicle repaired" : kNotInVehicle);
     });
     menu_.AddAction(page, "Flip upright", [this] {
+        if (!InGameOrSay()) return;
         Notify(game_.FlipVehicle() ? "Vehicle flipped upright" : kNotInVehicle);
     });
     menu_.AddAction(page, "Wash", [this] {
+        if (!InGameOrSay()) return;
         Notify(game_.CleanVehicle() ? "Vehicle washed" : kNotInVehicle);
     });
     menu_.AddAction(ow, "Delete vehicle", [this] {
+        if (!InGameOrSay()) return;
         Notify(game_.DeleteVehicle() ? "Vehicle deleted" : kNotInVehicle);
     });
     AddFeatureToggle(sf, "Invincible vehicle", &vehicleInvincible_, [this](bool on) {
@@ -1008,9 +1262,11 @@ void Trainer::BuildVehicles(int page, int spawner) {
     });
     AddFeatureToggle(pf, "Horn boost", &hornBoost_);
     menu_.AddAction(pf, "Max performance", [this] {
+        if (!InGameOrSay()) return;
         Notify(game_.UpgradeVehicle() ? "Performance upgrades installed" : kNotInVehicle);
     });
     menu_.AddAction(pf, "Speed boost", [this] {
+        if (!InGameOrSay()) return;
         if (!game_.BoostVehicle()) Notify(kNotInVehicle);
     });
     // Left and right apply right away; Select applies the current option.
@@ -1096,6 +1352,7 @@ void Trainer::AddSpawnRows(int page, const std::vector<Choice>& models, std::siz
     for (std::size_t m = first; m < last; ++m) {
         const Choice model = models[m];
         MenuItem& row = menu_.AddAction(page, model.label, [this, model] {
+            if (!InGameOrSay()) return;
             if (!game_.SpawnVehicle(model.id)) {
                 Notify("Couldn't spawn " + model.label);
                 return;
@@ -1113,10 +1370,12 @@ void Trainer::BuildWeapons(int page) {
     const int am = ammo >= 0 ? ammo : page;
     const int dg = damage >= 0 ? damage : page;
     menu_.AddAction(page, "Give all weapons", [this] {
+        if (!InGameOrSay()) return;
         game_.GiveAllWeapons();
         Notify("All weapons added");
     });
     menu_.AddAction(page, "Remove all weapons", [this] {
+        if (!InGameOrSay()) return;
         game_.RemoveAllWeapons();
         Notify("All weapons removed");
     });
@@ -1169,6 +1428,7 @@ void Trainer::BuildWorld(int page) {
         if (!on) game_.SetRiotMode(false);
     });
     menu_.AddAction(tr, "Clear area", [this] {
+        if (!InGameOrSay()) return;
         game_.ClearArea();
         Notify("Cleared people and cars around you");
     });
@@ -1184,17 +1444,20 @@ void Trainer::BuildTeleport(int page) {
     const int saved = GroupPage("Teleport", "Saved & custom");
     const int sv = saved >= 0 ? saved : page;
     menu_.AddAction(page, "To waypoint", [this] {
+        if (!InGameOrSay()) return;
         Notify(game_.TeleportToWaypoint() ? "Teleported to waypoint" : "Set a waypoint on the map first");
     });
 
     std::vector<std::string> places;
     for (const auto& place : landmarks_) places.push_back(place.label);
     menu_.AddChoice(page, "Landmarks", places, &landmarkIndex_, {}, [this] {
+        if (!InGameOrSay()) return;
         if (landmarks_.empty()) return;
         const Place& place = At(landmarks_, landmarkIndex_);
         Notify(game_.TeleportTo(place.position) ? "Teleported to " + place.label : "Couldn't teleport");
     });
     menu_.AddAction(page, "Forward", [this] {
+        if (!InGameOrSay()) return;
         if (!game_.TeleportForward(kTeleportForwardMeters)) Notify("Couldn't teleport");
     });
     menu_.AddChoice(sv, "Save location", Slots(), &saveSlot_, {}, [this] {
@@ -1207,6 +1470,7 @@ void Trainer::BuildTeleport(int page) {
         Notify("Location saved to slot " + std::to_string(saveSlot_ + 1));
     });
     menu_.AddChoice(sv, "Go to location", Slots(), &loadSlot_, {}, [this] {
+        if (!InGameOrSay()) return;
         const auto& location = locations_[static_cast<std::size_t>(loadSlot_)];
         const std::string slot = "slot " + std::to_string(loadSlot_ + 1);
         if (!location) {
@@ -1216,6 +1480,7 @@ void Trainer::BuildTeleport(int page) {
         Notify(game_.TeleportTo(*location) ? "Teleported to " + slot : "Couldn't teleport");
     });
     menu_.AddAction(page, "Last vehicle", [this] {
+        if (!InGameOrSay()) return;
         Notify(game_.EnterLastVehicle() ? "Back in your last vehicle" : "No vehicle to go back to");
     });
 }
@@ -1244,6 +1509,7 @@ void Trainer::BuildGameOptions(const std::vector<std::pair<std::string, int>>& p
                 break;
             case GameOption::Kind::Action:
                 menu_.AddAction(page, option.label, [this, key] {
+                    if (!InGameOrSay()) return;
                     const std::string notice = game_.UseGameOption(key, 0);
                     if (!notice.empty()) Notify(notice);
                 });
@@ -1252,7 +1518,9 @@ void Trainer::BuildGameOptions(const std::vector<std::pair<std::string, int>>& p
                 int* pick = &gamePicks_[i];
                 std::function<void(int)> onChange;
                 if (option.live) onChange = [this, key](int value) { game_.UseGameOption(key, value); };
-                menu_.AddChoice(page, option.label, option.choices, pick, onChange, [this, key, pick] {
+                menu_.AddChoice(page, option.label, option.choices, pick, onChange, [this, key, pick, live = option.live] {
+                    // A live choice only sets what its row already shows; the others act when selected.
+                    if (!live && !InGameOrSay()) return;
                     const std::string notice = game_.UseGameOption(key, *pick);
                     if (!notice.empty()) Notify(notice);
                 });
@@ -1270,6 +1538,24 @@ void Trainer::BuildDisplay(int page) {
     AddFeatureToggle(page, "FPS counter", &overlays_.fps);
     AddFeatureToggle(page, "Hide game HUD", &hideHud_);
     AddFeatureToggle(page, "Help line", &showHelp_);
+    // Kerosene's Turn All Visuals Off: every extra ViceX draws over the game, at
+    // once (the menu, the help line and the game's own HUD stay as they are).
+    menu_.AddAction(page, "Turn all visuals off", [this] {
+        overlays_.speedometer = overlays_.coordinates = overlays_.fps = false;
+        static const std::set<std::string> kDrawn{"Camera and HUD/Player monitor", "Camera and HUD/Performance monitor",
+                                                   "Camera and HUD/Cinematic bars", "Display/Waypoint marker"};
+        for (std::size_t i = 0; i < gameOptions_.size(); ++i) {
+            const GameOption& option = gameOptions_[i];
+            const std::string key = option.page + "/" + option.label;
+            if (option.kind == GameOption::Kind::Toggle && (option.page == "ESP" || kDrawn.count(key) != 0)) {
+                gameToggles_[i] = false;
+            } else if (option.kind == GameOption::Kind::Choice && key == "Camera and HUD/Crosshair" && gamePicks_[i] != 0) {
+                gamePicks_[i] = 0;
+                game_.UseGameOption(key, 0);
+            }
+        }
+        Notify("Every on-screen extra is off");
+    });
 }
 
 void Trainer::BuildSettings(int page, int hologram, int profiles) {
@@ -1284,8 +1570,9 @@ void Trainer::BuildSettings(int page, int hologram, int profiles) {
     menu_.AddToggle(page, "Chase colors when wanted", &chaseWhenWanted_);
     menu_.AddChoice(page, "Menu position", {"Left", "Right"}, &menuSideIndex_);
     menu_.AddChoice(page, "Menu size", kMenuSizeNames, &menuSizeIndex_);
-    menu_.AddChoice(page, "Menu style", {"Obsidian", "Hologram"}, &menuStyleIndex_);
+    menu_.AddChoice(page, "Menu style", {"Obsidian", "Hologram", "Aurora", "Sidebar"}, &menuStyleIndex_);
     menu_.AddToggle(page, "Animated logo", &animatedLogo_);
+    menu_.AddToggle(page, "Reduce motion", &reduceMotion_);
     menu_.AddChoice(page, "Open menu key", kOpenKeys, &openKeyIndex_,
                     [this](int) { Notify("The menu now opens with " + OpenKeyName()); });
     menu_.AddChoice(page, "Gamepad open", kPadOpenNames, &padOpenIndex_, [this](int) {
@@ -1296,6 +1583,13 @@ void Trainer::BuildSettings(int page, int hologram, int profiles) {
         Notify(FavoriteShortcuts() == FavoriteKeys::Off
                    ? std::string("Favorite shortcuts off")
                    : "Favorites 1 to 9 now run with " + At(kFavoriteKeyNames, Clamp(favoriteKeysIndex_, kFavoriteKeyNames.size())));
+    });
+    menu_.AddChoice(page, "Shortcut keys", {"None yet"}, &shortcutPick_, {}, [this] {
+        if (shortcuts_.empty()) return Notify("Press K on any option to give it a key");
+        const std::size_t at = Clamp(shortcutPick_, shortcuts_.size());
+        Notify(shortcuts_[at].key + ": " + lang::Tr("no longer used"));
+        shortcuts_.erase(shortcuts_.begin() + static_cast<std::ptrdiff_t>(at));
+        RefreshShortcuts();
     });
     menu_.AddSubmenu(page, "Hologram", hologram);
     menu_.AddSubmenu(page, "Profiles", profiles);
@@ -1324,16 +1618,84 @@ void Trainer::BuildHologram(int page) {
     });
 }
 
+std::vector<std::string> Trainer::ProfileChoices() const {
+    std::vector<std::string> choices = ProfileSlots();
+    for (int i = 0; i < kProfileSlots; ++i) {
+        const std::string& name = profileNames_[static_cast<std::size_t>(i)];
+        if (!name.empty()) choices[static_cast<std::size_t>(i)] += ": " + name;
+    }
+    return choices;
+}
+
+void Trainer::RefreshProfileChoices() {
+    for (const char* key : {"Profiles/Save to", "Profiles/Load", "Profiles/Clear", "Profiles/Rename", "Profiles/Export",
+                            "Profiles/Import"}) {
+        menu_.SetChoices(key, ProfileChoices());
+    }
+}
+
+
+void Trainer::RenameProfile(int slot) {
+    std::string& name = profileNames_[static_cast<std::size_t>(slot)];
+    std::string text = name;
+    if (!game_.RequestText("Profile name", text)) return;
+    name = CleanProfileName(text);
+    RefreshProfileChoices();
+    Notify("Profile " + std::to_string(slot + 1) + (name.empty() ? " has no name now" : " is now " + name));
+}
+
+void Trainer::ExportProfile(int slot) {
+    const auto& profile = profiles_[static_cast<std::size_t>(slot)];
+    const std::string number = std::to_string(slot + 1);
+    if (!profile) {
+        Notify("Profile " + number + " is empty");
+        return;
+    }
+    Settings file = *profile;
+    file.SetString("profile.name", profileNames_[static_cast<std::size_t>(slot)]);
+    Notify(game_.WriteProfileFile(ProfileFile(slot), file.Serialize())
+               ? "Saved vicex\\profiles\\profile-" + number + ".ini"
+               : "Couldn't save vicex\\profiles\\profile-" + number + ".ini");
+}
+
+void Trainer::ImportProfile(int slot) {
+    const std::string number = std::to_string(slot + 1);
+    std::string text;
+    if (!game_.ReadProfileFile(ProfileFile(slot), text)) {
+        Notify("Put profile-" + number + ".ini in vicex\\profiles first");
+        return;
+    }
+    const Settings file = Settings::Parse(text);
+    // Only ViceX's own options, never the open key or gamepad combo.
+    Settings profile;
+    bool any = false;
+    auto copy = [&](const std::string& key) {
+        if (IsDeviceSetting(key) || !file.Has(key)) return;
+        profile.SetString(key, file.GetString(key, ""));
+        any = true;
+    };
+    for (const auto& setting : boolSettings_) copy(setting.key);
+    for (const auto& setting : intSettings_) copy(setting.key);
+    if (!any) {
+        Notify("vicex\\profiles\\profile-" + number + ".ini has no ViceX options");
+        return;
+    }
+    profiles_[static_cast<std::size_t>(slot)] = profile;
+    profileNames_[static_cast<std::size_t>(slot)] = CleanProfileName(file.GetString("profile.name", ""));
+    RefreshProfileChoices();
+    Notify("Profile " + number + " imported: Load uses it");
+}
+
 void Trainer::BuildProfiles(int page) {
-    menu_.AddChoice(page, "Save to", ProfileSlots(), &profileSaveSlot_, {}, [this] {
+    menu_.AddChoice(page, "Save to", ProfileChoices(), &profileSaveSlot_, {}, [this] {
         SaveProfile(profileSaveSlot_);
         Notify("Options saved to profile " + std::to_string(profileSaveSlot_ + 1));
     });
-    menu_.AddChoice(page, "Load", ProfileSlots(), &profileLoadSlot_, {}, [this] {
+    menu_.AddChoice(page, "Load", ProfileChoices(), &profileLoadSlot_, {}, [this] {
         const std::string name = "Profile " + std::to_string(profileLoadSlot_ + 1);
         Notify(LoadProfile(profileLoadSlot_) ? name + " loaded" : name + " is empty");
     });
-    menu_.AddChoice(page, "Clear", ProfileSlots(), &profileClearSlot_, {}, [this] {
+    menu_.AddChoice(page, "Clear", ProfileChoices(), &profileClearSlot_, {}, [this] {
         auto& profile = profiles_[static_cast<std::size_t>(profileClearSlot_)];
         const std::string name = "Profile " + std::to_string(profileClearSlot_ + 1);
         if (!profile) {
@@ -1341,8 +1703,13 @@ void Trainer::BuildProfiles(int page) {
             return;
         }
         profile.reset();
+        profileNames_[static_cast<std::size_t>(profileClearSlot_)].clear();
+        RefreshProfileChoices();
         Notify(name + " cleared");
     });
+    menu_.AddChoice(page, "Rename", ProfileChoices(), &profileRenameSlot_, {}, [this] { RenameProfile(profileRenameSlot_); });
+    menu_.AddChoice(page, "Export", ProfileChoices(), &profileExportSlot_, {}, [this] { ExportProfile(profileExportSlot_); });
+    menu_.AddChoice(page, "Import", ProfileChoices(), &profileImportSlot_, {}, [this] { ImportProfile(profileImportSlot_); });
 }
 
 // One line under the menu for each option. Keys are "Page/Label".
@@ -1397,7 +1764,7 @@ void Trainer::AddHelp() {
         {"Spawner/Spawn with max performance", "New vehicles come with the best upgrades installed"},
         {"Spawner/Spawn inside", "Puts you in the driver's seat of each vehicle you spawn (off: it's left in front of you)"},
 
-        {"Weapons/Give all weapons", "Adds every weapon with plenty of ammo"},
+        {"Weapons/Give all weapons", "Fills every free place on your body (2 long guns, 2 handguns, a melee weapon, a throwable) with plenty of ammo"},
         {"Weapons/Remove all weapons", "Takes away every weapon you carry"},
         {"Weapons/Infinite ammo", "Your clip never runs out, so you never reload"},
         {"Weapons/Explosive ammo", "Bullets explode where they hit"},
@@ -1414,7 +1781,7 @@ void Trainer::AddHelp() {
         {"World/No traffic", "Keeps cars off the roads around you"},
         {"World/No pedestrians", "Keeps people off the streets around you"},
         {"World/Riot mode", "People on the streets fight each other"},
-        {"World/Clear area", "Removes nearby people and cars once"},
+        {"World/Clear area", "Removes nearby people and cars once (not you and yours, nor a story mission's)"},
         {"World/Atmosphere", "Weather and time of day for a mood. Select to apply"},
         {"World/Spawn animal", "Pick an animal, then Select to spawn it nearby"},
 
@@ -1435,6 +1802,7 @@ void Trainer::AddHelp() {
         {"Display/FPS counter", "Shows frames per second"},
         {"Display/Hide game HUD", "Hides the radar and the game's HUD"},
         {"Display/Help line", "Shows this line under the menu"},
+        {"Display/Turn all visuals off", "Turns off everything ViceX draws over the game: ESP, crosshair, monitors, speedometer, coordinates, FPS, waypoint marker"},
 
         {"Settings/Language", "The menu's language"},
         {"Settings/Accent colors", "Reactive follows the section you are in. Fixed uses one color"},
@@ -1442,13 +1810,15 @@ void Trainer::AddHelp() {
         {"Settings/Chase colors when wanted", "The menu flashes red and blue while police chase you"},
         {"Settings/Menu position", "Left or right edge of the screen"},
         {"Settings/Menu size", "How big the menu is on screen. Medium suits most screens"},
-        {"Settings/Menu style", "Obsidian is solid and easy to read. Hologram is see-through glass you can adjust"},
-        {"Settings/Animated logo", "A light traces the X in the menu's header now and then (Obsidian style)"},
+        {"Settings/Menu style", "Sidebar lists the sections beside their options. Aurora and Obsidian are one list, Hologram is glass"},
+        {"Settings/Animated logo", "A light traces the X in the menu's header once each time the menu opens"},
+        {"Settings/Reduce motion", "Nothing on the menu moves by itself: no slides, sweep, flicker or flashing police colors"},
         {"Settings/Open menu key", "Keyboard key that opens ViceX"},
-        {"Settings/Gamepad open", "Gamepad buttons that open ViceX; Off leaves the gamepad to the game"},
+        {"Settings/Gamepad open", "Gamepad buttons that open ViceX (LS + RS: press both sticks in); Off leaves the gamepad to the game"},
         {"Settings/Favorite shortcuts", "Run your first nine favorites without the menu, in the order they're listed"},
         {"Settings/Hologram", "Glass, tint, glow and effects of the Hologram menu style"},
         {"Settings/Profiles", "Save and load up to 3 sets of options"},
+        {"Settings/Shortcut keys", "The keys you gave to options: K on any option gives it one. Select takes away the one shown"},
         {"Settings/Reset to defaults", "Turns every option off. Locations, profiles and favorites stay"},
         {"Settings/About ViceX", "Shows the version you are running and the credits"},
 
@@ -1465,6 +1835,9 @@ void Trainer::AddHelp() {
         {"Profiles/Save to", "Pick a slot, then Select to save every option there"},
         {"Profiles/Load", "Pick a slot, then Select to switch to its options"},
         {"Profiles/Clear", "Pick a slot, then Select to empty it"},
+        {"Profiles/Rename", "Pick a slot, then Select to give it a name"},
+        {"Profiles/Export", "Pick a slot, then Select to write it to vicex\\profiles\\profile-1.ini (2, 3), to share it"},
+        {"Profiles/Import", "Pick a slot, then Select to read vicex\\profiles\\profile-1.ini (2, 3) into it"},
     };
     for (const auto& [key, help] : kHelp) menu_.SetHelp(key, help);
 }

@@ -1,5 +1,60 @@
 # Changelog
 
+## After 2.0.0
+
+- One repository: ViceX-Larp is now [ViceX](https://git.gtahub.st/Draco/ViceX), for VODKA, larp and darner. The old addresses still work. ViceX-darner is archived.
+
+## ViceX 2.0.0 (2026-12-18)
+
+A new menu, about 140 more options (383 in all), a simpler install and far less work on the game's thread. 1.2.1 never came out on its own: its changes are part of this version.
+
+**What has been tried in the game.** One session of about four hours in VODKA, without a crash, with God mode, Repair, Weather, Time, Infinite ammo, No reload, No recoil and Unlimited special ability. The fixes 1.2.0 tried in VODKA 0.6.3 are still here. **Most of the new options, and the last fixes (cutscenes, the stalls of 5 to 9 ms, VI:MP), haven't been tried in the game**, and nothing of 2.0 has been tried in larp or darner. Back up your saves first.
+
+### The menu
+
+- **Sidebar, the new default look**: sections on the left, the page on the right, lit by the section's colour. Aurora is new too; Obsidian and Hologram are still in Settings › Menu style.
+- **Drawn about 13 times faster** (Sidebar at 1080p: 13.4 ms a frame before, under 1 ms now), and a menu that doesn't change isn't drawn again.
+- **Search finds each pick of a list**, and places, items, weapons and clothes by name.
+- **K gives any option a key of its own** (Settings › Shortcut keys). It works with the menu closed.
+- **Named profiles**, exported and imported as files. Reduce motion. A hint the first time ViceX opens.
+- Every option has a help line, and one that can't run says why.
+
+### New options
+
+- **Player:** Animations (123 scenarios, or any by name), Training (Jason's and Lucia's strength, cardio and focus), Items (the game's own item list), Jump height, Jump forward, Explosive landing, Refill focus, Set cash, Set bank money, Lock cash, Lock bank money.
+- **Body and clothes:** Wardrobe (the game's clothing catalog, piece by piece), ten saved outfits, dressing other people, Wear their look, Play as another character, Swap character.
+- **Vehicles:** Parts, ten saved vehicles, Engine power, Brake power, Top speed boost, Grip, Fix tires, Refill nitrous, Police siren, Vehicle jump, Cruise around, the autopilot's speed and driving style, Spawn by name, a limit of spawned vehicles, Delete last and all spawned.
+- **Weapons:** No spread, No recoil, spread and crosshair bloom, Weapon by name, five loadouts that keep each weapon's parts, Remove all ammo, Drop current weapon. Aim assist is off by default and works on the story's people only.
+- **World:** Sandbox (Telekinesis, Gravity gun, Meteor shower, Tornado, Black hole, Zombies and more), One person (pick someone and choose from 18 actions), Objects (spawn, pick, attach, delete), Snow, Keep area clear.
+- **NPCs and police:** Recruit aimed person, Bodyguards attack aimed, Hold position, Bring bodyguards, a squad of three, Clear heat, Clear identification.
+- **Teleport:** Places by region, by kind or nearest, Undo last teleport. The landmarks come from gtadb.org's data of December 2026.
+- **Camera and display:** First person, Free camera with five saved places, Clean screen for recording, Reveal the map, Minimap zoom, Waypoint marker, ESP filters, Arrows to hostiles, Turn all visuals off. A Radio page.
+- **Missions:** Fail mission, Skip mission (every stage left, one every 3 seconds, at most 40).
+
+### Fixed
+
+- **FPS.** Every read of the game's memory took two system calls (4.7 µs); it now takes 8 ns. Checking that memory is there no longer stalls the game for 5 to 9 ms every few seconds. Criminal profile reads the stats in short slices, not in one stall of 2.2 s.
+- **Money is paid the game's own way**: cash up to the wallet's $20,000, the bank by deposit.
+- **Cutscenes.** Options that act at once wait until you're playing again.
+- **Criminal profile** no longer piles up writes when Freeze criminal record is on.
+- **Physique works**, on top of the character's own body, with a new Max muscle build.
+- **Two copies of ViceX in one game:** the second one stays idle.
+- **Gamepad:** Settings › Gamepad open has LS + RS (both sticks pressed in).
+
+### Installing
+
+- **`install.bat` replaces the launcher.** One zip for VODKA, larp and darner: extract it, run `install.bat`, choose your build. It checks every file, keeps your options and saves what it replaces. `install.bat /restore` goes back and `/remove` uninstalls.
+- **`update.bat`** looks for a new version on GTA Hub and downloads it only when you say yes.
+- The old launcher doesn't offer this version. Close it before you install.
+- **VI:MP:** ViceX stays idle in a game started by VI:MP. It's a story mode trainer.
+- ViceX has a license of its own, in English and Spanish: [LICENSE](LICENSE).
+
+## ViceX 1.2.1 (not released: part of 2.0.0)
+
+- **Missions › Skip mission.** Skips every stage left, one every 3 seconds, as the game's own stage skip does, until the game says no mission is running (at most 40 skips). Asked by a player who had to press Skip stage seven times.
+- **Body and clothes › Physique works.** It set the body's "expressions", which changed nothing you could see. It now sets the game's body controls (fat and muscle of each body part) through the game's own setter, on top of the character's own body, and keeps them when the game puts its own back; Game's own puts the character's own back. How the controls are found comes from the research of KLVS and Z-ROX, through the Modmee Character Editor. New build **Max muscle**: as little fat as the game allows and every muscle at its highest.
+- **Settings › Gamepad open: LS + RS.** The menu can open by pressing both sticks in. The default, RB + D-pad right, is also the character switch in darner, larp and Vodka, so a player switching character opened the menu instead (reported by a player). A gamepad that was set to Off stays Off. Not tried with a gamepad in the game yet.
+
 ## ViceX 1.2.0 and launcher 2.2.0 (2026-12-12)
 
 Fixes and updates for darner's and larp's December releases (darner 2026.12.08 to 2026.12.11, larp 1.3.0 to 1.3.1), and VODKA as a third host. The launcher's version goes to 2.2.0: it changed a lot since 2.1.1 (the VODKA page, darner's new layouts, the crash report), and installed launchers only update to a higher version.

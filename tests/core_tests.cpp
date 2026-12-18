@@ -2,6 +2,7 @@
 // Build and run with CMake: `ctest --test-dir build -C Release`.
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -17,6 +18,8 @@
 #include "core/PadInput.h"
 #include "core/Settings.h"
 #include "core/Trainer.h"
+#include "gta6/OverlayFrame.h"
+#include "gta6/SafeStart.h"
 #include "gta6/Relationship.h"
 #include "gta6/Temperament.h"
 
@@ -81,6 +84,20 @@ public:
     std::vector<GamePage> ownPages;        // pages only this "game" has
     std::vector<GamePage> GamePages() override { return ownPages; }
     std::vector<GameOption> GameOptions() override { return ownOptions; }
+    std::vector<Found> lists;  // what FindInLists looks through
+    std::vector<std::uint64_t> usedFound;
+    void PrepareSearch() override { ++calls["PrepareSearch"]; }
+    std::vector<Found> FindInLists(const std::function<bool(const std::string&)>& matches, std::size_t most) override {
+        std::vector<Found> found;
+        for (const auto& thing : lists) {
+            if (found.size() < most && matches(thing.label)) found.push_back(thing);
+        }
+        return found;
+    }
+    std::string UseFound(const Found& found) override {
+        usedFound.push_back(found.id);
+        return "Used it";
+    }
     void SetGameOption(const std::string& key, bool on) override { Set("Game:" + key, on); }
     std::string UseGameOption(const std::string& key, int value) override {
         used.emplace_back(key, value);
@@ -108,6 +125,8 @@ public:
 
     void Clear() {
         labels.clear();
+        frameCalls.clear();
+        drawn.clear();
         icons.clear();
         glowAt.clear();
     }
@@ -137,23 +156,34 @@ public:
         return it != flags.end() && it->second;
     }
 
-    void DrawBox(float, float, float, float, brand::Rgba) override {}
-    void DrawLabel(const std::string& text, float x, float, float scale, brand::Rgba, TextAlign align,
+    // Every drawing call since the last Clear(), with its arguments.
+    std::string frameCalls;
+    void Record(const char* what, float x, float y, float w, float h, brand::Rgba c, const std::string& text = {}) {
+        char line[160];
+        std::snprintf(line, sizeof line, "%s %.5f %.5f %.5f %.5f %d %d %d %d ", what, x, y, w, h, c.r, c.g, c.b, c.a);
+        frameCalls += line + text + "\n";
+    }
+    void DrawBox(float x, float y, float w, float h, brand::Rgba c) override { Record("box", x, y, w, h, c); }
+    void DrawLabel(const std::string& text, float x, float y, float scale, brand::Rgba c, TextAlign align,
                    float rightEdge) override {
+        Record("label", x, y, scale, rightEdge, c, text);
         labels.push_back(text);
         // Where it starts and where it may end (left-aligned text is cut at its right edge).
         const float width = MeasureLabel(text, scale);
         const float left = align == TextAlign::Right ? rightEdge - width : align == TextAlign::Center ? x - width / 2 : x;
         const float right = align == TextAlign::Left && rightEdge > x ? std::min(x + width, rightEdge) : left + width;
         spans[text] = {left, right};
+        drawn.push_back({text, {left, right}});
     }
     float AspectRatio() override { return aspect; }
     float aspect = 16.0f / 9.0f;
     std::map<std::string, std::pair<float, float>> spans;  // each label's left and right, as last drawn
+    std::vector<std::pair<std::string, std::pair<float, float>>> drawn;  // every label's, since the last Clear()
     float MeasureLabel(const std::string& text, float scale) override {
         return static_cast<float>(text.size()) * 0.006f * scale / 0.35f;
     }
-    void DrawIcon(Icon icon, float x, float y, float w, float h, brand::Rgba) override {
+    void DrawIcon(Icon icon, float x, float y, float w, float h, brand::Rgba c) override {
+        Record("icon", x, y, w, h, c, std::to_string(static_cast<int>(icon)));
         ++icons[icon];
         if (icon == Icon::Glow) glowAt.emplace_back(x + w / 2.0f, y + h / 2.0f);
         if (icon == Icon::Mark) markAt = {x, y, w, h};
@@ -179,6 +209,8 @@ public:
     void SetPlayerInvincible(bool on) override { Set("Invincible", on); }
     bool inPlay = true;  // false: a save is loading
     bool InPlay() override { return inPlay; }
+    bool inScene = false;  // true: a cutscene
+    bool InScene() override { return inScene; }
     int WantedLevel() override { return wantedLevel; }
     void SetWantedLevel(int level) override { wantedLevel = level; }
     void ClearWantedLevel() override { wantedLevel = 0; }
@@ -336,6 +368,17 @@ public:
         storage = text;
         ++saves;
     }
+    std::map<std::string, std::string> profileFiles;  // vicex\profiles, by file name
+    bool ReadProfileFile(const std::string& name, std::string& text) override {
+        const auto it = profileFiles.find(name);
+        if (it == profileFiles.end()) return false;
+        text = it->second;
+        return true;
+    }
+    bool WriteProfileFile(const std::string& name, const std::string& text) override {
+        profileFiles[name] = text;
+        return true;
+    }
 
 private:
     void Set(const std::string& name, bool on) {
@@ -357,13 +400,17 @@ constexpr int kMain = 0, kPlayer = 1, kVehicles = 2, kWorld = 4, kTeleport = 5, 
               kHologram = 10, kFavorites = 12, kRecent = 13, kProfiles = 14;
 // Rows of Settings.
 enum SettingsRow {
-    kLanguageRow, kAccentModeRow, kFixedColorRow, kChaseRow, kMenuPositionRow, kMenuSizeRow, kMenuStyleRow, kAnimatedLogoRow, kOpenKeyRow,
-    kPadOpenRow, kFavoriteKeysRow, kHologramRow, kProfilesRow,
+    kLanguageRow, kAccentModeRow, kFixedColorRow, kChaseRow, kMenuPositionRow, kMenuSizeRow, kMenuStyleRow, kAnimatedLogoRow, kReduceMotionRow, kOpenKeyRow,
+    kPadOpenRow, kFavoriteKeysRow, kShortcutKeysRow, kHologramRow, kProfilesRow,
     kResetRow, kAboutRow
 };
 
 struct Fixture {
-    explicit Fixture(std::string savedSettings = {}, std::vector<GameOption> own = {}, std::vector<GamePage> pages = {})
+    // The default: a player who has seen the first-run hint (FirstRunHintOnce
+    // starts from nothing).
+    // Most groups check Obsidian's drawing, so it is picked here; SidebarIsTheDefault checks the default.
+    explicit Fixture(std::string savedSettings = "menu.open_hint_shown=1\nmenu.style=0\nmenu.style_sidebar=1\n", std::vector<GameOption> own = {},
+                     std::vector<GamePage> pages = {})
         : game(std::move(savedSettings), std::move(own), std::move(pages)), trainer(game) {}
 
     FakeGame game;
@@ -591,38 +638,35 @@ void ObsidianHeaderAndNeon() {
     CHECK(f.game.icons[Icon::CornerTopLeft] >= 1);  // the selection pill is rounded
     CHECK(f.game.icons[Icon::CornerBottomLeft] >= 2);  // and so are the panel and the pill
 
-    // The light traces the X's whole outline, starting at its top-left
-    // corner each time, then rests.
+    // Each time the menu opens, the light traces the X's whole outline once,
+    // from its top-left corner, then stays off: a menu left open draws the
+    // same frame again, which the overlay skips (no cost to the game's FPS).
+    f.Press(Action::ToggleMenu);
+    f.Frame(800);
+    f.Press(Action::ToggleMenu);
+    f.Frame(40);
+    CHECK(!f.game.glowAt.empty());
+    const std::pair<float, float> start = f.game.glowAt.empty() ? std::pair<float, float>{} : f.game.glowAt.front();
     float minX = 1.0f, maxX = 0.0f, minY = 1.0f, maxY = 0.0f;
-    std::vector<std::pair<float, float>> starts;  // the head, when the light comes back on
-    bool wasLit = true;
-    bool rested = false;
+    bool rested = false, relit = false;
     for (int t = 0; t < 9000; t += 40) {
-        f.Frame(40);
         const int glows = f.game.icons[Icon::Glow];
         CHECK(glows <= 32);  // two per dot, well within a game's usual limit of 64 per image
-        if (glows == 0) {
-            rested = true;
-            wasLit = false;
-            continue;
-        }
-        if (!wasLit) starts.push_back(f.game.glowAt.front());
-        wasLit = true;
+        if (glows == 0) rested = true;
+        if (glows > 0 && rested) relit = true;
         for (const auto& [gx, gy] : f.game.glowAt) {
             minX = std::min(minX, gx);
             maxX = std::max(maxX, gx);
             minY = std::min(minY, gy);
             maxY = std::max(maxY, gy);
         }
+        f.Frame(40);
     }
-    CHECK(rested);
-    CHECK(!starts.empty());
+    CHECK(rested && !relit);
     const float size = f.menu().scale;  // Settings > Menu size
     CHECK(maxX - minX > 0.03f * size && maxY - minY > 0.04f * size);  // all the way round the X
-    for (const auto& [sx, sy] : starts) {
-        CHECK(sx < minX + (maxX - minX) * 0.3f);  // top left
-        CHECK(sy < minY + (maxY - minY) * 0.2f);
-    }
+    CHECK(start.first < minX + (maxX - minX) * 0.3f);  // top left
+    CHECK(start.second < minY + (maxY - minY) * 0.2f);
 
     // Settings > Animated logo turns it off.
     f.Go(kSettingsRow, kAnimatedLogoRow);
@@ -685,6 +729,71 @@ void MenuStyleIsASetting() {
     CHECK(restarted.menu().look == MenuLook::Hologram);
 }
 
+// V2: Aurora is the default look, and Obsidian saved as the old default moves to it once.
+void SidebarIsTheDefault() {
+    Fixture fresh("");
+    fresh.Frame();
+    CHECK(fresh.menu().look == MenuLook::Sidebar);
+
+    // The old defaults move to Sidebar once: Obsidian from before V2, Aurora from V2 in the making.
+    Fixture old("menu.open_hint_shown=1\nmenu.open_key=0\nmenu.style=0\n");
+    old.Frame();
+    CHECK(old.menu().look == MenuLook::Sidebar);
+    old.Go(kSettingsRow, kMenuStyleRow);
+    old.Press(Action::Left, 3);  // back to Obsidian, on purpose: a choice row still changes
+    old.Frame(1500);
+    CHECK(old.menu().look == MenuLook::Obsidian);
+    CHECK(old.game.storage.find("menu.style_sidebar=") != std::string::npos);
+    Fixture again(old.game.storage);
+    again.Frame();
+    CHECK(again.menu().look == MenuLook::Obsidian);  // a choice now, so it stays
+
+    Fixture auroraDefault("menu.open_hint_shown=1\nmenu.style=2\nmenu.style_aurora=1\n");
+    auroraDefault.Frame();
+    CHECK(auroraDefault.menu().look == MenuLook::Sidebar);
+    Fixture auroraChosen("menu.open_hint_shown=1\nmenu.style=2\nmenu.style_aurora=1\nmenu.style_sidebar=1\n");
+    auroraChosen.Frame();
+    CHECK(auroraChosen.menu().look == MenuLook::Aurora);
+    Fixture obsidianChosen("menu.open_hint_shown=1\nmenu.style=0\nmenu.style_aurora=1\n");
+    obsidianChosen.Frame();
+    CHECK(obsidianChosen.menu().look == MenuLook::Obsidian);
+    Fixture hologram("menu.open_hint_shown=1\nmenu.style=1\n");
+    hologram.Frame();
+    CHECK(hologram.menu().look == MenuLook::Hologram);
+
+    // On the main menu the sidebar has the focus: its headings, the selected
+    // section's options beside it, and a card about the section.
+    Fixture f("");
+    f.Press(Action::ToggleMenu);
+    while (f.menu().SelectedIndex() != kPlayerRow) f.Press(Action::Down);
+    f.Frame(600);
+    CHECK(f.game.Drew("Quick access") && f.game.Drew("You") && f.game.Drew("World") && f.game.Drew("ViceX"));
+    CHECK(f.game.Drew("Settings"));  // every section, at once
+    const Page& player = f.menu().GetPage(kPlayer);
+    CHECK(f.game.Drew(player.items[0].label));  // a preview of Player's options
+    CHECK(f.game.Drew(std::to_string(player.items.size()) + " options"));
+    CHECK(f.game.Drew("Enter") && f.game.Drew("Back"));
+
+    // Right opens a section and Left goes back to the sidebar.
+    f.Press(Action::Right);
+    CHECK(f.menu().CurrentPageId() == kPlayer);
+    f.Frame(600);
+    CHECK(f.game.Drew("1 / " + std::to_string(player.items.size())));
+    const MenuItem* selected = f.menu().SelectedItem();
+    CHECK(selected != nullptr && f.game.DrewStartingWith(selected->help.substr(0, 12)));
+    f.Press(Action::Left);
+    CHECK(f.menu().CurrentPageId() == kMain);
+    CHECK(f.menu().SelectedIndex() == kPlayerRow);
+    f.Press(Action::Left);  // nowhere further back: the menu stays open
+    CHECK(f.menu().IsOpen() && f.menu().CurrentPageId() == kMain);
+
+    // Long pages scroll in the list, and the last row comes into view.
+    f.Go(kSettingsRow);
+    f.Press(Action::Up);  // wraps to the last row
+    f.Frame(600);
+    CHECK(f.game.Drew("About ViceX"));
+}
+
 void MissingImagesFallBack() {
     Fixture f;
     f.game.imagesMissing = true;
@@ -697,7 +806,7 @@ void MissingImagesFallBack() {
 
 void LongPagesScroll() {
     Fixture f;
-    f.Go(kSettingsRow);  // 15 rows, more than fit
+    f.Go(kSettingsRow);  // 16 rows, more than fit
     f.Frame(500);
     CHECK(f.game.Drew("Language"));
     CHECK(!f.game.Drew("About ViceX"));  // below the fold
@@ -705,7 +814,7 @@ void LongPagesScroll() {
     f.Frame(500);
     CHECK(f.game.Drew("About ViceX"));
     CHECK(!f.game.Drew("Language"));
-    CHECK(f.game.Drew("15 / 15"));
+    CHECK(f.game.Drew("17 / 17"));
 }
 
 // ---------- Search ----------
@@ -734,9 +843,8 @@ void SearchMatchesOptionsInsideChoices() {
     f.game.typedText = "seagull";
     f.Go(kSearchRow);
     f.Frame(500);
-    CHECK(f.game.Drew("Spawn animal"));
-    CHECK(f.game.Drew("Seagull"));  // the matching option is already picked
-    CHECK(f.game.icons[Icon::ArrowLeft] == 1);  // arrows only on the selected choice
+    CHECK(f.game.Drew("Spawn animal: Seagull"));  // a row of its own
+    CHECK(f.game.icons[Icon::ArrowLeft] == 0);    // nothing to pick: Select does it
     f.Press(Action::Select);
     f.Frame();
     CHECK(f.game.Drew("Seagull spawned"));
@@ -749,6 +857,47 @@ void SearchMatchesOptionsInsideChoices() {
     CHECK(g.game.Drew("Car B"));
     g.Press(Action::Select);
     CHECK(!g.game.spawned.empty() && g.game.spawned.back() == "car_b");
+}
+
+void SearchShowsEveryPickAndTheGamesLists() {
+    // Each pick that matches is a row, whatever else is picked in its list.
+    Menu menu;
+    const int main = menu.AddPage("Main menu", brand::kAccent);
+    const int results = menu.AddPage("Search", brand::kAccent);
+    menu.EnableSearch(results);
+    int pick = 2, speed = 0;
+    std::vector<int> ran;
+    menu.AddChoice(main, "Weather", {"Light rain", "Clear", "Heavy rain"}, &pick, {}, [&] { ran.push_back(pick); });
+    menu.AddChoice(main, "Wipers", {"Off", "In the rain"}, &speed, [&](int) { ran.push_back(-1); });  // works as it moves
+    CHECK(menu.ShowSearchResults("RAIN", 0.0) == 3);
+    const auto& rows = menu.GetPage(results).items;
+    CHECK(rows.size() == 3 && rows[0].label == "Weather: Light rain" && rows[1].label == "Weather: Heavy rain");
+    CHECK(rows[2].label == "Wipers" && speed == 0 && ran.empty());  // shown as it is, nothing moved
+    rows[0].onSelect();
+    CHECK(pick == 0 && ran == std::vector<int>{0});
+    // Every word, in any order; and the list may have changed since.
+    CHECK(menu.ShowSearchResults("rain weather heavy", 0.0) == 1);
+    const auto late = menu.GetPage(results).items[0].onSelect;
+    menu.SetChoices("Main menu/Weather", {"Snow"});
+    late();
+    CHECK(ran.size() == 1);
+    CHECK(!Menu::Matcher("  ")("anything"));
+
+    // What only the game knows comes after the menu's own rows.
+    Fixture f;
+    f.game.lists = {{"Place: Old pier", "Select takes you there", 1, 7}, {"Item: Pier ticket", "Select gives you one", 2, 9}};
+    f.game.typedText = "pier";
+    f.Go(kSearchRow);
+    f.Frame(500);
+    CHECK(f.game.Calls("PrepareSearch") == 1);
+    CHECK(f.game.Drew("Place: Old pier") && f.game.Drew("Item: Pier ticket"));
+    f.Press(Action::Down);
+    f.Press(Action::Select);
+    f.Frame();
+    CHECK(f.game.usedFound == std::vector<std::uint64_t>{9});
+    CHECK(f.game.Drew("Used it"));
+    f.Press(Action::Favorite);  // it isn't an option of the menu's
+    CHECK(f.menu().Favorites().empty());
 }
 
 void SearchWithoutMatchesOrCancelled() {
@@ -809,10 +958,40 @@ void HidesWhatTheGameCantDo() {
     CHECK(menu.CurrentPageId() == kSearch);
     CHECK(!HasItem(menu, kSearch, "Player/Super jump"));
 
-    // A finished adapter keeps everything.
+    // Settings > Not available here says what's missing and why (REQ-UX-002).
+    const MenuItem* why = nullptr;
+    int whyPage = -1;
+    for (int p = 0; p < menu.PageCount(); ++p) {
+        if (menu.GetPage(p).title != "Not available here") continue;
+        whyPage = p;
+        for (const auto& item : menu.GetPage(p).items) {
+            if (item.label == "Super jump") why = &item;
+        }
+    }
+    CHECK(why != nullptr && why->help == "The game code it needs wasn't found in this game build");
+    CHECK(why != nullptr && !why->searchable);  // not a favorite or a search result
+    CHECK(whyPage >= 0 && menu.GetPage(whyPage).items.size() == 4);  // the three Partner options and Super jump
+    CHECK(HasItem(menu, kAnyPage, "Settings/Not available here"));
+
+    // A finished adapter keeps everything, and has no such page.
     Fixture full;
     CHECK(HasItem(full.menu(), kMain, "Main menu/Partner"));
     CHECK(HasItem(full.menu(), kAnyPage, "Player/Super jump"));
+    CHECK(!HasItem(full.menu(), kAnyPage, "Settings/Not available here"));
+}
+
+// REQ-UX-001: every option says what it does, in the help line under the menu.
+void EveryOptionHasHelp() {
+    Fixture f;
+    std::vector<std::string> missing;
+    for (int p = 0; p < f.menu().PageCount(); ++p) {
+        if (f.menu().IsDynamicPage(p)) continue;
+        for (const auto& item : f.menu().GetPage(p).items) {
+            if (item.help.empty()) missing.push_back(item.key);
+        }
+    }
+    for (const auto& key : missing) std::printf("  no help line: %s\n", key.c_str());
+    CHECK(missing.empty());
 }
 
 // ---------- GTA VI themed features ----------
@@ -866,11 +1045,11 @@ void AtmosphereAndWildlife() {
 void CashAndBreath() {
     Fixture f;
     f.GoKey("Player/Add cash");
-    f.Press(Action::Right);  // $100,000
+    f.Press(Action::Right);  // $5,000 (the game holds $20,000 at most)
     f.Press(Action::Select);
-    CHECK(f.game.cash == 100000);
+    CHECK(f.game.cash == 5000);
     f.Frame();
-    CHECK(f.game.Drew("Added $100,000"));
+    CHECK(f.game.Drew("Added $5,000"));
     f.game.hasWallet = false;
     f.Press(Action::Select);
     f.Frame();
@@ -974,6 +1153,42 @@ void TogglesWaitWhileLoading() {
     f.game.inPlay = true;     // playing again
     f.Frame();
     CHECK(f.game.Calls("Invincible") == before + 1);
+}
+
+// REQ-REL-004: an action that changes the game is refused while it loads.
+void ActionsWaitWhileLoading() {
+    Fixture f;
+    f.game.inPlay = false;  // a save loads
+    f.GoKey("Player/Heal and armor");
+    f.Press(Action::Select);
+    f.Frame();
+    CHECK(f.game.Calls("Heal") == 0);
+    CHECK(f.game.AnnouncedContaining("Not while the game is loading"));
+    f.game.inPlay = true;
+    f.Press(Action::Select);
+    f.Frame();
+    CHECK(f.game.Calls("Heal") == 1);
+}
+
+// D-004: an action is refused in a cutscene; what's left on stays on.
+void ActionsWaitInCutscenes() {
+    Fixture f;
+    f.Go(kPlayerRow);
+    f.Press(Action::Select);  // God mode on
+    f.Frame();
+    f.game.inScene = true;
+    const int before = f.game.Calls("Invincible");
+    f.Frame();
+    CHECK(f.game.Calls("Invincible") == before + 1);
+    f.GoKey("Player/Heal and armor");
+    f.Press(Action::Select);
+    f.Frame();
+    CHECK(f.game.Calls("Heal") == 0);
+    CHECK(f.game.AnnouncedContaining("Not during a cutscene"));
+    f.game.inScene = false;
+    f.Press(Action::Select);
+    f.Frame();
+    CHECK(f.game.Calls("Heal") == 1);
 }
 
 void PlayerFeatures() {
@@ -1332,7 +1547,7 @@ void OverlaysDraw() {
 
 void SavedSpotsRejectImpossiblePlaces() {
     // A shared settings.ini can't send the player to nowhere.
-    Fixture f("teleport.slot1=nan,1,2\nteleport.slot2=1e30,0,0\nteleport.slot3=inf,-inf,0\n"
+    Fixture f("menu.open_hint_shown=1\nteleport.slot1=nan,1,2\nteleport.slot2=1e30,0,0\nteleport.slot3=inf,-inf,0\n"
               "teleport.slot4=10.5,-20.25,30\nteleport.slot5=1,2\n");
     for (int slot = 0; slot < 5; ++slot) {
         f.GoKey("Teleport/Go to location");  // the slot picked last time stays picked
@@ -1516,6 +1731,63 @@ void ProfilesSaveAndLoad() {
     CHECK(restarted.game.storage.find("profile.1.") == std::string::npos);
 }
 
+// REQ-UX-004: profiles get names and travel as files.
+void ProfilesHaveNamesAndFiles() {
+    enum { kSaveTo, kLoad, kClear, kRename, kExport, kImport };
+    Fixture f;
+    f.Go(kPlayerRow);
+    f.Press(Action::Select);  // God mode on
+    f.Go(kSettingsRow, kProfilesRow);
+    f.Press(Action::Select);
+    f.Press(Action::Select);  // Save to profile 1
+    f.Press(Action::Down, kRename - kSaveTo);
+    f.game.answerText = true;
+    f.game.typedText = "  Driving = fast\n";
+    f.Press(Action::Select);
+    f.Frame(100);
+    CHECK(f.game.Drew("Profile 1 is now Driving fast"));
+    f.Press(Action::Down);    // Export profile 1
+    f.Press(Action::Select);
+    f.Frame(100);
+    CHECK(f.game.Drew("Saved vicex\\profiles\\profile-1.ini"));
+    const std::string file = f.game.profileFiles["profile-1.ini"];
+    CHECK(file.find("player.god_mode=true") != std::string::npos);
+    CHECK(file.find("profile.name=Driving fast") != std::string::npos);
+    CHECK(file.find("menu.open_key") == std::string::npos);  // the keyboard and pad aren't part of it
+    f.Press(Action::Right);   // profile 2 is empty: nothing to export
+    f.Press(Action::Select);
+    f.Frame(100);
+    CHECK(f.game.Drew("Profile 2 is empty"));
+    f.Frame(1100);
+    CHECK(f.game.storage.find("profile.1.name=Driving fast") != std::string::npos);
+
+    // Another player's ViceX: import into profile 1, then load it.
+    Fixture g;
+    g.game.profileFiles["profile-1.ini"] = file + "menu.open_key=3\n";
+    g.Go(kSettingsRow, kProfilesRow);
+    g.Press(Action::Select);
+    g.Press(Action::Down, kImport - kSaveTo);
+    g.Press(Action::Select);
+    g.Frame(100);
+    CHECK(g.game.Drew("Profile 1 imported: Load uses it"));
+    CHECK(g.menu().SelectedItem() != nullptr && g.menu().SelectedItem()->options.at(0) == "Profile 1: Driving fast");
+    g.Press(Action::Up, kImport - kLoad);
+    g.Press(Action::Select);  // Load profile 1
+    g.Frame(100);
+    CHECK(g.game.Flag("Invincible"));
+    CHECK(g.trainer.OpenKeyName() == "F4");  // not taken from the file
+    g.Press(Action::Down, kImport - kLoad);
+    g.Press(Action::Right);   // profile 2: no file
+    g.Press(Action::Select);
+    g.Frame(100);
+    CHECK(g.game.DrewStartingWith("Put profile-2.ini in vicex\\profiles"));  // on two lines
+    Fixture restarted(f.game.storage);
+    restarted.Go(kSettingsRow, kProfilesRow);
+    restarted.Press(Action::Select);
+    CHECK(restarted.menu().SelectedItem() != nullptr &&
+          restarted.menu().SelectedItem()->options.at(0) == "Profile 1: Driving fast");
+}
+
 void OpenKeyIsConfigurable() {
     Fixture f;
     CHECK(f.trainer.OpenKeyName() == "F4");  // darner and larp use F5
@@ -1536,6 +1808,112 @@ void OpenKeyIsConfigurable() {
     restarted.Frame(100);
     CHECK(!restarted.game.DrewStartingWith("The menu now opens with F4"));
     CHECK(Trainer::OpenKeyNames().size() == 10);
+}
+
+// REQ-UX-005: a new ViceX says how to open it, once, when the game is in play.
+void FirstRunHintOnce() {
+    Fixture fresh("");
+    fresh.game.inPlay = false;  // still loading: not yet
+    fresh.Frame(100);
+    CHECK(!fresh.game.DrewStartingWith("ViceX is ready"));
+    fresh.game.inPlay = true;
+    fresh.Frame(100);
+    CHECK(fresh.game.DrewStartingWith("ViceX is ready: press F4"));
+    fresh.Frame(5000);  // longer than an ordinary notice
+    CHECK(fresh.game.DrewStartingWith("ViceX is ready: press F4"));
+    fresh.Frame(5000);
+    CHECK(!fresh.game.DrewStartingWith("ViceX is ready"));
+    CHECK(fresh.game.storage.find("menu.open_hint_shown=") != std::string::npos);
+    Fixture again(fresh.game.storage);
+    again.Frame(100);
+    CHECK(!again.game.DrewStartingWith("ViceX is ready"));
+    // Someone who used ViceX before the hint existed: no hint.
+    Fixture old("menu.open_key=0\n");
+    old.Frame(100);
+    CHECK(!old.game.DrewStartingWith("ViceX is ready"));
+}
+
+// REQ-UX-006: Reduce motion stills the menu without changing the player's own choices.
+// The menu mustn't cost the game frames while nobody touches it: once open
+// and settled, every look draws exactly the same frame again, which the
+// overlay then doesn't draw at all (Overlay's PresentGate). A light or band
+// that loops forever would redraw the menu every frame.
+void MenuIsStillWhenLeftOpen() {
+    for (int look = 0; look < 4; ++look) {
+        Fixture f("menu.open_hint_shown=1\nmenu.style=" + std::to_string(look) + "\nmenu.style_aurora=1\nmenu.style_sidebar=1\n");
+        f.Press(Action::ToggleMenu);
+        for (int i = 0; i < 400; ++i) f.Frame(16);  // about 6 s at the game's pace: every opening effect is over
+        const std::string first = f.game.frameCalls;
+        CHECK(!first.empty());
+        bool same = true;
+        for (int i = 0; i < 240 && same; ++i) {
+            f.Frame(16);
+            same = f.game.frameCalls == first;
+        }
+        CHECK(same);
+        if (!same) {
+            // The first call that differs, to say what keeps moving.
+            const std::string now = f.game.frameCalls;
+            std::size_t at = 0;
+            while (at < now.size() && at < first.size() && now[at] == first[at]) ++at;
+            const std::size_t line = first.rfind('\n', at) == std::string::npos ? 0 : first.rfind('\n', at) + 1;
+            std::printf("    look %d keeps changing: %s\n    now: %s\n", look, first.substr(line, first.find('\n', line) - line).c_str(),
+                        now.substr(line, now.find('\n', line) - line).c_str());
+        }
+    }
+}
+
+void ReduceMotionStillsTheMenu() {
+    Fixture f("menu.open_hint_shown=1\nmenu.reduce_motion=1\n");
+    f.Frame();
+    CHECK(f.menu().reduceMotion && !f.menu().neon);
+    CHECK(!f.menu().style.sweep && !f.menu().style.flicker);
+    Fixture moving;
+    moving.Frame();
+    CHECK(!moving.menu().reduceMotion && moving.menu().neon && moving.menu().style.sweep);
+    Menu menu;
+    menu.chase = true;
+    menu.reduceMotion = true;
+    const brand::Rgba a = menu.TargetAccent(0), b = menu.TargetAccent(brand::kChaseFlashMs + 1.0);
+    CHECK(a.r == b.r && a.g == b.g && a.b == b.b);  // steady, not flashing
+    menu.reduceMotion = false;
+    const brand::Rgba c = menu.TargetAccent(brand::kChaseFlashMs + 1.0);
+    CHECK(a.r != c.r || a.b != c.b);
+}
+
+// REQ-UX-007: every palette the player can pick stays readable over the
+// panel: text 4.5:1, accents, tints and marks 3:1 at least (WCAG).
+void ThemesStayReadable() {
+    using brand::ContrastRatio;
+    const brand::Rgba panel = brand::kObsidianPanel;
+    CHECK(ContrastRatio(brand::kText, panel) >= 4.5);
+    CHECK(ContrastRatio(brand::kObsidianLabel, panel) >= 4.5);
+    CHECK(ContrastRatio(brand::kObsidianValue, panel) >= 4.5);
+    CHECK(ContrastRatio(brand::kObsidianHelp, panel) >= 4.5);
+    CHECK(ContrastRatio(brand::kObsidianArrow, panel) >= 3.0);
+    // Reactive accents: one per section, and police chase.
+    for (const brand::Rgba c : {brand::kPlayer, brand::kVehicles, brand::kWeapons, brand::kWorld, brand::kTeleport,
+                                brand::kFavorites, brand::kRecent, brand::kPartner, brand::kDisplay, brand::kSettings,
+                                brand::kChaseRed, brand::kChaseBlue}) {
+        CHECK(ContrastRatio(c, panel) >= 3.0);
+    }
+    // Every Fixed color and hologram tint, as the menu gets them from Settings.
+    Fixture f;
+    f.Go(kSettingsRow, kFixedColorRow);
+    for (int i = 0; i < 5; ++i) {
+        f.Frame();
+        CHECK(ContrastRatio(f.menu().fixedAccent, panel) >= 3.0);
+        f.Press(Action::Right);
+    }
+    f.Go(kSettingsRow, kHologramRow);
+    f.Press(Action::Select);
+    f.Press(Action::Down);  // Tint
+    for (int i = 0; i < 6; ++i) {
+        f.Frame();
+        CHECK(ContrastRatio(f.menu().style.tint, brand::Rgba{brand::kGlass.r, brand::kGlass.g, brand::kGlass.b, 255}) >= 3.0);
+        f.Press(Action::Right);
+    }
+    CHECK(brand::ContrastRatio({0, 0, 0, 255}, {255, 255, 255, 255}) > 20.9);
 }
 
 void OldF5MovesToF4Once() {
@@ -1568,7 +1946,19 @@ void GamepadComboIsConfigurable() {
     f.Frame(100);
     CHECK(f.game.DrewStartingWith("On a gamepad the menu now opens"));
     f.Press(Action::Right);
+    CHECK(f.trainer.PadOpenCombo() == PadOpen::LsRs);
+    f.Press(Action::Right);
     CHECK(f.trainer.PadOpenCombo() == PadOpen::Off);
+
+    // Off saved before LS + RS took its place stays Off, once; a 2 saved
+    // after that is LS + RS.
+    Fixture oldOff("menu.pad_open=2\n");
+    CHECK(oldOff.trainer.PadOpenCombo() == PadOpen::Off);
+    oldOff.Frame(1100);
+    Fixture oldOffAgain(oldOff.game.storage);
+    CHECK(oldOffAgain.trainer.PadOpenCombo() == PadOpen::Off);
+    Fixture sticks("menu.pad_open=2\nmenu.pad_open_sticks=true\n");
+    CHECK(sticks.trainer.PadOpenCombo() == PadOpen::LsRs);
 
     // Kept by Reset and a restart, and not part of a profile.
     f.Go(kSettingsRow, kResetRow);
@@ -1577,7 +1967,7 @@ void GamepadComboIsConfigurable() {
     f.Frame(1100);
     Fixture restarted(f.game.storage);
     CHECK(restarted.trainer.PadOpenCombo() == PadOpen::Off);
-    Fixture profiled("menu.pad_open=1\nprofile.1.menu.pad_open=2\nprofile.1.player.god_mode=true\n");
+    Fixture profiled("menu.open_hint_shown=1\nmenu.pad_open=1\nprofile.1.menu.pad_open=2\nprofile.1.player.god_mode=true\n");
     profiled.Go(kSettingsRow, kProfilesRow);
     profiled.Press(Action::Select);
     profiled.Press(Action::Down);    // Load
@@ -1625,6 +2015,84 @@ void FavoriteShortcutsRunFavorites() {
     CHECK(f.trainer.FavoriteShortcuts() == Trainer::FavoriteKeys::Ctrl);
     f.Frame(1100);
     CHECK(f.game.storage.find("menu.favorite_keys=1") != std::string::npos);
+}
+
+void AnyOptionCanHaveAKey() {
+    Fixture f("menu.open_hint_shown=1\nmenu.style=0\nmenu.style_sidebar=1\nmenu.shortcuts=F9=Player/Fast run|XX=Player/God mode|F9=Player/God mode\n");
+    CHECK(f.trainer.Shortcuts().size() == 1);  // no such key, and one already taken, are left out
+    f.Go(kPlayerRow);  // God mode
+    CHECK(!f.trainer.WaitingForKey());
+    f.Press(Action::Shortcut);
+    CHECK(f.trainer.WaitingForKey());
+    f.trainer.PickKey(f.trainer.OpenKeyName(), 10.0);  // opens the menu: still waiting
+    CHECK(f.trainer.WaitingForKey());
+    f.trainer.PickKey("F7", 20.0);
+    CHECK(!f.trainer.WaitingForKey() && f.trainer.Shortcuts().size() == 2);
+    f.trainer.UseShortcut("F7", 30.0);  // not while the menu is open
+    f.Frame();
+    CHECK(!f.game.Flag("Invincible"));
+    f.Press(Action::ToggleMenu);
+    f.trainer.UseShortcut("F7", 40.0);
+    f.Frame();
+    CHECK(f.game.Flag("Invincible"));
+    f.trainer.UseShortcut("F8", 50.0);  // nobody's
+    f.Frame(1100);
+    CHECK(f.game.storage.find("menu.shortcuts=F9=Player/Fast run|F7=Player/God mode") != std::string::npos);
+
+    // The same key for another option moves it there; Backspace takes it away.
+    f.GoKey("Player/Super jump");
+    f.Press(Action::Shortcut);
+    f.trainer.PickKey("F7", 60.0);
+    CHECK(f.trainer.Shortcuts().size() == 2 && f.trainer.Shortcuts().back().option == "Player/Super jump");
+    f.Press(Action::Shortcut);
+    f.trainer.PickKey("", 70.0);
+    CHECK(f.trainer.Shortcuts().size() == 1);
+    f.trainer.PickKey("F6", 80.0);  // nobody is waiting
+    CHECK(f.trainer.Shortcuts().size() == 1);
+
+    // Settings lists them, and Select removes the one shown.
+    f.Go(kSettingsRow, kShortcutKeysRow);
+    f.Frame(500);
+    CHECK(f.game.Drew("F9: Fast run"));
+    f.Press(Action::Shortcut);  // any option that Select runs can have one
+    CHECK(f.trainer.WaitingForKey());
+    f.trainer.PickKey("", 90.0);
+    f.Press(Action::Select);
+    CHECK(f.trainer.Shortcuts().empty());
+    f.Frame(1100);
+    CHECK(f.game.Drew("None yet"));
+    CHECK(f.game.storage.find("menu.shortcuts") == std::string::npos);
+
+    // A submenu can't have one, and waiting ends by itself.
+    f.Go(kSettingsRow, kHologramRow);
+    Fixture g;
+    g.Press(Action::ToggleMenu);
+    g.Press(Action::Shortcut);  // on a section of the main menu, or on nothing
+    CHECK(!g.trainer.WaitingForKey());
+    g.Go(kPlayerRow);
+    g.Press(Action::Shortcut);
+    CHECK(g.trainer.WaitingForKey());
+    g.Press(Action::ToggleMenu);
+    g.Frame();
+    CHECK(!g.trainer.WaitingForKey());
+    CHECK(Trainer::ShortcutKeyNames().size() == 54);
+}
+
+void SomeGameOptionsAreNotSaved() {
+    GameOption clean{"World", "Clean screen", "", GameOption::Kind::Toggle, {}};
+    clean.saved = false;
+    Fixture f("menu.open_hint_shown=1\nmenu.style=0\nmenu.style_sidebar=1\ngame.world.clean_screen=true\n",
+              {clean, GameOption{"World", "No trains", "", GameOption::Kind::Toggle, {}}});
+    f.Frame();
+    CHECK(!f.game.Flag("Game:World/Clean screen"));  // on in an old file: still off
+    f.GoKey("World/Clean screen");
+    f.Press(Action::Select);
+    f.GoKey("World/No trains");
+    f.Press(Action::Select);
+    f.Frame(1100);
+    CHECK(f.game.Flag("Game:World/Clean screen") && f.game.Flag("Game:World/No trains"));
+    CHECK(f.game.storage.find("game.world.no_trains=true") != std::string::npos);
+    CHECK(f.game.storage.find("clean_screen") == std::string::npos);
 }
 
 void HelpLineDescribesTheSelection() {
@@ -1996,11 +2464,13 @@ void RowsDontOverlap() {
         f.game.aspect = aspect;
         f.Go(kPartnerRow + 1);
         f.Frame();
-        std::pair<float, float> name{}, value{};
+        // Sidebar also shows the selected option in a card under the list: the
+        // row's name starts furthest left, and its value (on the right) starts furthest right.
+        std::pair<float, float> name{1.0f, 0.0f}, value{0.0f, 0.0f};
         bool cut = false;
-        for (const auto& [text, span] : f.game.spans) {
-            if (text == "A rather long option name here") name = span;
-            if (text.rfind("A value", 0) == 0) {
+        for (const auto& [text, span] : f.game.drawn) {
+            if (text == "A rather long option name here" && span.first < name.first) name = span;
+            if (text.rfind("A val", 0) == 0 && span.first > value.first) {  // a narrow row keeps little of it
                 value = span;
                 cut = text.size() > 3 && text.compare(text.size() - 3, 3, "...") == 0;
             }
@@ -2247,7 +2717,115 @@ void Run(void (*test)()) {
 
 }  // namespace
 
+// The overlay draws a frame only when it differs from the one on screen
+// (REQ-REL-001): the same commands in the same place are skipped, any change
+// at all is drawn, and after the overlay was hidden the next frame is drawn.
+struct FakeCommand {
+    int kind = 0;
+    float x = 0, y = 0;
+    std::string text;
+    bool operator==(const FakeCommand& other) const {
+        return kind == other.kind && x == other.x && y == other.y && text == other.text;
+    }
+};
+
+void OverlaySkipsUnchangedFrames() {
+    gta6::PresentGate<FakeCommand> gate;
+    const std::vector<FakeCommand> menu{{0, 10, 20, ""}, {1, 12, 22, "God mode"}};
+    const gta6::FramePlace place{100, 50, 400, 300};
+
+    CHECK(gate.ShouldPresent(menu, place));  // nothing on screen yet
+    gate.Presented(menu, place);
+    CHECK(!gate.ShouldPresent(menu, place));  // the same frame again
+    CHECK(!gate.ShouldPresent(menu, place));
+    CHECK(gate.Skipped() == 2 && gate.Presented() == 1);
+
+    auto moved = menu;
+    moved[1].y = 22.5f;  // half a pixel is a change
+    CHECK(gate.ShouldPresent(moved, place));
+    auto renamed = menu;
+    renamed[1].text = "God mode ";
+    CHECK(gate.ShouldPresent(renamed, place));
+    auto longer = menu;
+    longer.push_back({0, 0, 0, ""});
+    CHECK(gate.ShouldPresent(longer, place));
+    CHECK(gate.ShouldPresent(std::vector<FakeCommand>{}, place));
+
+    // The game's window moved: same drawing, other place.
+    CHECK(gate.ShouldPresent(menu, gta6::FramePlace{101, 50, 400, 300}));
+    CHECK(gate.ShouldPresent(menu, gta6::FramePlace{100, 50, 401, 300}));
+
+    gate.Invalidate();  // hidden: what's on screen is unknown
+    CHECK(gate.ShouldPresent(menu, place));
+    gate.Presented(menu, place);
+    CHECK(!gate.ShouldPresent(menu, place));
+    CHECK(gate.Skipped() == 3 && gate.Presented() == 2);
+}
+
+// Safe start (REQ-REL-006): after a game that ended early, every option is
+// off for one run, and settings.ini keeps the player's options until they
+// change one.
+void SafeStartTurnsSavedOptionsOff() {
+    std::string saved;
+    {
+        Fixture f;
+        f.Go(kPlayerRow);
+        f.Press(Action::Select);  // God mode on
+        f.Frame(1500);
+        saved = f.game.storage;
+        CHECK(saved.find("player.god_mode=1") != std::string::npos ||
+              saved.find("player.god_mode=true") != std::string::npos);
+    }
+    {
+        Fixture normal(saved);
+        normal.Frame();
+        CHECK(normal.game.Flag("Invincible"));  // a normal start brings it back
+    }
+    Fixture f(saved);
+    f.trainer.StartSafe("Safe start: every option is off this time (the last game ended early)");
+    f.Frame();
+    CHECK(!f.game.Flag("Invincible"));
+    CHECK(f.game.AnnouncedContaining("Safe start"));
+    f.Frame(1500);
+    f.Frame(1500);
+    CHECK(f.game.storage == saved);  // nothing written: the next start has God mode again
+
+    f.GoKey("Player/Fast run");
+    f.Press(Action::Select);  // the player changes something: that is saved, with God mode off
+    f.Frame(1500);
+    CHECK(f.game.storage != saved);
+    CHECK(f.game.storage.find("player.fast_run=") != std::string::npos);
+    CHECK(f.game.Flag("FastRun") && !f.game.Flag("Invincible"));
+}
+
+void SafeStartFiles() {
+    namespace safe = gta6::safe;
+    std::error_code error;
+    const auto folder = std::filesystem::temp_directory_path() / ("vicex-safe-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::remove_all(folder, error);
+    std::filesystem::create_directories(folder);
+    CHECK(safe::Begin(folder) == safe::Why::None);            // first start
+    CHECK(std::filesystem::exists(folder / safe::kRunningFile));
+    CHECK(safe::Begin(folder) == safe::Why::EndedEarly);      // the last one never got to Stable
+    safe::Stable(folder);
+    CHECK(!std::filesystem::exists(folder / safe::kRunningFile));
+    CHECK(safe::Begin(folder) == safe::Why::None);            // a good run before it
+    safe::Stable(folder);
+    std::ofstream(folder / safe::kAskFile) << "\n";
+    CHECK(safe::Begin(folder) == safe::Why::AskedFor);        // asked for, once
+    CHECK(!std::filesystem::exists(folder / safe::kAskFile));
+    safe::Stable(folder);
+    CHECK(safe::Begin(folder) == safe::Why::None);
+    std::filesystem::remove_all(folder, error);
+}
+
 int main() {
+    Run(SafeStartTurnsSavedOptionsOff);
+    Run(SafeStartFiles);
+    Run(ActionsWaitWhileLoading);
+    Run(ActionsWaitInCutscenes);
+    Run(EveryOptionHasHelp);
+    Run(OverlaySkipsUnchangedFrames);
     Run(OpensAndCloses);
     Run(GameOptionsJoinTheirPages);
     Run(GameTogglesAreSaved);
@@ -2267,6 +2845,7 @@ int main() {
     Run(LongPagesScroll);
     Run(SearchFindsAndRunsOptions);
     Run(SearchMatchesOptionsInsideChoices);
+    Run(SearchShowsEveryPickAndTheGamesLists);
     Run(SearchWithoutMatchesOrCancelled);
     Run(HidesWhatTheGameCantDo);
     Run(HologramStyleIsAdjustable);
@@ -2297,8 +2876,16 @@ int main() {
     Run(ProfilesSaveAndLoad);
     Run(OpenKeyIsConfigurable);
     Run(OldF5MovesToF4Once);
+    Run(FirstRunHintOnce);
+    Run(ProfilesHaveNamesAndFiles);
+    Run(ThemesStayReadable);
+    Run(SidebarIsTheDefault);
+    Run(ReduceMotionStillsTheMenu);
+    Run(MenuIsStillWhenLeftOpen);
     Run(GamepadComboIsConfigurable);
     Run(FavoriteShortcutsRunFavorites);
+    Run(AnyOptionCanHaveAKey);
+    Run(SomeGameOptionsAreNotSaved);
     Run(HelpLineDescribesTheSelection);
     Run(AnnouncesForScreenReaders);
     Run(ResetTurnsEverythingOff);

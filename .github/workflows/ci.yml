@@ -1,4 +1,4 @@
-# Builds the mod and the launcher, runs every test, and packs the releases on pushes to main
+# Builds the mod, runs every test, and packs the release on pushes to main
 # and on pull requests. A newer push cancels the run it replaces.
 name: CI
 
@@ -17,11 +17,10 @@ permissions:
 
 jobs:
   windows:
-    # The loader (vicex.dll), the trainer (vicex/vicex_core.dll) and the
-    # launcher (ViceX.exe) with MSVC, every test (the launcher's integration
-    # test included, against a local stand-in for GTA Hub), then the two
-    # releases (the payload zip, the launcher exe and its installer), kept as
-    # the run's artifact.
+    # The loader (vicex.dll) and the trainer (vicex/vicex_core.dll) with MSVC,
+    # every test (the .bat installer's included, against stand-in game
+    # folders), then the release zip (install.bat and the mod), kept as the
+    # run's artifact.
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -32,13 +31,13 @@ jobs:
       - run: cmake -B build -A x64
       - run: cmake --build build --config Release
       - run: ctest --test-dir build -C Release --output-on-failure
-      - name: Pack the releases
+      - name: Pack the release
         shell: pwsh
         run: |
           # The commit's time for every file in the zip, so a rebuild matches.
           $env:SOURCE_DATE_EPOCH = git log -1 --format=%ct
-          node tools/package.mjs build/darner/Release --launcher build/launcher/Release/ViceX.exe --setup build/launcher/Release/ViceX-Setup.exe
-      - name: Keep the releases for 14 days
+          node tools/package.mjs build/darner/Release
+      - name: Keep the release for 14 days
         uses: actions/upload-artifact@v4
         with:
           name: ViceX-releases

@@ -49,6 +49,7 @@ bool IsMenuKey(int virtualKey) {
         case VK_NUMPAD5:
         case VK_NUMPAD0:
         case 'F':  // favorite
+        case 'K':  // a key for the option
             return true;
         default:
             return false;

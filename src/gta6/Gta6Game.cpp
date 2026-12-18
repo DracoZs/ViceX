@@ -81,6 +81,11 @@ constexpr std::uint64_t kSetEntityAsMissionEntity = 0xF7D1A79123E63D77;
 constexpr std::uint64_t kDeleteEntity = 0x42E65B68B32C7387;
 constexpr std::uint64_t kSetPedCanBeKnockedOffVehicle = 0xE4B883B7859ACA96;
 constexpr std::uint64_t kSetPedCanRagdoll = 0xA95AB1D54ED7C88F;
+constexpr std::uint64_t kSetPedCanRagdollFromPlayerImpact = 0x16F545DA2066C11A;
+constexpr std::uint64_t kSetRagdollBlockingFlags = 0x988D727BD996A138;
+constexpr std::uint64_t kClearRagdollBlockingFlags = 0x302FF5B42792EFE0;
+// GTA V's eRagdollBlockingFlags, every cause but "allow block dead ped" (1 << 12).
+constexpr std::uint64_t kRagdollBlockAll = 0x3FFFF & ~(1u << 12);
 constexpr std::uint64_t kSetEntityVisible = 0x37B27ED0E86B4B03;
 constexpr std::uint64_t kClearPedBloodDamage = 0x5A5BA7E8701DD98A;
 constexpr std::uint64_t kClearPedWetness = 0x255BC181638DF889;
@@ -99,6 +104,10 @@ constexpr std::uint64_t kSetPoliceIgnorePlayer = 0x3CDC5451252F7504;
 constexpr std::uint64_t kSetEveryoneIgnorePlayer = 0x76DA47ADCB9CF589;
 constexpr std::uint64_t kSetEntityProofs = 0x9076F4470511F663;
 constexpr std::uint64_t kSetMaxWantedLevel = 0x11DC91E6D75B42D3;
+// The wanted score's cap, one point under the 6-star line (17011) by default:
+// a script sets it to 20000 when the game gives the 6th star itself (Kerosene
+// traced it in game, its #58). Without it a raise to 6 stops at 5.
+constexpr std::uint64_t kSetMaxWantedScore = 0xEA51341D15921F32;
 constexpr std::uint64_t kSetVehicleDoorsLocked = 0xF8A2AA2669087595;
 // No key needed: lock state 1 and the two immobilizer bits of the car's
 // powertrain cleared, as Kerosene (MIT, after oakboat/gta6master and VISE)
@@ -129,6 +138,15 @@ constexpr std::uint64_t kSetVehicleDoorsShut = 0xA4EE0DA55B00329B;
 constexpr std::uint64_t kSetVehicleIndicatorLights = 0x1561A233A564614A;
 constexpr std::uint64_t kSetVehicleKeepEngineOn = 0x17C5DC7CEAB64580;  // ..._WHEN_ABANDONED
 constexpr std::uint64_t kSetVehicleGravity = 0x588ADBCC60B33179;
+// Kerosene's Vehicle > Performance and Protection (its vehicles.cpp, MIT; methods only).
+constexpr std::uint64_t kModifyVehicleTopSpeed = 0x8B353295CA526C73;  // (vehicle, percent added)
+constexpr std::uint64_t kSetVehicleTyreFixed = 0xE96DF8FD94B93678;    // (vehicle, tyre 0-7)
+// MAKE_PED_DROP_WEAPON(ped, true, 0, false, false): Kerosene's Drop Current Weapon.
+constexpr std::uint64_t kMakePedDropWeapon = 0x1AFD2C98310B39A2;
+// Kerosene's Auto Drive > Cruise Around (its autodrive.cpp, MIT; method only):
+// the game's own driver, given GTA V's arguments, which this build takes.
+constexpr std::uint64_t kTaskVehicleDriveWander = 0x62CC82FFB7FEBD6A;  // (ped, vehicle, speed, style, false)
+constexpr std::uint64_t kSetDriveTaskCruiseSpeed = 0x82CE26F7A3647B42;  // (ped, speed)
 constexpr std::uint64_t kSetRandomTrains = 0x817D5675EEA93911;
 constexpr std::uint64_t kSetRandomBoats = 0xB1C924780BB2BB92;
 constexpr std::uint64_t kStopFireInRange = 0x42BDE8F724C70DB8;
@@ -156,6 +174,13 @@ constexpr std::uint64_t kChangePedStamina = 0x3F1794613C2B48AB;         // CHANG
 constexpr std::uint64_t kSetDispatchCopsForPlayer = 0x7042B9CCAD69C9EC;  // SET_DISPATCH_COPS_FOR_PLAYER(Player, BOOL)
 constexpr std::uint64_t kSetPedIsDrunk = 0xFB20B8A5825E7177;             // SET_PED_IS_DRUNK(Ped, BOOL)
 constexpr std::uint64_t kOverrideOceanBeaufort = 0x077EC09603F21411;     // _OVERRIDE_OCEAN_BEAUFORT_SCALE(int, BOOL)
+// V2 stage 6 (docs/v2/11-stage6-research.md): map, radar and radio.
+constexpr std::uint64_t kSetMinimapHideFow = 0x1B95E258670B3C14;  // SET_MINIMAP_HIDE_FOW(BOOL)
+constexpr std::uint64_t kSetRadarZoom = 0x43ACC5F135472E82;       // SET_RADAR_ZOOM(int), 0 = the game's
+constexpr std::uint64_t kSetRadarZoomToDistance = 0xF55FE44ED5868091;  // SET_RADAR_ZOOM_TO_DISTANCE(float metres)
+constexpr std::uint64_t kSkipRadioForward = 0x71D163DA92244226;   // SKIP_RADIO_FORWARD()
+constexpr std::uint64_t kTurnPlayerRadioOn = 0x5F757FE3CEA9DC72;  // _TURN_PLAYER_RADIO_ON(BOOL)
+constexpr std::uint64_t kTurnPlayerRadioOff = 0xCCF4C8D984F88D22;  // _TURN_PLAYER_RADIO_OFF(BOOL)
 }  // namespace nat
 
 // Relationship groups (joaat of their names; the unnamed ones are as the
@@ -255,8 +280,9 @@ constexpr const char* kLoadoutType = "LoadOut";
 constexpr const char* kAmmoTypes[] = {"AMMO_PISTOL", "AMMO_REVOLVER", "AMMO_SMG",  "AMMO_RIFLE",
                                       "AMMO_SHOTGUN", "AMMO_SNIPER", "AMMO_MG", "AMMO_MOLOTOV"};
 
-// Body and clothes/Physique: how fat and how muscular each build is (0 the
-// average; body.txt's shapes go from -1, or -0.5 for muscles, to 1.5).
+// Body and clothes/Physique: how much fatter and more muscular each build is
+// than the character's own body (the game's body controls go from -0.5 to 1.5,
+// so 1.5 is as far as a muscle goes).
 struct Build {
     const char* label;
     float fat, muscle;
@@ -265,7 +291,7 @@ constexpr Build kBuilds[] = {
     {"Game's own", 0.0f, 0.0f},   {"Skinny", -1.0f, -0.5f},     {"Slim", -0.5f, 0.0f},
     {"Average", 0.0f, 0.0f},      {"Athletic", -0.3f, 0.6f},    {"Toned", -0.6f, 0.9f},
     {"Muscular", 0.0f, 1.1f},     {"Bodybuilder", 0.1f, 1.5f},  {"Out of shape", 0.6f, -0.3f},
-    {"Heavyset", 1.1f, 0.0f},     {"Strongman", 0.8f, 1.2f},
+    {"Heavyset", 1.1f, 0.0f},     {"Strongman", 0.8f, 1.2f},    {"Max muscle", -0.5f, 1.5f},
 };
 // NPCs/Bodyguard: who comes (their model keys, from the game's people) and
 // what they carry (weapon hashes, from menyoo-dx12's names, MIT).
@@ -357,7 +383,8 @@ const NativeOption kNativeOptions[] = {
     {"Player/Explosion-proof", {nat::kSetEntityProofs}, false},
     {"Player/No fall or crash damage", {nat::kSetEntityProofs}, false},
     {"Player/Melee-proof", {nat::kSetEntityProofs}, false},
-    {"Player/Fast health regeneration", {nat::kSetPlayerHealthRecharge, native::kGetPlayerIndex}, false},
+    {"Player/Fast health regeneration",
+     {native::kGetEntityHealth, native::kGetEntityMaxHealth, native::kSetEntityHealth, native::kIsPedDeadOrDying}, false},
     {"Police/Max wanted level", {nat::kSetMaxWantedLevel}, false, true},
     {"Vehicles/Make it mine",
      {native::kSetVehicleIsStolen, native::kSetVehicleHasBeenOwnedByPlayer, native::kSetVehicleInfluencesWantedLevel,
@@ -390,6 +417,32 @@ const NativeOption kNativeOptions[] = {
     {"Player/Run speed", {nat::kSetPedMoveRateOverride}, false},
     {"Player/Opacity", {nat::kSetEntityAlpha, nat::kResetEntityAlpha}, false},
     {"Player/Launch into the air", {native::kGetEntityForwardVector, native::kSetEntityVelocity}, false},
+    {"Vehicles/Vehicle jump", {native::kSetEntityVelocity}, true},
+    {"Vehicles/Engine power", {nat::kSetVehicleCheatPowerIncrease}, false},
+    {"Vehicles/Top speed boost", {nat::kModifyVehicleTopSpeed}, false},
+    {"Vehicles/Grip", {native::kGetEntitySpeed, native::kIsEntityInAir}, false},
+    {"Vehicles/Fix tires", {nat::kSetVehicleTyreFixed}, true},
+    {"Vehicles/Refill nitrous", {nat::kSetNitrousLevel}, true},
+    {"Vehicles/Delete last spawned", {nat::kSetEntityAsMissionEntity, nat::kDeleteEntity}, false},
+    {"Player/Jump height", {native::kPlayerPedId, native::kIsPedJumping, native::kSetEntityVelocity}, false},
+    {"Player/Jump forward", {native::kPlayerPedId, native::kIsPedJumping, native::kSetEntityVelocity}, false},
+    {"Player/Refill focus", {nat::kChargeSpecialAbility}, false},
+    {"Weapons/Drop current weapon", {nat::kMakePedDropWeapon}, false},
+    {"World/Keep area clear", {nat::kClearArea}, false},
+    {"Missions/Fail mission", {native::kSetEntityHealth}, false},
+    {"NPCs/Bring bodyguards", {need::kGuards}, false},
+    {"NPCs/Recruit aimed person", {need::kGuards, need::kPools}, false},
+    {"NPCs/Bodyguards attack aimed", {need::kGuards, need::kPools}, false},
+    {"ESP/Only hostile", {need::kPools}, false},
+    {"ESP/Hide the dead", {need::kPools}, false},
+    {"ESP/Most shown", {need::kPools}, false},
+    {"NPCs/Bodyguards hold position", {need::kGuards}, false},
+    {"Display/Waypoint marker", {native::kIsWaypointActive, native::kGetWaypointCoords, native::kGetScreenCoordFromWorldCoord}, false},
+    {"Player/Explosive landing", {native::kPlayerPedId, native::kIsPedJumping, native::kIsEntityInAir}, false},
+    {"World/Snow", {nat::kSetTransitionTimecycleModifier, nat::kClearTimecycleModifier}, false},
+    {"Vehicles/Cruise around", {nat::kTaskVehicleDriveWander, nat::kSetDriveTaskCruiseSpeed}, true},
+    {"Vehicles/Autopilot speed", {nat::kTaskVehicleDriveWander}, false},
+    {"Vehicles/Driving style", {nat::kTaskVehicleDriveWander}, false},
     {"Vehicles/Explode last vehicle", {native::kExplodeVehicle, native::kGetPlayersLastVehicle}, false},
     {"Vehicles/Engine", {nat::kSetVehicleEngineOn}, true},
     {"Vehicles/Stop dead", {nat::kSetVehicleForwardSpeed}, true, true},
@@ -469,6 +522,11 @@ const NativeOption kNativeOptions[] = {
     {"Camera and HUD/No camera shake", {nat::kStopGameplayCamShaking}, false},
     {"Camera and HUD/Screen filter strength", {nat::kSetTimecycleModifierStrength}, false},
     {"Camera and HUD/Clear screen effects", {nat::kAnimpostfxStopAll, nat::kClearTimecycleModifier}, false},
+    {"Camera and HUD/Reveal the map", {nat::kSetMinimapHideFow}, false},
+    {"Camera and HUD/Minimap zoom", {nat::kSetRadarZoomToDistance, nat::kSetRadarZoom}, false},
+    {"Radio/Next song", {nat::kSkipRadioForward}, false},
+    {"Radio/Turn the radio off", {nat::kTurnPlayerRadioOff}, false},
+    {"Radio/Turn the radio on", {nat::kTurnPlayerRadioOn}, false},
     {"Tools/Log your state", {native::kPlayerPedId}, false, true},
     // The game's own functions (GameDirect.h, from menyoo-dx12's findings):
     // the weapon natives above do nothing in this build, so these come first.
@@ -478,6 +536,7 @@ const NativeOption kNativeOptions[] = {
     {"Weapons/No reload", {need::kNoReload}, false},
     {"Weapons/Full ammo", {need::kRefill}, false},
     {"Weapons/Refill current weapon", {need::kRefill}, false},
+    {"Weapons/Remove all ammo", {need::kRefill}, false},
     {"Weapons/Remove all weapons", {need::kRemoveWeapons}, false},
     {"Weapons/Damage multiplier", {need::kDamage}, false},
     {"Weapons/One-hit kill", {need::kDamage}, false},
@@ -507,6 +566,7 @@ const NativeOption kNativeOptions[] = {
     {"Partner/Relationship", {need::kRelationship}, false},
     {"Partner/Keep relationship", {need::kRelationship}, false},
     {"Missions/Skip stage", {need::kMission}, false},
+    {"Missions/Skip mission", {need::kMission}, false},
     {"Missions/Restart stage", {need::kMission}, false},
     {"Missions/Restart mission", {need::kMission}, false},
     {"Missions/Quit mission", {need::kMission}, false},
@@ -526,6 +586,9 @@ const NativeOption kNativeOptions[] = {
     {"Vehicles/Livery", {need::kLivery}, true},
     {"Vehicles/Extras", {need::kExtras}, true},
     {"NPCs/Bodyguard", {need::kGuards}, false},
+    {"NPCs/Bodyguard squad", {need::kGuards}, false},
+    {"Spawner/Delete all spawned", {nat::kSetEntityAsMissionEntity, nat::kDeleteEntity}, false},
+    {"Spawner/Despawn previous", {nat::kSetEntityAsMissionEntity, nat::kDeleteEntity}, false},
     {"NPCs/Bodyguard weapon", {need::kGuards}, false},
     {"NPCs/Dismiss bodyguards", {need::kGuards}, false},
 };
@@ -582,6 +645,8 @@ enum HeldId : int {
     kHeldCarVisible, kHeldCarLights, kHeldCarEngineFire, kHeldCarTankFire, kHeldRepairEngine, kHeldRepairBody,
     kHeldRepairTank, kHeldKeepEngine, kHeldCarGravity, kHeldNoTrains, kHeldNoBoats, kHeldFlee, kHeldPartnerGod,
     kHeldNoShake, kHeldFilter, kHeldBlackout, kHeldSeatbelt, kHeldNoDispatch, kHeldDrunk, kHeldNitrous,
+    kHeldRevealMap, kHeldRadarZoom, kHeldPoliceIgnoreIndex, kHeldEveryoneIgnoresIndex,
+    kHeldRagdollImpact, kHeldRagdollBlock, kHeldEnginePower, kHeldTopSpeed,
 };
 
 using A = GameActions;
@@ -688,8 +753,46 @@ Gta6Game::Gta6Game(const std::filesystem::path& dataFolder, const std::atomic<bo
     for (std::size_t i = 0; i < kIconFiles.size(); ++i) {
         if (kIconFiles[i] != nullptr) icons_[i] = load(kIconFiles[i]);
     }
+    MakeLights();
     LoadProfile();
     ReadGameData();
+}
+
+namespace {
+// How light falls off, 0 where it's brightest to 1 where it's gone: eased,
+// so a glow has no visible edge.
+float Falloff(float t) {
+    if (t >= 1.0f) return 0.0f;
+    const float u = 1.0f - std::max(0.0f, t);
+    const float smooth = u * u * (3.0f - 2.0f * u);
+    return smooth * smooth;  // flat where it's brightest and where it ends, like a soft light
+}
+float Corner(float du, float dv) { return Falloff(std::sqrt(du * du + dv * dv)); }
+}  // namespace
+
+void Gta6Game::MakeLights() {
+    struct Made {
+        Icon icon;
+        int width, height;
+        float (*alpha)(float, float);
+    };
+    // Sized for the largest they're drawn at, so they're only scaled down.
+    static constexpr Made kLights[] = {
+        {Icon::FadeUp, 8, 96, [](float, float v) { return Falloff(1.0f - v); }},
+        {Icon::FadeDown, 8, 96, [](float, float v) { return Falloff(v); }},
+        {Icon::FadeLeft, 96, 8, [](float u, float) { return Falloff(1.0f - u); }},
+        {Icon::FadeRight, 96, 8, [](float u, float) { return Falloff(u); }},
+        {Icon::SoftTopLeft, 96, 96, [](float u, float v) { return Corner(1.0f - u, 1.0f - v); }},
+        {Icon::SoftTopRight, 96, 96, [](float u, float v) { return Corner(u, 1.0f - v); }},
+        {Icon::SoftBottomLeft, 96, 96, [](float u, float v) { return Corner(1.0f - u, v); }},
+        {Icon::SoftBottomRight, 96, 96, [](float u, float v) { return Corner(u, v); }},
+        {Icon::Disc, 128, 128, [](float u, float v) { return Corner(2.0f * u - 1.0f, 2.0f * v - 1.0f); }},
+        {Icon::Line, 256, 4, [](float u, float) { return Falloff(std::fabs(2.0f * u - 1.0f)); }},
+        {Icon::LineUp, 4, 256, [](float, float v) { return Falloff(std::fabs(2.0f * v - 1.0f)); }},
+    };
+    for (const Made& light : kLights) {
+        icons_[static_cast<std::size_t>(light.icon)] = overlay_.MakeLight(light.width, light.height, light.alpha);
+    }
 }
 
 Gta6Game::~Gta6Game() {
@@ -701,6 +804,7 @@ Gta6Game::~Gta6Game() {
     if (minuteChanged_ && normalMinute_ > 0) clock_.SetMinuteLength(normalMinute_);
     // Nor the player invincible: the game's next update takes it off.
     if (actions_.Hooked()) {
+        EndExtras();
         actions_.SetGod(false);
         actions_.KeepWantedAt(-1);
         Sleep(200);
@@ -746,26 +850,45 @@ bool Gta6Game::ConnectToGame() {
 }
 
 bool Gta6Game::Supports(const std::string& optionKey) {
+    if (listEverything_) return true;
     // A page's row on the main menu or inside its parent category: kept when anything on its page is.
     static const std::set<std::string> kSubmenuRows{
-        "Player/Body and clothes", "Player/Criminal profile",
+        "Player/Body and clothes", "Player/Criminal profile", "Body and clothes/Wardrobe",
         "World/NPCs",              "World/Police",
         "Display/Camera and HUD",  "Display/ESP",
+        "World/Sandbox",           "World/One person",      "World/Objects",
+        "Player/Animations",       "Player/Training",       "Player/Items",          "Vehicles/Parts",
+        "Vehicles/Saved vehicles", "Teleport/Places",
     };
     if (optionKey.rfind("Main menu/", 0) == 0 || kSubmenuRows.count(optionKey) != 0) return true;
     if (kDrawnOptions.count(optionKey) != 0) return true;
     if (optionKey == "Tools/Command console") return actions_.Hooked();
+    if (optionKey.rfind("Wardrobe/", 0) == 0) return actions_.CanWardrobe();
+    bool extra = false;
+    if (const bool can = SupportsExtra(optionKey, extra); extra) return can;
     if (optionKey == "Teleport/To coordinates" && player_.Located()) return true;
+    if (optionKey == "Teleport/Undo last teleport") return actions_.CanTeleport() || player_.Located();
     // Set down on the ground there by the game's teleport, which finds it.
     if (optionKey == "Teleport/Landmarks") return landmarkCount_ > 0 && actions_.CanTeleport();
     // The game's own wallet and paint code, as worldsmith calls it.
     if (optionKey == "Player/Add cash") return actions_.CanCash();
-    if (optionKey == "Player/Add bank money") return actions_.CanDirect({direct::Fn::PedInventory});
+    if (optionKey == "Camera and HUD/First person" || optionKey == "Camera and HUD/First person in vehicles") {
+        return actions_.CanFirstPerson();
+    }
+    if (optionKey == "Weapons/No spread" || optionKey == "Weapons/No recoil") return actions_.CanGunplay();
+    if (optionKey == "Player/Lock bank money") return actions_.CanDirect({direct::Fn::BankBalance, direct::Fn::MoneySplit, direct::Fn::TxRequestInit});
+    if (optionKey == "Vehicles/Police siren") return actions_.CanSiren();
+    if (optionKey == "Police/Clear heat" || optionKey == "Police/Clear identification") return actions_.CanClearPoliceRecords();
+    if (optionKey == "Player/Set cash") return actions_.CanCash() && actions_.CanDirect({direct::Fn::CashBalance});
+    if (optionKey == "Player/Set bank money") {
+        return actions_.CanDirect({direct::Fn::PedInventory, direct::Fn::MoneySplit, direct::Fn::TxRequestInit, direct::Fn::BankBalance});
+    }
+    if (optionKey == "Player/Lock cash") return actions_.CanCash() && actions_.CanDirect({direct::Fn::CashBalance});
+    if (optionKey == "Player/Add bank money") return actions_.CanDirect({direct::Fn::PedInventory, direct::Fn::MoneySplit, direct::Fn::TxRequestInit, direct::Fn::BankBalance});
     if (optionKey == "Vehicles/Paint" || optionKey == "Vehicles/Rainbow paint") return actions_.CanPaint();
     if (optionKey == "Vehicles/Remove tracker") return actions_.CanRemoveTracker();
     if (optionKey == "NPCs/Spawn person") return actions_.CanSpawnPeople();
     // Options made from the game data: not without it.
-    if (optionKey == "Body and clothes/Physique" && bodyAxes_ == 0) return false;
     for (std::size_t i = 0; i < std::size(kOutfitKeys); ++i) {
         if (optionKey == kOutfitKeys[i] && outfits_[i].empty()) return false;
     }
@@ -794,6 +917,25 @@ bool Gta6Game::Supports(const std::string& optionKey) {
             (kSpawnOptions.count(optionKey) != 0 || OnSpawnPage(optionKey) ||
              (optionKey.rfind("Spawner/", 0) == 0 && optionKey != "Spawner/Spawn with max performance" &&
               optionKey != "Spawner/Spawn inside")));
+}
+
+std::string Gta6Game::WhyNot(const std::string& optionKey) {
+    // The data files the payload carries.
+    for (std::size_t i = 0; i < std::size(kOutfitKeys); ++i) {
+        if (optionKey == kOutfitKeys[i] && outfits_[i].empty()) return "Needs vicex\\outfits.txt: reinstall ViceX";
+    }
+    if ((optionKey == "Teleport/Landmarks" || optionKey.rfind("Places/", 0) == 0) && landmarkCount_ == 0) return "Needs vicex\\locations.txt: reinstall ViceX";
+    if (catalog_.empty() && (optionKey.rfind("Spawner/", 0) == 0 || kSpawnOptions.count(optionKey) != 0)) {
+        return "Needs vicex\\vehicles.txt: reinstall ViceX";
+    }
+    if ((optionKey == "NPCs/Spawn person" || optionKey == "NPCs/Spawn person by name" || optionKey == "Objects/Spawn object by name" ||
+         optionKey == "Objects/Spawn an object" ||
+         optionKey.rfind("Body and clothes/Play as", 0) == 0 || optionKey == "Body and clothes/Back to your character") &&
+        !actions_.CanRunScripts()) {
+        return "Needs ViceHook, which comes with VODKA";
+    }
+    if (!actions_.Hooked()) return "ViceX couldn't reach the game's code: see vicex\\vicex.log";
+    return "The game code it needs wasn't found in this game build";
 }
 
 bool Gta6Game::Have(std::uint64_t hash) const {
@@ -869,7 +1011,7 @@ bool Gta6Game::Have(std::uint64_t hash) const {
         case need::kMemory:
             return actions_.CanPools();
         case need::kPhysique:
-            return can({F::SetExpression, F::ApplyExpressions});
+            return can({F::EntityFromId, F::SetBodyControl});
         case need::kOutfit:
             return can({F::OutfitLookup, F::OutfitRandom, F::OutfitApply});
         case need::kLivery:
@@ -953,7 +1095,16 @@ bool Gta6Game::PlayerPosition(Vec3& position) {
     return player_.Position(position.x, position.y, position.z);
 }
 
+// Where you were before the last teleport, for Teleport > Undo last teleport.
+void Gta6Game::RememberSpot() {
+    Vec3 now;
+    if (!PlayerPosition(now)) return;
+    undoSpot_ = now;
+    haveUndo_ = true;
+}
+
 bool Gta6Game::TeleportTo(const Vec3& position) {
+    RememberSpot();
     // The game's own teleport when its natives were found: the physics and
     // the ground streamed in follow, as when the game moves the player.
     if (actions_.CanTeleport()) {
@@ -988,13 +1139,14 @@ std::vector<Choice> Gta6Game::WeatherTypes() { return kWeathers; }
 void Gta6Game::SetWeather(const std::string& weatherId) { actions_.ForceWeather(WeatherHash(weatherId)); }
 
 // Teleport > Landmarks, from vicex\locations.txt: "GTA VI Landmarks Data"
-// (CC BY 4.0) by gtadb.org and contributors, as Kerosene reformatted it. A line
+// (CC BY 4.0) by gtadb.org and contributors (tools/make-landmarks.mjs). A line
 // per place, "id|x|y|z|region|district|category|flags|name|area"; z 0 means
 // "set down on the ground there". Places flagged closed, demolished, under
 // construction or maybe not there are left out. The positions are placed by
 // the community and approximate.
 std::vector<Place> Gta6Game::Landmarks() {
     std::vector<Place> places;
+    spots_.clear();
     std::ifstream file(dataFolder_ / "locations.txt");
     std::string line;
     while (std::getline(file, line) && places.size() < 2000) {
@@ -1025,6 +1177,7 @@ std::vector<Place> Gta6Game::Landmarks() {
         std::string district = cells[5];
         if (district.find("(unspecified)") != std::string::npos) district.clear();
         place.label = district.empty() || district == name ? name : name + " (" + district + ")";
+        spots_.push_back({place, cells[4], cells[6]});
         places.push_back(std::move(place));
     }
     landmarkCount_ = places.size();
@@ -1212,9 +1365,25 @@ void Gta6Game::ReleaseLapsed() {
     }
 }
 
+// SET_PED_CAN_RAGDOLL alone, kept every half second, didn't keep you on
+// your feet (explosions at six stars still knocked the player down): it's
+// kept every frame, with bumps and every ragdoll cause blocked too. The
+// method Kerosene 0.10 found in game (lemonteaau's #16).
 void Gta6Game::SetNeverRagdoll(bool on) {
-    if (!on) return Release(kHeldRagdoll);
-    Hold(kHeldRagdoll, nat::kSetPedCanRagdoll, {A::Me(), A::Num(0)}, 30, nat::kSetPedCanRagdoll, {A::Me(), A::Num(1)});
+    if (!on) {
+        Release(kHeldRagdollImpact);
+        Release(kHeldRagdollBlock);
+        return Release(kHeldRagdoll);
+    }
+    Hold(kHeldRagdoll, nat::kSetPedCanRagdoll, {A::Me(), A::Num(0)}, 1, nat::kSetPedCanRagdoll, {A::Me(), A::Num(1)});
+    if (actions_.HasNative(nat::kSetPedCanRagdollFromPlayerImpact)) {
+        Hold(kHeldRagdollImpact, nat::kSetPedCanRagdollFromPlayerImpact, {A::Me(), A::Num(0)}, 1,
+             nat::kSetPedCanRagdollFromPlayerImpact, {A::Me(), A::Num(1)});
+    }
+    if (actions_.HasNative(nat::kSetRagdollBlockingFlags) && actions_.HasNative(nat::kClearRagdollBlockingFlags)) {
+        Hold(kHeldRagdollBlock, nat::kSetRagdollBlockingFlags, {A::Me(), A::Num(nat::kRagdollBlockAll)}, 1,
+             nat::kClearRagdollBlockingFlags, {A::Me(), A::Num(nat::kRagdollBlockAll)});
+    }
 }
 
 void Gta6Game::SetInvisible(bool on) {
@@ -1226,9 +1395,14 @@ void Gta6Game::RestoreStaminaThisFrame() {
     Hold(kHeldStamina, nat::kChangePedStamina, {A::Me(), A::Float(100.0f)}, 20);
 }
 
+// The move rate's handler drops anything above 1.15 (Kerosene, measured in
+// game), so it plays the legs at most that much faster; the rest of the
+// speed is GameActions' push (SetRunBoost).
 void Gta6Game::SetFastRun(bool on) {
+    fastRunTimes_ = on ? 1.45f : 1.0f;
+    actions_.SetRunBoost(std::max(fastRunTimes_, runSpeedTimes_));
     if (!on) return Release(kHeldFastRun);
-    Hold(kHeldFastRun, nat::kSetPedMoveRateOverride, {A::Me(), A::Float(1.45f)}, 1, nat::kSetPedMoveRateOverride,
+    Hold(kHeldFastRun, nat::kSetPedMoveRateOverride, {A::Me(), A::Float(1.15f)}, 1, nat::kSetPedMoveRateOverride,
          {A::Me(), A::Float(1.0f)});
 }
 
@@ -1268,28 +1442,38 @@ float Stick(SHORT value) {
 }
 }  // namespace
 
-void Gta6Game::FlyThisFrame() {
+void Gta6Game::ReadFlyKeys(float& forward, float& right, float& up, bool& fast) {
     // Keyboard: W/S forward and back, A/D sideways, Space up, Ctrl down,
     // Shift faster. Gamepad: the left stick, X up, B down, A faster.
+    if (!GameInFront()) return;
+    const auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
+    forward = (down('W') ? 1.0f : 0.0f) - (down('S') ? 1.0f : 0.0f);
+    right = (down('D') ? 1.0f : 0.0f) - (down('A') ? 1.0f : 0.0f);
+    up = (down(VK_SPACE) ? 1.0f : 0.0f) - (down(VK_CONTROL) ? 1.0f : 0.0f);
+    fast = down(VK_SHIFT);
+    XINPUT_GAMEPAD pad{};
+    if (!ReadPad(pad)) return;
+    forward = std::clamp(forward + Stick(pad.sThumbLY), -1.0f, 1.0f);
+    right = std::clamp(right + Stick(pad.sThumbLX), -1.0f, 1.0f);
+    up = std::clamp(up + ((pad.wButtons & XINPUT_GAMEPAD_X) != 0 ? 1.0f : 0.0f) -
+                        ((pad.wButtons & XINPUT_GAMEPAD_B) != 0 ? 1.0f : 0.0f),
+                    -1.0f, 1.0f);
+    fast = fast || (pad.wButtons & XINPUT_GAMEPAD_A) != 0;
+}
+
+void Gta6Game::FlyThisFrame() {
     float forward = 0.0f, right = 0.0f, up = 0.0f;
     bool fast = false;
-    if (GameInFront()) {
-        const auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
-        forward = (down('W') ? 1.0f : 0.0f) - (down('S') ? 1.0f : 0.0f);
-        right = (down('D') ? 1.0f : 0.0f) - (down('A') ? 1.0f : 0.0f);
-        up = (down(VK_SPACE) ? 1.0f : 0.0f) - (down(VK_CONTROL) ? 1.0f : 0.0f);
-        fast = down(VK_SHIFT);
-        XINPUT_GAMEPAD pad{};
-        if (ReadPad(pad)) {
-            forward = std::clamp(forward + Stick(pad.sThumbLY), -1.0f, 1.0f);
-            right = std::clamp(right + Stick(pad.sThumbLX), -1.0f, 1.0f);
-            up = std::clamp(up + ((pad.wButtons & XINPUT_GAMEPAD_X) != 0 ? 1.0f : 0.0f) -
-                                ((pad.wButtons & XINPUT_GAMEPAD_B) != 0 ? 1.0f : 0.0f),
-                            -1.0f, 1.0f);
-            fast = fast || (pad.wButtons & XINPUT_GAMEPAD_A) != 0;
-        }
-    }
+    ReadFlyKeys(forward, right, up, fast);
     actions_.Fly(forward, right, up, fast);
+}
+
+const char* Gta6Game::PersonLabel(int pick) {
+    return pick >= 0 && pick < static_cast<int>(std::size(kGuardKinds)) ? kGuardKinds[pick].label : nullptr;
+}
+
+std::uint64_t Gta6Game::PersonModel(int pick) {
+    return kGuardKinds[static_cast<std::size_t>(std::clamp(pick, 0, static_cast<int>(std::size(kGuardKinds)) - 1))].model;
 }
 
 void Gta6Game::StopFlying() { actions_.StopFlying(); }
@@ -1308,7 +1492,7 @@ bool Gta6Game::AddCash(int amount) {
 }
 
 bool Gta6Game::AddBankMoney(int amount) {
-    if (!actions_.CanDirect({direct::Fn::PedInventory}) || amount <= 0) return false;
+    if (!actions_.CanDirect({direct::Fn::PedInventory, direct::Fn::MoneySplit, direct::Fn::TxRequestInit, direct::Fn::BankBalance}) || amount <= 0) return false;
     actions_.Do(A::DirectOp::BankCash, 0.0f, 0.0f, 0.0f, static_cast<std::uint64_t>(amount));
     return true;
 }
@@ -1386,8 +1570,10 @@ void Gta6Game::SetBulletproofTires(bool on) {
 
 void Gta6Game::SetStayOnBike(bool on) {
     if (!on) return Release(kHeldBike);
-    // 1: never knocked off; 0: the game's default.
-    Hold(kHeldBike, nat::kSetPedCanBeKnockedOffVehicle, {A::Me(), A::Num(1)}, 60, nat::kSetPedCanBeKnockedOffVehicle,
+    // 1: never knocked off; 0: the game's default. Getting on a bike or a
+    // mission can set it back, and a crash in between throws you off: kept
+    // every few frames (Kerosene holds it every frame while you ride).
+    Hold(kHeldBike, nat::kSetPedCanBeKnockedOffVehicle, {A::Me(), A::Num(1)}, 5, nat::kSetPedCanBeKnockedOffVehicle,
          {A::Me(), A::Num(0)});
 }
 
@@ -1444,23 +1630,33 @@ void Gta6Game::PedestriansOffThisFrame() {
 }
 
 void Gta6Game::ClearArea() {
-    // People and vehicles within 80 m of the player.
+    // People and vehicles within 80 m of the player: the game's own clear,
+    // then what it left, one by one (vehicles first, so their riders go with
+    // them), sparing you and yours and a story mission's own.
     actions_.Call(nat::kClearArea, {A::Pos(), A::Float(80.0f), A::Num(kClearAreaFlags)});
+    if (actions_.CanPools()) {
+        actions_.Nearby(GameActions::NearbyOp::Clear, true, 80.0f);
+        actions_.Nearby(GameActions::NearbyOp::Clear, false, 80.0f);
+    }
 }
 
 // ---------- GTA VI's own options ----------
 
 std::vector<GamePage> Gta6Game::GamePages() {
-    return {
+    std::vector<GamePage> pages{
         {"Body and clothes", brand::kPlayer, Icon::SectionPlayer, "Player"},
+        {"Wardrobe", brand::kPlayer, Icon::SectionPlayer, "Body and clothes"},
         {"Criminal profile", brand::kPlayer, Icon::SectionPlayer, "Player"},
         {"NPCs", brand::kWorld, Icon::SectionWorld, "World"},
         {"Police", brand::kWorld, Icon::SectionWorld, "World"},
         {"Missions", brand::kTeleport, Icon::SectionTeleport},
         {"Camera and HUD", brand::kDisplay, Icon::SectionDisplay, "Display"},
+        {"Radio", brand::kVehicles, Icon::SectionVehicles, "Vehicles"},
         {"ESP", brand::kDisplay, Icon::SectionDisplay, "Display"},
-        {"Tools", brand::kFavorites, Icon::SectionSettings},
+        {"Tools", brand::kFavorites, Icon::SectionSettings, "", "ViceX"},
     };
+    AddExtraPages(pages);
+    return pages;
 }
 
 std::vector<GameOption> Gta6Game::GameOptions() {
@@ -1484,11 +1680,13 @@ std::vector<GameOption> Gta6Game::GameOptions() {
     for (int i = 1; i <= 10; ++i) liveries.push_back(std::to_string(i));
     Labels extras{"All on", "All off"};
     for (int i = 1; i <= 13; ++i) extras.push_back(std::to_string(i));
+    Labels wardrobeKinds;
+    for (int i = 0; i < GameActions::kWardrobeKindCount; ++i) wardrobeKinds.emplace_back(GameActions::kWardrobeKinds[i].label);
     std::array<Labels, 3> outfitNames;
     for (std::size_t i = 0; i < outfits_.size(); ++i) {
         for (const Outfit& o : outfits_[i]) outfitNames[i].push_back(o.name);
     }
-    return {
+    std::vector<GameOption> options{
         // Body and clothes
         choice("Body and clothes", "Physique",
                "Your character's build, without the gym; kept with your settings (Game's own: ViceX stops changing it)",
@@ -1501,19 +1699,35 @@ std::vector<GameOption> Gta6Game::GameOptions() {
         choice("Body and clothes", "Other outfits",
                "Outfits made for anyone; Select applies it (not all of them fit the character you play)",
                outfitNames[2]),
+        // Wardrobe
+        choice("Wardrobe", "Clothes type", "Which kind of piece Pieces lists, from the game's own clothing catalog", wardrobeKinds,
+               true),
+        choice("Wardrobe", "Pieces",
+               "Every piece of that type that fits your character, by its name in the game; Select puts one on",
+               {"Select to list them"}),
+        choice("Wardrobe", "Wearing now", "The catalog pieces you have on; Select takes one off", {"Select to read them"}),
         // Player
         toggle("Player", "Bulletproof", "Bullets don't hurt you"),
         toggle("Player", "Fireproof", "Fire doesn't hurt you"),
         toggle("Player", "Explosion-proof", "Explosions don't hurt you"),
         toggle("Player", "No fall or crash damage", "Falls and crashes don't hurt you"),
         toggle("Player", "Melee-proof", "Punches and melee weapons don't hurt you"),
-        toggle("Player", "Fast health regeneration", "Your health comes back five times as fast"),
+        toggle("Player", "Fast health regeneration", "Your health refills by itself a moment after you're hurt"),
         choice("Player", "Max health", "The most health you can have, and you healed to it; Select applies it",
                {"200 (the game's own)", "500", "1,000", "2,500", "5,000"}),
         action("Player", "Restore all vitals", "Every vital the game keeps (health, armour and the rest) back to full"),
         toggle("Player", "Keep vitals full", "Your vitals are topped up twice a second"),
         toggle("Player", "Unlimited special ability", "Your special ability stays charged"),
         action("Player", "Use special ability", "Starts your special ability now"),
+        action("Player", "Refill focus", "Fills the Focus meter (slow motion while you aim) now"),
+        choice("Player", "Jump height", "How high Super jump throws you",
+               {"11 m", "5 m", "20 m", "35 m", "50 m"}, true),
+        toggle("Player", "Jump forward", "Super jump throws you as far ahead as up, the way you face"),
+        action("Player", "Set cash", "Type an amount: your cash in hand goes up to it (the game holds $20,000 at most)"),
+        toggle("Player", "Lock bank money", "Your bank balance is held: what's spent is paid back in as a deposit"),
+        action("Player", "Set bank money", "Type an amount: your bank account goes up to it, paid in as a deposit"),
+        toggle("Player", "Explosive landing", "A super jump's landing sets off a blast at your feet, bigger the higher the jump"),
+        toggle("Player", "Lock cash", "The cash in your wallet stays as it is now: what you spend comes back"),
         toggle("Player", "Freeze yourself", "You can't move from where you stand"),
         toggle("Player", "No gravity", "You don't fall"),
         toggle("Player", "No collision", "You pass through walls, vehicles and the ground: use it with Fly mode"),
@@ -1537,14 +1751,32 @@ std::vector<GameOption> Gta6Game::GameOptions() {
         action("Vehicles", "No key needed",
                "Unlocks the vehicle you're in and turns off its immobilizer, so it starts without cloning its key"),
         toggle("Vehicles", "Unlimited nitrous", "The vehicle you're in keeps its nitrous full (cars fitted with nitrous)"),
+        action("Vehicles", "Refill nitrous", "Fills the nitrous of the vehicle you're in (cars fitted with nitrous)"),
+        choice("Vehicles", "Engine power", "How much stronger the engine of every vehicle you drive is",
+               {"Normal", "2x", "3x", "5x", "10x"}, true),
+        choice("Vehicles", "Top speed boost", "How much faster every vehicle you drive can go",
+               {"Normal", "+20%", "+40%", "+60%", "+100%"}, true),
+        choice("Vehicles", "Grip", "Presses the vehicle you drive onto the road, more as it goes faster (not boats or aircraft)",
+               {"Normal", "2x", "3x", "4x", "5x"}, true),
+        choice("Vehicles", "Police siren", "A police siren, lights and sound, on the vehicle you're in: the horn runs it",
+               {"Fit", "Take off"}, false),
+        action("Vehicles", "Fix tires", "Repairs every tire of the vehicle you're in"),
+        action("Vehicles", "Delete last spawned", "Removes the last vehicle you spawned, wherever it is"),
         toggle("Vehicles", "Infinite fuel", "The vehicle you're in never runs out of fuel"),
         toggle("Vehicles", "Always clean", "The vehicle you're in stays clean"),
         action("Vehicles", "Make it filthy", "Covers the vehicle you're in with dirt"),
         action("Vehicles", "Autopilot to waypoint", "The vehicle you're in drives itself to the map's waypoint"),
         action("Vehicles", "Stop autopilot", "You take the wheel again"),
+        action("Vehicles", "Cruise around", "The vehicle you're in drives itself around the city, with no end; Stop autopilot ends it"),
+        choice("Vehicles", "Autopilot speed", "How fast Autopilot and Cruise around drive",
+               {"100 km/h", "50 km/h", "70 km/h", "130 km/h", "180 km/h"}, true),
+        choice("Vehicles", "Driving style", "How Autopilot and Cruise around drive",
+               {"Calm", "Fast", "Aggressive", "Off-road"}, true),
         action("Vehicles", "Explode last vehicle", "Blows up your last vehicle (with you in it, if you are)"),
         choice("Vehicles", "Engine", "Starts or stops the engine; Select applies it", {"On", "Off"}),
         action("Vehicles", "Stop dead", "Your vehicle stops at once"),
+        choice("Vehicles", "Vehicle jump", "The vehicle you drive hops this high, keeping its speed; Select jumps",
+               {"2 m", "3 m", "5 m", "8 m"}),
         toggle("Vehicles", "No vehicle damage",
                "Your vehicle doesn't dent, its lights don't break and it doesn't catch fire"),
         toggle("Vehicles", "Auto repair", "Your vehicle's engine, body and fuel tank are kept whole"),
@@ -1564,6 +1796,10 @@ std::vector<GameOption> Gta6Game::GameOptions() {
         // Weapons
         action("Weapons", "Full ammo", "As much ammunition of every type as you can carry"),
         action("Weapons", "Refill current weapon", "Fills the weapon in your hands"),
+        toggle("Weapons", "No spread", "Your weapon's bullets go where you aim, and the circle doesn't grow while firing"),
+        toggle("Weapons", "No recoil", "Your weapon doesn't climb while firing"),
+        action("Weapons", "Remove all ammo", "Every weapon you carry: an empty magazine and no rounds (Refill gives them back)"),
+        action("Weapons", "Drop current weapon", "Drops the weapon in your hands"),
         toggle("Weapons", "No reload", "Your clip never runs out, so you never reload"),
         choice("Weapons", "Damage multiplier", "How much more damage you do (One-hit kill goes past it)",
                {"Game's own", "x2", "x5", "x10", "x25"}, true),
@@ -1576,6 +1812,8 @@ std::vector<GameOption> Gta6Game::GameOptions() {
         choice("World", "Clock speed", "How fast the game's clock runs",
                {"Normal", "Half speed", "Quarter speed", "Double speed", "Four times"}, true),
         choice("World", "Rain", "How hard it rains; Select applies it", {"Weather's own", "None", "Light", "Heavy"}),
+        choice("World", "Snow", "White flakes (the game's hail) on a rainy sky, and the snow level for the ground; Off gives the weather back. Select applies it",
+               {"Off", "Flurries", "Light", "Medium", "Heavy", "Blizzard"}),
         choice("World", "Wind", "How hard the wind blows; Select applies it",
                {"Weather's own", "Calm", "Breezy", "Storm"}),
         action("World", "Lightning", "A bolt of lightning, now"),
@@ -1585,6 +1823,7 @@ std::vector<GameOption> Gta6Game::GameOptions() {
         choice("World", "Pedestrian density", "How many people walk around", {"Game's own", "None", "Low", "Half"},
                true),
         toggle("World", "Ghost town", "No traffic and no people, and the area around you cleared every few seconds"),
+        toggle("World", "Keep area clear", "People and cars around you cleared every few seconds (not you and yours)"),
         toggle("World", "No trains", "No trains run"),
         toggle("World", "No boats", "No boats sail"),
         action("World", "Put out fires", "Every fire within 150 m goes out"),
@@ -1593,12 +1832,16 @@ std::vector<GameOption> Gta6Game::GameOptions() {
                 "Drained (-50 m)"}),
         // Missions (the pause menu's own events)
         action("Missions", "Skip stage", "Skips the stage of the mission you're on, as the game's own skip does"),
+        action("Missions", "Skip mission",
+               "Skips every stage left, one every few seconds, until the mission is over"),
         action("Missions", "Restart stage", "Starts the stage you're on again from its checkpoint"),
         action("Missions", "Restart mission", "Starts the mission you're on again"),
         action("Missions", "Quit mission", "Leaves the mission you're on"),
+        action("Missions", "Fail mission", "Fails the mission you're on the game's way: you're wasted. Press twice"),
         // Teleport
         action("Teleport", "To coordinates", "Type x y z (as Coordinates shows them) and go there"),
         action("Teleport", "To the other character", "Takes you to the story's other character"),
+        action("Teleport", "Undo last teleport", "Back to where you were before your last teleport"),
         action("Teleport", "Into the nearest vehicle", "Puts you in the driver's seat of the nearest vehicle"),
         // Partner
         action("Partner", "Bring the other character", "The story's other character, next to you"),
@@ -1615,6 +1858,19 @@ std::vector<GameOption> Gta6Game::GameOptions() {
                guards),
         choice("NPCs", "Bodyguard weapon", "What the next bodyguards carry", guardWeapons, true),
         action("NPCs", "Dismiss bodyguards", "Your bodyguards go away"),
+        action("NPCs", "Bring bodyguards", "Your bodyguards, beside you now"),
+        action("NPCs", "Bodyguard squad", "Three more bodyguards at once, of the kind and weapon picked (six at most)"),
+        action("NPCs", "Recruit aimed person", "The person you aim at becomes one of your bodyguards"),
+        action("NPCs", "Bodyguards attack aimed", "Your bodyguards fight the person you aim at, until they're down"),
+        toggle("ESP", "Only hostile", "People: only those fighting you"),
+        toggle("ESP", "Hide the dead", "No box around the dead"),
+        choice("ESP", "Most shown", "How many the ESP draws at most, nearest first (fewer costs less)",
+               {"All", "10", "25", "50"}, true),
+        toggle("NPCs", "Bodyguards hold position", "Your bodyguards stay where they are and only fight; off: they follow you again"),
+        toggle("Display", "Waypoint marker", "The map's waypoint on the screen, with how far it is"),
+        action("Spawner", "Delete all spawned", "Every vehicle ViceX spawned this session goes (not the one you're in)"),
+        toggle("Spawner", "Despawn previous", "A new spawn takes the one spawned before it away (unless you're in it)"),
+        action("Spawner", "Spawn by name", "Type a vehicle's model name (as vehicles.txt lists them), or its key as 0x..., to spawn it"),
         choice("NPCs", "Spawn person",
                "Someone in front of you, like you or like the nearest person; Select makes them",
                {"Like you", "Like the nearest person"}),
@@ -1642,6 +1898,8 @@ std::vector<GameOption> Gta6Game::GameOptions() {
                {"5 stars (normal)", "4 stars", "3 stars", "2 stars", "1 star", "No stars"}),
         toggle("Police", "Freeze wanted level", "Your stars stay as they are now"),
         action("Police", "Clear wanted level", "Your stars go, once"),
+        action("Police", "Clear heat", "The red stars the police keep after the wanted ones: \"Heat cleared\" at once"),
+        action("Police", "Clear identification", "The icons under the heat: what the police saw you wear and drive is forgotten"),
         action("Police", "Clear bounty and heat", "Your stars, your bounty and the police's interest in you go"),
         action("Police", "Six-star wanted level", "Six stars, past the game's usual five"),
         toggle("Police", "No witnesses", "People around you don't report your crimes"),
@@ -1679,6 +1937,8 @@ std::vector<GameOption> Gta6Game::GameOptions() {
         choice("Camera and HUD", "Crosshair color", "The crosshair's color",
                {"White", "Red", "Green", "Cyan", "Yellow", "Pink"}, true),
         choice("Camera and HUD", "Crosshair size", "The crosshair's size", {"Small", "Medium", "Large"}, true),
+        toggle("Camera and HUD", "First person", "The game's own first-person view, on foot"),
+        toggle("Camera and HUD", "First person in vehicles", "With First person on: in vehicles too"),
         toggle("Camera and HUD", "Cinematic bars", "Black bars at the top and bottom of the screen"),
         toggle("Camera and HUD", "No camera shake", "The camera doesn't shake"),
         toggle("Camera and HUD", "Drunk effect", "You walk and see as if drunk"),
@@ -1687,6 +1947,13 @@ std::vector<GameOption> Gta6Game::GameOptions() {
         choice("Camera and HUD", "Screen filter strength", "How strong the game's screen filters are",
                {"Game's own", "None", "Half", "Double"}, true),
         action("Camera and HUD", "Clear screen effects", "Ends the screen effects showing now"),
+        toggle("Camera and HUD", "Reveal the map", "Clears the fog from the map and minimap while on; what you discovered stays as it was"),
+        choice("Camera and HUD", "Minimap zoom", "How much of the city the minimap shows",
+               {"Game's own", "Near", "Far", "Very far"}, true),
+        // Radio
+        action("Radio", "Next song", "Skips to the next song on the radio you're listening to"),
+        action("Radio", "Turn the radio off", "Turns your radio off"),
+        action("Radio", "Turn the radio on", "Turns your radio back on"),
         toggle("Camera and HUD", "Player monitor", "Your health, vitals, stars, position and speed on screen"),
         toggle("Camera and HUD", "Performance monitor", "Frames per second and the game's memory on screen"),
         // Tools
@@ -1696,6 +1963,61 @@ std::vector<GameOption> Gta6Game::GameOptions() {
         action("Tools", "Save the game's stats", "Writes every stat the game keeps to a file in the vicex folder"),
         action("Tools", "Command console", "Runs one command of actions.txt's; results go to vicex.log"),
     };
+    AddExtraOptions(options);
+    return options;
+}
+
+float Gta6Game::AutopilotSpeed() const {
+    static constexpr float kSpeeds[] = {28.0f, 14.0f, 19.5f, 36.0f, 50.0f};  // m/s
+    return kSpeeds[std::clamp(Pick("Vehicles/Autopilot speed"), 0, 4)];
+}
+
+// GTA V's driving-style flags, as Kerosene's Auto Drive uses them (unverified in GTA VI).
+std::uint64_t Gta6Game::DrivingStyle() const {
+    static constexpr std::uint64_t kStyles[] = {786603, 786468, 1074528293u | 256 | 512 | 2097152,
+                                                786468 | 256 | 512 | 2097152 | 4194304};
+    return kStyles[std::clamp(Pick("Vehicles/Driving style"), 0, 3)];
+}
+
+float Gta6Game::JumpMetres() const {
+    static constexpr float kMetres[] = {11.5f, 5.0f, 20.0f, 35.0f, 50.0f};
+    return kMetres[std::clamp(Pick("Player/Jump height"), 0, 4)];
+}
+
+// Kerosene's methods (its vehicles.cpp, MIT): the power multiplier every frame,
+// as the game drops it; the top speed's percent kept, for each vehicle you get
+// into; Grip a push on the game's thread (GameActions::StepGrip).
+void Gta6Game::KeepTuning() {
+    static constexpr float kPowers[] = {1.0f, 2.0f, 3.0f, 5.0f, 10.0f};
+    static constexpr float kPercents[] = {0.0f, 20.0f, 40.0f, 60.0f, 100.0f};
+    static constexpr float kGrips[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
+    const int power = std::clamp(Pick("Vehicles/Engine power"), 0, 4);
+    if (power == 0) {
+        Release(kHeldEnginePower);
+    } else {
+        Hold(kHeldEnginePower, nat::kSetVehicleCheatPowerIncrease, {A::Car(), A::Float(kPowers[power])}, 1,
+             nat::kSetVehicleCheatPowerIncrease, {A::Car(), A::Float(1.0f)});
+    }
+    const int top = std::clamp(Pick("Vehicles/Top speed boost"), 0, 4);
+    if (top == 0) {
+        Release(kHeldTopSpeed);
+    } else {
+        Hold(kHeldTopSpeed, nat::kModifyVehicleTopSpeed, {A::Car(), A::Float(kPercents[top])}, 30,
+             nat::kModifyVehicleTopSpeed, {A::Car(), A::Float(0.0f)});
+    }
+    actions_.SetGrip(kGrips[std::clamp(Pick("Vehicles/Grip"), 0, 4)]);
+    actions_.SetGunplay(Asked("Weapons/No spread"), Asked("Weapons/No recoil"));
+    actions_.SetFirstPerson(Asked("Camera and HUD/First person"), Asked("Camera and HUD/First person in vehicles"));
+    actions_.SetJump(JumpMetres(), Asked("Player/Jump forward"));
+    KeepMore();
+}
+
+// The brake, held: S, or a pad's left trigger. Asked only while Brake power is on.
+bool Gta6Game::BrakeHeld() {
+    if (!GameInFront()) return false;
+    if ((GetAsyncKeyState('S') & 0x8000) != 0) return true;
+    XINPUT_GAMEPAD pad{};
+    return ReadPad(pad) && pad.bLeftTrigger > 64;
 }
 
 bool Gta6Game::Asked(const std::string& key) const {
@@ -1723,6 +2045,7 @@ void Gta6Game::SetAttitude(std::initializer_list<std::uint32_t> groups, int rela
 
 void Gta6Game::SetGameOption(const std::string& key, bool on) {
     askedAt_[key] = on ? GetTickCount64() : 0;
+    if (SetExtra(key, on)) return;
     if (key == "Criminal profile/Freeze criminal record") return FreezeRecord(on);
     for (std::size_t i = 0; i < std::size(kProofs); ++i) {
         if (key == kProofs[i].first) {
@@ -1731,17 +2054,28 @@ void Gta6Game::SetGameOption(const std::string& key, bool on) {
         }
     }
     if (key == "Police/Police ignore you") {
-        if (!on) return Release(kHeldPoliceIgnore);
+        // A PLAYER native: GTA V's takes the player's index, the NativeDB lists a
+        // ped. Both are sent; the wrong one names nobody and does nothing (Kerosene
+        // 0.12.1, its issue #207: people still spotted you).
+        if (!on) {
+            Release(kHeldPoliceIgnoreIndex);
+            return Release(kHeldPoliceIgnore);
+        }
         Hold(kHeldPoliceIgnore, nat::kSetPoliceIgnorePlayer, {A::Me(), A::Num(1)}, 60, nat::kSetPoliceIgnorePlayer,
              {A::Me(), A::Num(0)});
+        Hold(kHeldPoliceIgnoreIndex, nat::kSetPoliceIgnorePlayer, {A::MyIndex(), A::Num(1)}, 60, nat::kSetPoliceIgnorePlayer,
+             {A::MyIndex(), A::Num(0)});
     } else if (key == "NPCs/Everyone ignores you") {
-        if (!on) return Release(kHeldEveryoneIgnores);
+        if (!on) {
+            Release(kHeldEveryoneIgnoresIndex);
+            return Release(kHeldEveryoneIgnores);
+        }
         Hold(kHeldEveryoneIgnores, nat::kSetEveryoneIgnorePlayer, {A::Me(), A::Num(1)}, 60,
              nat::kSetEveryoneIgnorePlayer, {A::Me(), A::Num(0)});
+        Hold(kHeldEveryoneIgnoresIndex, nat::kSetEveryoneIgnorePlayer, {A::MyIndex(), A::Num(1)}, 60,
+             nat::kSetEveryoneIgnorePlayer, {A::MyIndex(), A::Num(0)});
     } else if (key == "Player/Fast health regeneration") {
-        if (!on) return Release(kHeldRegeneration);
-        Hold(kHeldRegeneration, nat::kSetPlayerHealthRecharge, {A::MyIndex(), A::Float(5.0f)}, 60,
-             nat::kSetPlayerHealthRecharge, {A::MyIndex(), A::Float(1.0f)});
+        actions_.SetRegeneration(on);
     } else if (key == "Police/No random police") {
         if (!on) return Release(kHeldNoCops);
         Hold(kHeldNoCops, nat::kSetCreateRandomCops, {A::Num(0)}, 60, nat::kSetCreateRandomCops, {A::Num(1)});
@@ -1759,8 +2093,10 @@ void Gta6Game::SetGameOption(const std::string& key, bool on) {
             Release(kHeldSpecial0);
             return Release(kHeldSpecial1);
         }
-        // Both kinds of ability the game keeps, full.
-        Hold(kHeldSpecial0, nat::kChargeSpecialAbility, {A::Me(), A::Num(0), A::Float(1.0f), A::Num(0), A::Num(0)}, 30);
+        // Focus is slot 0. Kerosene's way (0.10.1, checked in game on 1.0.2.1: full
+        // through 45 s of Focus): a charge of 100, which the game caps, four
+        // times a second; a charge of 1 every half second fell behind.
+        Hold(kHeldSpecial0, nat::kChargeSpecialAbility, {A::Me(), A::Num(0), A::Float(100.0f), A::Num(1), A::Num(0)}, 15);
         Hold(kHeldSpecial1, nat::kChargeSpecialAbility, {A::Me(), A::Num(1), A::Float(1.0f), A::Num(0), A::Num(0)}, 30);
     } else if (key == "Player/Freeze yourself") {
         if (!on) return Release(kHeldFreeze);
@@ -1797,10 +2133,12 @@ void Gta6Game::SetGameOption(const std::string& key, bool on) {
             for (int id : {kHeldRepairEngine, kHeldRepairBody, kHeldRepairTank}) Release(id);
             return;
         }
-        // GTA VI's vehicle healths run from 0 to 1.
-        Hold(kHeldRepairEngine, nat::kSetVehicleEngineHealth, {A::Car(), A::Float(1.0f)}, 30);
-        Hold(kHeldRepairBody, nat::kSetVehicleBodyHealth, {A::Car(), A::Float(1.0f)}, 30);
-        Hold(kHeldRepairTank, nat::kSetVehiclePetrolTankHealth, {A::Car(), A::Float(1.0f)}, 30);
+        // Vehicle healths run to 1,000, as in GTA V: Kerosene's players read 975
+        // on a car scraping a kerb (its issue #186) and its repair sets 1,000.
+        // ViceX set 1.0 before, which left the engine all but dead.
+        Hold(kHeldRepairEngine, nat::kSetVehicleEngineHealth, {A::Car(), A::Float(1000.0f)}, 30);
+        Hold(kHeldRepairBody, nat::kSetVehicleBodyHealth, {A::Car(), A::Float(1000.0f)}, 30);
+        Hold(kHeldRepairTank, nat::kSetVehiclePetrolTankHealth, {A::Car(), A::Float(1000.0f)}, 30);
     } else if (key == "Vehicles/Keep engine running") {
         if (!on) return Release(kHeldKeepEngine);
         Hold(kHeldKeepEngine, nat::kSetVehicleKeepEngineOn, {A::LastCar(), A::Num(1)}, 60, nat::kSetVehicleKeepEngineOn,
@@ -1818,6 +2156,27 @@ void Gta6Game::SetGameOption(const std::string& key, bool on) {
             ghostClearedAt_ = now;
             ClearArea();
         }
+    } else if (key == "World/Keep area clear") {
+        if (!on) return;
+        const unsigned long long now = GetTickCount64();
+        if (now - ghostClearedAt_ > 5000) {
+            ghostClearedAt_ = now;
+            ClearArea();
+        }
+    } else if (key == "NPCs/Bodyguards hold position") {
+        actions_.HoldGuards(on);
+    } else if (key == "Display/Waypoint marker") {
+        if (on) actions_.WatchWaypoint();
+    } else if (key == "Player/Explosive landing") {
+        actions_.SetExplosiveLanding(on);
+    } else if (key == "Player/Lock bank money") {
+        actions_.SetBankLock(on);
+    } else if (key == "Spawner/Despawn previous") {
+        actions_.SetDespawnPrevious(on);
+    } else if (key == "Player/Lock cash") {
+        actions_.SetCashLock(on);
+    } else if (key == "Player/Jump forward") {
+        actions_.SetJump(JumpMetres(), on);
     } else if (key == "World/No trains") {
         if (!on) return Release(kHeldNoTrains);
         Hold(kHeldNoTrains, nat::kSetRandomTrains, {A::Num(0)}, 60, nat::kSetRandomTrains, {A::Num(1)});
@@ -1872,11 +2231,16 @@ void Gta6Game::SetGameOption(const std::string& key, bool on) {
     } else if (key == "Camera and HUD/No camera shake") {
         if (!on) return Release(kHeldNoShake);
         Hold(kHeldNoShake, nat::kStopGameplayCamShaking, {A::Num(1)}, 1);
+    } else if (key == "Camera and HUD/Reveal the map") {
+        // Hides the fog while on, without touching what the save has discovered.
+        if (!on) return Release(kHeldRevealMap);
+        Hold(kHeldRevealMap, nat::kSetMinimapHideFow, {A::Num(1)}, 30, nat::kSetMinimapHideFow, {A::Num(0)});
     }
 }
 
 std::string Gta6Game::UseGameOption(const std::string& key, int value) {
     picks_[key] = value;
+    if (std::string notice; UseExtra(key, value, notice)) return notice;
     if (key == "Police/Max wanted level") {
         const int stars = 5 - std::clamp(value, 0, 5);
         actions_.Call(nat::kSetMaxWantedLevel, {A::Num(static_cast<std::uint64_t>(stars))});
@@ -1935,6 +2299,10 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
         actions_.Do(A::DirectOp::Relationship, static_cast<float>(relationLevel_));
         return std::string("Relationship: ") + relation::kNames[relationLevel_];
     }
+    if (key == "Missions/Skip mission") {
+        actions_.Do(A::DirectOp::Mission, 0.0f, 0.0f, 0.0f, 4);
+        return "Skipping to the end of the mission...";
+    }
     if (key.rfind("Missions/", 0) == 0) {
         static const char* const kMissionKeys[] = {"Missions/Skip stage", "Missions/Restart stage",
                                                    "Missions/Restart mission", "Missions/Quit mission"};
@@ -1950,7 +2318,40 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
     }
     if (key == "Vehicles/Autopilot to waypoint") {
         if (!InVehicle()) return "Get in a vehicle first";
-        actions_.Do(A::DirectOp::Autopilot, 28.0f);
+        actions_.Do(A::DirectOp::Autopilot, AutopilotSpeed(), 0.0f, 0.0f, DrivingStyle());
+        return {};
+    }
+    if (key == "Vehicles/Cruise around") {
+        if (!InVehicle()) return "Get in a vehicle first";
+        actions_.Call(nat::kTaskVehicleDriveWander,
+                      {A::Me(), A::Car(), A::Float(AutopilotSpeed()), A::Num(DrivingStyle()), A::Num(0)}, true);
+        actions_.Call(nat::kSetDriveTaskCruiseSpeed, {A::Me(), A::Float(AutopilotSpeed())});
+        return "Cruising around: Stop autopilot or a driving key takes the wheel back";
+    }
+    if (key == "Vehicles/Autopilot speed" || key == "Vehicles/Driving style") return {};
+    if (key == "World/Snow") {
+        // Kerosene's Snow (0.12.1, MIT; method only): GTA VI has no falling snow,
+        // so its hail module (white flakes) on a weather that precipitates, and wind
+        // for a blizzard. The snow on the ground it found only in a build of its own.
+        // The snow level (Kerosene's research/weather notes): the snow on the
+        // ground, its particles and its sound, through the level's override.
+        struct Snow { const char* weather; float hail; float wind; float level; };
+        static constexpr Snow kSnow[] = {{nullptr, 0.0f, -1.0f, -1.0f},         {"AM_Drizzle", 0.6f, -1.0f, 0.3f},
+                                         {"AM_Drizzle", 1.0f, -1.0f, 0.5f},    {"AM_Rain", 1.0f, -1.0f, 0.7f},
+                                         {"AM_HeavyRain", 1.0f, -1.0f, 0.9f}, {"AM_HeavyRain", 1.0f, 12.0f, 1.0f}};
+        const Snow& snow = kSnow[std::clamp(value, 0, 5)];
+        actions_.SetSnowLevel(snow.level);
+        if (snow.weather == nullptr) {
+            SetRainModule(nullptr);
+            actions_.Call(nat::kSetWindSpeed, {A::Float(-1.0f)});
+            actions_.FreeWeather();
+            return "Snow off: the weather is the game's again";
+        }
+        actions_.ForceWeather(WeatherHash(snow.weather));
+        actions_.Call(nat::kSetRain, {A::Float(-1.0f)});
+        actions_.Call(nat::kSetTransitionTimecycleModifier, {A::Num(Joaat("w_mod_misc_hail")), A::Float(1.0f)});
+        actions_.Call(nat::kSetTimecycleModifierStrength, {A::Float(snow.hail)});
+        actions_.Call(nat::kSetWindSpeed, {A::Float(snow.wind)});
         return {};
     }
     if (key == "Vehicles/Stop autopilot") {
@@ -1963,6 +2364,7 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
     }
     if (key == "Player/Size") return {};  // kept in KeepDirectOptions
     if (key == "Body and clothes/Physique") return {};  // kept in KeepPhysique
+    if (key.rfind("Wardrobe/", 0) == 0) return UseWardrobe(key, value);
     if (key == "Body and clothes/Random outfit") {
         actions_.Do(A::DirectOp::Outfit);
         return {};
@@ -1994,6 +2396,77 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
         return "Bodyguard on the way";
     }
     if (key == "NPCs/Bodyguard weapon") return {};
+    if (key == "NPCs/Bodyguard squad") {
+        // Kerosene's Squad Size: three more at once, of the kind and weapon picked above.
+        const int room = std::min(3, A::kMostGuards - actions_.GuardCount());
+        if (room <= 0) return "You have six bodyguards already";
+        const auto& kind = kGuardKinds[static_cast<std::size_t>(
+            std::clamp(Pick("NPCs/Bodyguard"), 0, static_cast<int>(std::size(kGuardKinds)) - 1))];
+        const auto& weapon = kGuardWeapons[static_cast<std::size_t>(
+            std::clamp(Pick("NPCs/Bodyguard weapon"), 0, static_cast<int>(std::size(kGuardWeapons)) - 1))];
+        for (int i = 0; i < room; ++i) actions_.SpawnGuard(kind.model, Joaat(weapon.loadout));
+        return "Bodyguards on the way";
+    }
+    if (key == "Spawner/Delete all spawned") {
+        actions_.DeleteAllSpawned();
+        return {};
+    }
+    if (key == "Vehicles/Police siren") {
+        if (!InVehicle()) return "Get in a vehicle first";
+        actions_.Siren(value == 0);
+        return {};
+    }
+    if (key == "Police/Clear heat" || key == "Police/Clear identification") {
+        actions_.ClearPoliceRecords(key == "Police/Clear heat" ? 1 : 2);
+        return "Looking for the police's records...";
+    }
+    if (key == "Player/Set cash" || key == "Player/Set bank money") {
+        const bool bank = key == "Player/Set bank money";
+        std::string text;
+        if (!RequestText(bank ? "Bank money: amount in dollars" : "Cash: amount in dollars (20000 at most)", text)) return {};
+        std::string digits;
+        for (char c : text) {
+            if (c >= '0' && c <= '9') digits += c;
+        }
+        if (digits.empty() || digits.size() > 10) return "Type an amount in dollars";
+        const long long amount = std::stoll(digits);
+        if (bank) {
+            if (amount < 1 || amount > 999999999) return "Bank money: from $1 to $999,999,999";
+            actions_.Do(A::DirectOp::BankCash, 1.0f, 0.0f, 0.0f, static_cast<std::uint64_t>(amount));
+        } else {
+            if (amount < 1 || amount > 20000) return "Cash: from $1 to $20,000 (the game's most in hand)";
+            actions_.SetCashTo(amount);
+        }
+        return {};
+    }
+    if (key == "NPCs/Recruit aimed person") {
+        actions_.RecruitAimed();
+        return {};
+    }
+    if (key == "NPCs/Bodyguards attack aimed") {
+        actions_.GuardsAttackAimed();
+        return {};
+    }
+    if (key == "ESP/Most shown") return {};
+    if (key == "NPCs/Bring bodyguards") {
+        if (actions_.GuardCount() == 0) return "No bodyguards: call one first";
+        actions_.BringGuards();
+        return "Bodyguards brought to you";
+    }
+    if (key == "Spawner/Spawn by name") {
+        std::string name;
+        if (!RequestText("Vehicle model name", name)) return {};
+        name.erase(0, name.find_first_not_of(" \t"));
+        name.erase(name.find_last_not_of(" \t") + 1);
+        if (name.empty()) return {};
+        // A model's 64-bit key as 0x... (the log and vehicles.txt's tools show it), or its name.
+        const std::uint64_t key64 = name.rfind("0x", 0) == 0 || name.rfind("0X", 0) == 0
+                                        ? std::strtoull(name.c_str() + 2, nullptr, 16)
+                                        : ModelKey(name);
+        if (actions_.ModelKeys() > 0 && actions_.VehicleType(key64) < 0) return "No vehicle model is named " + name;
+        actions_.Spawn(key64, spawnInside_);
+        return "Spawning " + name;
+    }
     if (key == "NPCs/Dismiss bodyguards") {
         actions_.Do(A::DirectOp::DismissGuards);
         return {};
@@ -2046,6 +2519,8 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
         return "Bounty and heat cleared";
     }
     if (key == "Police/Six-star wanted level") {
+        actions_.Call(nat::kSetMaxWantedLevel, {A::Num(6)});
+        if (actions_.HasNative(nat::kSetMaxWantedScore)) actions_.Call(nat::kSetMaxWantedScore, {A::Num(20000)});
         actions_.Do(A::DirectOp::SixStars);
         return "Six stars";
     }
@@ -2066,17 +2541,67 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
         actions_.RestoreVitals();
         return "Vitals restored";
     }
+    if (key == "Player/Refill focus") {
+        // Each charge is capped by the game (about 7 at Focus level 1, where 13 is
+        // full), so a few of them: one that adds nothing costs nothing.
+        for (int i = 0; i < 4; ++i) {
+            actions_.Call(nat::kChargeSpecialAbility, {A::Me(), A::Num(0), A::Float(100.0f), A::Num(1), A::Num(0)});
+        }
+        return "Focus refilled";
+    }
+    if (key == "Player/Jump height") {
+        actions_.SetJump(JumpMetres(), Asked("Player/Jump forward"));
+        return {};
+    }
+    if (key == "Vehicles/Engine power" || key == "Vehicles/Top speed boost" || key == "Vehicles/Grip") {
+        KeepTuning();
+        return {};
+    }
+    if (key == "Vehicles/Fix tires") {
+        if (!InVehicle()) return "Get in a vehicle first";
+        for (int tyre = 0; tyre < 8; ++tyre) actions_.Call(nat::kSetVehicleTyreFixed, {A::Car(), A::Num(tyre)});
+        return "Tires fixed";
+    }
+    if (key == "Vehicles/Refill nitrous") {
+        if (!InVehicle()) return "Get in a vehicle first";
+        actions_.Call(nat::kSetNitrousLevel, {A::Car(), A::Float(1.0f)});
+        return "Nitrous refilled";
+    }
+    if (key == "Vehicles/Delete last spawned") {
+        // As Delete vehicle: made a mission's entity first, the only kind the native deletes.
+        actions_.Call(nat::kSetEntityAsMissionEntity, {A::SpawnedCar(), A::Num(1), A::Num(1)});
+        actions_.Call(nat::kDeleteEntity, {A::SpawnedAddress()});
+        return "Last spawned vehicle deleted (if it was still there)";
+    }
+    if (key == "Weapons/Drop current weapon") {
+        actions_.Call(nat::kMakePedDropWeapon, {A::Me(), A::Num(1), A::Num(0), A::Num(0), A::Num(0)});
+        return {};
+    }
+    if (key == "Missions/Fail mission") {
+        // Kerosene's Force Mission Fail: you're wasted, so the game fails the
+        // mission its own way (retry or skip). Twice within 3 s, as it can't be undone.
+        const unsigned long long now = GetTickCount64();
+        if (now - failArmedAt_ > 3000) {
+            failArmedAt_ = now;
+            return "Press Fail mission again within 3 s to confirm (turn God mode off first)";
+        }
+        failArmedAt_ = 0;
+        actions_.Call(native::kSetEntityHealth, {A::Me(), A::Num(0), A::Num(0), A::Num(0), A::Num(0), A::Num(0)});
+        return {};
+    }
     if (key == "Player/Use special ability") {
         actions_.Call(nat::kActivateSpecialAbility, {A::Me(), A::Num(0)});
         return {};
     }
     if (key == "Player/Run speed") {
         static constexpr float kRates[] = {1.0f, 1.2f, 1.45f, 1.8f};
+        runSpeedTimes_ = kRates[std::clamp(value, 0, 3)];
+        actions_.SetRunBoost(std::max(fastRunTimes_, runSpeedTimes_));
         if (value <= 0) {
             Release(kHeldRunSpeed);
             return {};
         }
-        Hold(kHeldRunSpeed, nat::kSetPedMoveRateOverride, {A::Me(), A::Float(kRates[std::clamp(value, 0, 3)])}, 1,
+        Hold(kHeldRunSpeed, nat::kSetPedMoveRateOverride, {A::Me(), A::Float(std::min(runSpeedTimes_, 1.15f))}, 1,
              nat::kSetPedMoveRateOverride, {A::Me(), A::Float(1.0f)});
         return {};
     }
@@ -2097,6 +2622,11 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
         return {};
     }
     // ---------- Vehicles ----------
+    if (key == "Vehicles/Vehicle jump") {
+        static constexpr float kHeights[] = {2.0f, 3.0f, 5.0f, 8.0f};
+        actions_.VehicleJump(kHeights[std::clamp(value, 0, 3)]);
+        return {};
+    }
     if (key == "Vehicles/Bring last vehicle") {
         actions_.BringLastVehicle();
         return {};
@@ -2148,6 +2678,10 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
         return {};
     }
     // ---------- Weapons ----------
+    if (key == "Weapons/Remove all ammo") {
+        actions_.Do(A::DirectOp::RemoveAmmo);
+        return {};
+    }
     if (key == "Weapons/Refill current weapon") {
         if (Have(need::kRefill)) {
             actions_.Do(A::DirectOp::RefillAmmo);
@@ -2170,7 +2704,7 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
         return {};
     }
     if (key == "World/Clock speed" || key == "World/Traffic density" || key == "World/Pedestrian density" ||
-        key == "Camera and HUD/Screen filter strength") {
+        key == "Camera and HUD/Screen filter strength" || key == "Camera and HUD/Minimap zoom") {
         minuteCheckedAt_ = 0;
         KeepWorld();
         return {};
@@ -2202,6 +2736,12 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
     if (key == "Teleport/To the other character") {
         actions_.SecondCharacter(false);
         return {};
+    }
+    if (key == "Teleport/Undo last teleport") {
+        // Back where you were; again, and you're back where you went.
+        if (!haveUndo_) return "No teleport to undo yet";
+        const Vec3 back = undoSpot_;
+        return TeleportTo(back) ? "Back where you were" : "Couldn't teleport";
     }
     if (key == "Partner/Bring the other character") {
         actions_.SecondCharacter(true);
@@ -2241,7 +2781,11 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
     }
     // ---------- Police ----------
     if (key == "Police/Clear wanted level") {
+        // Set once, a chase can put the stars straight back (Kerosene found a
+        // lone clear stopped at 5 mid-chase, its #85): held at 0 for a second,
+        // the heat under the stars cleared with it, as Never wanted does.
         actions_.SetWanted(0);
+        ClearWantedLevel();
         return {};
     }
     if (key == "Police/Police attitude") {
@@ -2265,6 +2809,16 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
         return {};
     }
     // ---------- Camera and HUD ----------
+    if (key == "Radio/Next song") {
+        actions_.Call(nat::kSkipRadioForward, std::vector<GameActions::Arg>{}, true);
+        return {};
+    }
+    if (key == "Radio/Turn the radio off" || key == "Radio/Turn the radio on") {
+        const bool off = key == "Radio/Turn the radio off";
+        const std::uint64_t hash = off ? nat::kTurnPlayerRadioOff : nat::kTurnPlayerRadioOn;
+        actions_.Call(hash, {A::Num(1)}, true);
+        return {};
+    }
     if (key == "Camera and HUD/Clear screen effects") {
         actions_.Call(nat::kAnimpostfxStopAll, std::vector<GameActions::Arg>{}, false);
         actions_.Call(nat::kClearTimecycleModifier, std::vector<GameActions::Arg>{}, false);
@@ -2344,6 +2898,15 @@ void Gta6Game::KeepWorld() {
         Hold(kHeldPedDensity, nat::kPedDensityThisFrame, {A::Float(kDensities[people])}, 1);
         Hold(kHeldScenarioDensity, nat::kScenarioPedDensityThisFrame, {A::Float(kDensities[people])}, 1);
     }
+    // Minimap zoom: kept every frame, as the game sets its own each frame; back to the game's own after.
+    static constexpr float kRadarMetres[] = {0.0f, 150.0f, 600.0f, 1200.0f};
+    const int zoom = std::clamp(Pick("Camera and HUD/Minimap zoom"), 0, 3);
+    if (zoom == 0) {
+        Release(kHeldRadarZoom);
+    } else {
+        Hold(kHeldRadarZoom, nat::kSetRadarZoomToDistance, {A::Float(kRadarMetres[zoom])}, 1, nat::kSetRadarZoom,
+             {A::Num(0)});
+    }
     static constexpr float kFilters[] = {1.0f, 0.0f, 0.5f, 2.0f};
     const int filter = std::clamp(Pick("Camera and HUD/Screen filter strength"), 0, 3);
     if (filter == 0) {
@@ -2413,6 +2976,7 @@ void Gta6Game::ApplyWeatherScene(const std::string& sceneId) {
 
 bool Gta6Game::TeleportToWaypoint() {
     if (!actions_.WaypointSet()) return false;
+    RememberSpot();
     actions_.TeleportToWaypoint();
     return true;
 }
@@ -2543,9 +3107,20 @@ void Gta6Game::DrawEsp() {
     actions_.TakeSeen(seen_, std::max(0.5f, overlay_.AspectRatio()));
     const int style = Pick("ESP/Box style");  // corners, full box, no box
     const bool bars = Asked("ESP/Health bars"), names = Asked("ESP/Names and distance"), lines = Asked("ESP/Lines");
+    const bool onlyHostile = Asked("ESP/Only hostile"), hideDead = Asked("ESP/Hide the dead");
+    static constexpr std::size_t kMost[] = {0, 10, 25, 50};
+    const std::size_t most = kMost[std::clamp(Pick("ESP/Most shown"), 0, 3)];
     const float aspect = std::max(0.5f, overlay_.AspectRatio());
+    // Kerosene's ESP filters and Max Drawn: the nearest first when there's a cap.
+    if (most != 0 && seen_.size() > most) {
+        std::stable_sort(seen_.begin(), seen_.end(), [](const auto& a, const auto& b) { return a.distance < b.distance; });
+    }
+    std::size_t drawn = 0;
     for (const auto& s : seen_) {
         if (!s.onScreen || (s.vehicle ? !vehicles : !people)) continue;
+        if (hideDead && s.dead) continue;
+        if (onlyHostile && !s.vehicle && !s.hostile) continue;
+        if (most != 0 && ++drawn > most) break;
         brand::Rgba color = s.vehicle ? brand::Rgba{0xFF, 0xD2, 0x4A, 230} : brand::Rgba{0xF2, 0xF2, 0xF2, 230};
         if (s.police) color = {0x4F, 0x9B, 0xFF, 240};
         if (s.hostile) color = {0xFF, 0x4A, 0x4A, 240};
@@ -2593,6 +3168,31 @@ void Gta6Game::DrawEsp() {
         }
         if (lines) overlay_.Line(0.5f, 1.0f, cx, y + h, 1.0f, Alpha(color, 140));
     }
+}
+
+// Kerosene's Waypoint marker (Visuals): a diamond over the waypoint with its
+// distance, or, when it's behind you or off the screen, the distance at the top.
+void Gta6Game::DrawWaypointMark() {
+    if (!Asked("Display/Waypoint marker")) return;
+    const GameActions::Mark mark = actions_.LastMark();
+    if (!mark.set) return;
+    char text[48];
+    if (mark.distance >= 1000.0f) {
+        std::snprintf(text, sizeof(text), "%.1f km", mark.distance / 1000.0f);
+    } else {
+        std::snprintf(text, sizeof(text), "%.0f m", mark.distance);
+    }
+    const brand::Rgba color{0xFF, 0xD2, 0x4A, 235};
+    if (!mark.shown) {
+        overlay_.Label(lang::Tr("Waypoint") + "  " + text, 0.5f, 0.02f, 0.26f, color, TextAlign::Center, 1.0f);
+        return;
+    }
+    const float s = 0.009f, w = s / std::max(0.5f, overlay_.AspectRatio());
+    overlay_.Line(mark.x, mark.y - s * 1.6f, mark.x + w, mark.y, 2.0f, color);
+    overlay_.Line(mark.x + w, mark.y, mark.x, mark.y + s * 1.6f, 2.0f, color);
+    overlay_.Line(mark.x, mark.y + s * 1.6f, mark.x - w, mark.y, 2.0f, color);
+    overlay_.Line(mark.x - w, mark.y, mark.x, mark.y - s * 1.6f, 2.0f, color);
+    overlay_.Label(text, mark.x, mark.y + s * 2.0f, 0.24f, color, TextAlign::Center, 1.0f);
 }
 
 void Gta6Game::DrawCrosshair() {
@@ -2675,6 +3275,19 @@ void Gta6Game::DrawMonitors() {
         }
         std::snprintf(text, sizeof(text), lang::Tr("Speed: %.0f km/h").c_str(), speed_ * 3.6f);
         lines.emplace_back(text);
+        // Kerosene's Info Panel heading: the game counts degrees from north, to the left.
+        actions_.WatchHeading();
+        if (const float heading = actions_.Heading(); heading >= 0.0f) {
+            static const char* kPoints[] = {"N", "NW", "W", "SW", "S", "SE", "E", "NE"};
+            const int point = static_cast<int>((heading + 22.5f) / 45.0f) % 8;
+            std::snprintf(text, sizeof(text), lang::Tr("Heading: %.0f (%s)").c_str(), heading, kPoints[point]);
+            lines.emplace_back(text);
+        }
+        int hour = 0, minute = 0;
+        if (clock_.Located() && clock_.Read(hour, minute)) {
+            std::snprintf(text, sizeof(text), lang::Tr("Game time: %02d:%02d").c_str(), hour, minute);
+            lines.emplace_back(text);
+        }
         panel(0.30f, lines);
     }
 }
@@ -2698,6 +3311,19 @@ void Gta6Game::SetRiotMode(bool on) {
         for (std::uint32_t b : groups) {
             if (a != b) relations_.push_back({on ? 5u : 3u, a, b});
         }
+    }
+}
+
+// Riot mode's groups against you too, while both are on; neutral again after.
+void Gta6Game::KeepRiotOnYou() {
+    const bool on = riot_ && Asked("World/Riot includes you");
+    if (on == riotOnYou_) return;
+    riotOnYou_ = on;
+    std::vector<std::uint32_t> groups{kCopGroup, kCriminalGroup, kMilitaryGroup};
+    groups.insert(groups.end(), std::begin(kOtherGroups), std::end(kOtherGroups));
+    for (std::uint32_t group : groups) {
+        relations_.push_back({on ? 5u : 3u, group, kPlayerGroup});
+        relations_.push_back({on ? 5u : 3u, kPlayerGroup, group});
     }
 }
 
@@ -2740,31 +3366,7 @@ void Gta6Game::SetOneHitKill(bool on) {
 }
 
 void Gta6Game::ReadGameData() {
-    // body.txt: "hash lowest highest | Region | Name"; the build sets the
-    // muscles and how fat each part is, not the shapes (breasts, hips...).
-    std::vector<GameActions::BodyAxis> axes;
-    std::ifstream body(dataFolder_ / "body.txt");
     std::string line;
-    while (std::getline(body, line)) {
-        if (line.empty() || line[0] == '#') continue;
-        const auto bar = line.rfind('|');
-        if (bar == std::string::npos) continue;
-        const std::string name = line.substr(bar + 1);
-        std::istringstream words(line.substr(0, line.find('|')));
-        std::string hash;
-        GameActions::BodyAxis axis;
-        if (!(words >> hash >> axis.lowest >> axis.highest) || hash.empty() || hash.size() > 8 ||
-            hash.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos || axis.lowest >= axis.highest) {
-            continue;
-        }
-        axis.hash = static_cast<std::uint32_t>(std::stoul(hash, nullptr, 16));
-        const bool fat = name.find("Weight") != std::string::npos || name.find("Stomach") != std::string::npos ||
-                         name.find("Love Handles") != std::string::npos;
-        axis.muscle = !fat && axis.lowest > -0.75f;
-        if (fat || axis.muscle) axes.push_back(axis);
-    }
-    bodyAxes_ = axes.size();
-    if (!axes.empty()) actions_.SetBodyAxes(std::move(axes));
     // outfits.txt: "hash | Jason, Lucia or Anyone | Name".
     std::ifstream outfits(dataFolder_ / "outfits.txt");
     static const char* const kWho[] = {"Jason", "Lucia", "Anyone"};
@@ -2789,7 +3391,7 @@ void Gta6Game::ReadGameData() {
             if (who == kWho[i]) outfits_[i].push_back(std::move(o));
         }
     }
-    log::Write("Game data: " + std::to_string(bodyAxes_) + " body shapes, " + std::to_string(outfits_[0].size()) + " + " +
+    log::Write("Game data: " + std::to_string(outfits_[0].size()) + " + " +
                std::to_string(outfits_[1].size()) + " + " + std::to_string(outfits_[2].size()) + " outfits");
 }
 
@@ -2872,10 +3474,14 @@ void Gta6Game::KeepProfile() {
     // Read again: when asked, while it's on screen (every 15 s: each read walks
     // the game's whole stats map on its own thread), and until the stats of a
     // frozen value are found (every 10 s).
+    // A frozen stat this game doesn't have (another save's, say) is looked for
+    // three times, not forever: each look walks the whole map.
     bool frozenUnknown = false;
     for (const auto& p : profile_) frozenUnknown = frozenUnknown || (p.frozen && !p.known);
+    frozenUnknown = frozenUnknown && unknownScans_ < 3;
     const bool shown = Asked("Criminal profile/Show profile");
     if (profileAsked_ || (shown && now - profileReadAt_ > 15000) || (frozenUnknown && now - profileReadAt_ > 10000)) {
+        if (frozenUnknown && !profileAsked_ && !shown) ++unknownScans_;
         profileAsked_ = false;
         profileReadAt_ = now;
         actions_.ScanStats();
@@ -2922,8 +3528,11 @@ void Gta6Game::KeepProfile() {
     std::vector<GameActions::Stat> all;
     bool faulted = false;
     if (actions_.TakeAllStats(all, faulted)) notices_.push_back(SaveAllStats(all, faulted));
-    // Frozen values written back every 2 s.
-    if (now - frozenWrittenAt_ > 2000) {
+    // Frozen values written back 2 s after the last round was done. (Every 2 s
+    // whatever was still waiting, as before, queued 1,696 stats every 2 s at
+    // 12 a frame: the queue only grew. The game's thread now writes a stat only
+    // when the game changed it.)
+    if (pendingStats_.empty() && now - frozenWrittenAt_ > 2000) {
         frozenWrittenAt_ = now;
         for (const auto& p : profile_) {
             if (!p.frozen || !p.known) continue;
@@ -2937,6 +3546,7 @@ void Gta6Game::KeepProfile() {
         const std::size_t count = std::min<std::size_t>(pendingStats_.size(), 12);
         actions_.SetStats(std::vector<GameActions::Stat>(pendingStats_.begin(), pendingStats_.begin() + count));
         pendingStats_.erase(pendingStats_.begin(), pendingStats_.begin() + count);
+        if (pendingStats_.empty()) frozenWrittenAt_ = now;
     }
 }
 
@@ -3035,7 +3645,70 @@ void Gta6Game::FreezeRecord(bool on) {
     SaveProfile();
 }
 
-bool Gta6Game::ChangedChoices(std::string&, std::vector<std::string>&) { return false; }
+std::string Gta6Game::UseWardrobe(const std::string& key, int value) {
+    if (key == "Wardrobe/Clothes type") {
+        wardrobeKind_ = std::clamp(value, 0, GameActions::kWardrobeKindCount - 1);
+        wardrobePieces_.clear();
+        actions_.WardrobeList(wardrobeKind_);
+        changedChoices_.push_back({"Wardrobe/Pieces", {lang::Tr("Listing...")}});
+        return {};
+    }
+    if (key == "Wardrobe/Pieces") {
+        if (value < 0 || static_cast<std::size_t>(value) >= wardrobePieces_.size()) {
+            actions_.WardrobeList(wardrobeKind_);
+            return "Wardrobe: listing the pieces, try again in a moment";
+        }
+        actions_.WardrobeWear(wardrobePieces_[static_cast<std::size_t>(value)].item);
+        return "Wardrobe: loading the piece";
+    }
+    if (key == "Wardrobe/Wearing now") {
+        if (value < 0 || static_cast<std::size_t>(value) >= wardrobeWorn_.size()) {
+            actions_.WardrobeWorn();
+            return "Wardrobe: reading what you wear, try again in a moment";
+        }
+        actions_.WardrobeTakeOff(wardrobeWorn_[static_cast<std::size_t>(value)].item);
+        return "Wardrobe: piece taken off";
+    }
+    return {};
+}
+
+bool Gta6Game::ChangedChoices(std::string& key, std::vector<std::string>& choices) {
+    TakeAnswers();
+    int kind = 0;
+    std::vector<GameActions::NamedPiece> items;
+    if (actions_.TakeWardrobeList(kind, items) && (kind < 0 || kind == wardrobeKind_)) {
+        std::vector<std::string> labels;
+        wardrobePieces_.clear();
+        if (kind < 0) {
+            labels.push_back(lang::Tr("Load a game first"));
+        } else if (items.empty()) {
+            labels.push_back(lang::Tr("None for your character"));
+        } else {
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                labels.push_back(items[i].name.empty() ? PieceLabel(std::to_string(i + 1), items[i].item) : items[i].name);
+            }
+            wardrobePieces_ = std::move(items);
+        }
+        changedChoices_.push_back({"Wardrobe/Pieces", std::move(labels)});
+    }
+    std::vector<GameActions::NamedPiece> worn;
+    if (actions_.TakeWardrobeWorn(worn)) {
+        std::vector<std::string> labels;
+        for (const auto& w : worn) {
+            const bool known = w.kind >= 0 && w.kind < GameActions::kWardrobeKindCount;
+            const std::string kindName = known ? lang::Tr(GameActions::kWardrobeKinds[w.kind].label) : std::string("?");
+            labels.push_back(w.name.empty() ? PieceLabel(kindName, w.item) : kindName + ": " + w.name);
+        }
+        if (labels.empty()) labels.push_back(lang::Tr("Nothing from the catalog"));
+        wardrobeWorn_ = std::move(worn);
+        changedChoices_.push_back({"Wardrobe/Wearing now", std::move(labels)});
+    }
+    if (changedChoices_.empty()) return false;
+    key = std::move(changedChoices_.front().first);
+    choices = std::move(changedChoices_.front().second);
+    changedChoices_.erase(changedChoices_.begin());
+    return true;
+}
 
 bool Gta6Game::TakeNotice(std::string& text) {
     if (notices_.empty()) return false;
@@ -3151,11 +3824,18 @@ void Gta6Game::BeginFrame() {
         // And what the missions, the autopilot, boarding and the sea ended with.
         for (const char* told : {"Mission: ", "Autopilot: ", "Into the nearest vehicle: none", "Sea level: the water",
                                  "Outfit: that", "Outfit: the game", "Outfit: your", "Livery: ", "Extras: this",
-                                 "Extras: you", "Bodyguard: ready", "Bodyguard: nobody came", "Bodyguard: wait",
+                                 "Extras: you", "Delete all spawned: ", "Spawn: the previous", "Police siren: on", "Police siren: off", "Police siren: this",
+                                 "Police siren: only", "Police siren: some", "Police siren: get", "Clear heat: done", "Clear heat: no", "Clear identification: done",
+                                 "Clear identification: no", "Police records: already", "Set cash: ", "Set bank money: ", "Remove all ammo: done", "Remove all ammo: no", "Recruit: ", "Attack: ", "Bodyguard: ready", "Bodyguard: nobody came", "Bodyguard: wait",
                                  "Bodyguards: dismissed", "Give all weapons: the player", "Give all weapons: the game",
-                                 "Give all weapons: a call", "Paint: the game didn't",
+                                 "Give all weapons: a call", "Give all weapons: every", "Clear area: the", "Paint: the game didn't",
                                  // Add bank money's failures (its success is the menu's own notice).
-                                 "Bank money: no", "Bank money: the", "Bank money: couldn't"}) {
+                                 "Bank money: no", "Bank money: the", "Bank money: this", "Bank money: couldn't",
+                                 "Add cash: the", "Add cash: this", "Add cash: no", "Wardrobe: ",
+                                 "Person: they", "Person: aim", "Person: picked", "Person: the story", "Person: nobody came", "Person: the game",
+                                 "Object: ", "Play as: ", "Items: ", "Parts: ", "Saved vehicle: ", "Free camera: ",
+                                 "Ground slam: ", "Ejector seat: ", "Animation: ", "Swap character: ", "Training: wait",
+                                 "Training: the", "Training: set", "Training: not", "Saved weapons: the"}) {
             if (line.rfind(told, 0) == 0) notices_.push_back(line);
         }
     }
@@ -3172,9 +3852,11 @@ void Gta6Game::BeginFrame() {
         KeepProofs();
         KeepNearby();
         KeepWorld();
+        KeepTuning();
         KeepDirectOptions();
         KeepProfile();
         KeepTemper();
+        KeepRiotOnYou();
         FlushRelations();
     }
     ReleaseLapsed();
@@ -3184,8 +3866,12 @@ void Gta6Game::BeginFrame() {
         overlay_.Box(0.0f, 0.0f, 1.0f, 0.1f, {0, 0, 0, 255});
         overlay_.Box(0.0f, 0.9f, 1.0f, 0.1f, {0, 0, 0, 255});
     }
+    clean_ = Asked("Camera and HUD/Clean screen") && GetTickCount64() - menuOpenAt_ > 250;
+    if (clean_) return;
     DrawEsp();
+    DrawEspArrows();
     DrawCrosshair();
+    DrawWaypointMark();
     DrawMonitors();
     DrawProfile();
 }
@@ -3193,11 +3879,13 @@ void Gta6Game::BeginFrame() {
 float Gta6Game::AspectRatio() { return overlay_.AspectRatio(); }
 
 void Gta6Game::DrawBox(float x, float y, float width, float height, brand::Rgba color) {
+    if (clean_) return;
     overlay_.Box(x, y, width, height, color);
 }
 
 void Gta6Game::DrawLabel(const std::string& text, float x, float y, float scale, brand::Rgba color, TextAlign align,
                          float rightEdge) {
+    if (clean_) return;
     overlay_.Label(text, x, y, scale, color, align, rightEdge);
 }
 
@@ -3205,7 +3893,7 @@ float Gta6Game::MeasureLabel(const std::string& text, float scale) { return over
 
 void Gta6Game::DrawIcon(Icon icon, float x, float y, float width, float height, brand::Rgba color) {
     const auto index = static_cast<std::size_t>(icon);
-    if (index >= icons_.size()) return;
+    if (clean_ || index >= icons_.size()) return;
     // Rounded-box corners meet boxes, so they line up with whole pixels too.
     const bool corner = icon >= Icon::CornerTopLeft && icon <= Icon::CornerBottomRight;
     overlay_.Image(icons_[index], x, y, width, height, color, corner);
@@ -3214,6 +3902,7 @@ void Gta6Game::DrawIcon(Icon icon, float x, float y, float width, float height, 
 bool Gta6Game::DrawHeaderImage(Header header, float x, float y, float width, float height, brand::Rgba tint) {
     const int image = headers_[static_cast<std::size_t>(header)];
     if (image < 0) return false;
+    if (clean_) return true;
     overlay_.Image(image, x, y, width, height, tint, false);
     return true;
 }
@@ -3281,6 +3970,43 @@ void Gta6Game::KeepClock() {
 }
 
 // ---------- Settings ----------
+
+namespace {
+// "profile-1.ini" and the like: letters, digits, '-', '_' and one ".ini", so a
+// name can't leave vicex\profiles.
+bool PlainProfileName(const std::string& name) {
+    if (name.size() < 5 || name.size() > 64 || name.compare(name.size() - 4, 4, ".ini") != 0) return false;
+    for (std::size_t i = 0; i + 4 < name.size(); ++i) {
+        const char c = name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')) return false;
+    }
+    return true;
+}
+}  // namespace
+
+bool Gta6Game::ReadProfileFile(const std::string& name, std::string& text) {
+    if (dataFolder_.empty() || !PlainProfileName(name)) return false;
+    const auto file = dataFolder_ / "profiles" / name;
+    std::error_code error;
+    const auto size = std::filesystem::file_size(file, error);
+    if (error || size > 256 * 1024) return false;
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return false;
+    text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return true;
+}
+
+bool Gta6Game::WriteProfileFile(const std::string& name, const std::string& text) {
+    if (dataFolder_.empty() || !PlainProfileName(name)) return false;
+    std::error_code error;
+    std::filesystem::create_directories(dataFolder_ / "profiles", error);
+    std::ofstream out(dataFolder_ / "profiles" / name, std::ios::binary | std::ios::trunc);
+    out << text;
+    out.close();
+    const bool ok = static_cast<bool>(out);
+    log::Write(ok ? "Profile written: profiles\\" + name : "Couldn't write profiles\\" + name);
+    return ok;
+}
 
 std::string Gta6Game::LoadSettings() {
     if (!backedUp_) {

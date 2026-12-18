@@ -23,10 +23,13 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -54,6 +57,10 @@ enum class Site : std::size_t {
     WeatherTypes,   // global pointing at the types, 0x38 bytes each, name hash first
     PlayerVehicle,  // global holding the vehicle the player is in, null on foot
     NativeUnlock,   // releases the natives' lock once: (lock)
+    ViewSwitch,     // the camera's view switch, once a camera frame: (camera component)
+    ViewCall,       // the `call` of the view switch, in the camera's update
+    SnowLevel,      // float: the snow level's override, used when 0 or more (the game keeps -0.01)
+    ItemCatalog,    // global: the item catalog; items at +0x58 (0x68 bytes each), u16 count at +0x60
     Count,
 };
 constexpr std::size_t kSiteCount = static_cast<std::size_t>(Site::Count);
@@ -166,6 +173,8 @@ constexpr std::uint64_t kSetVehicleHasBeenOwnedByPlayer = 0x12C6863A44A5C057;
 constexpr std::uint64_t kSetVehicleInfluencesWantedLevel = 0x02AFE25D3E7BD0BF;
 constexpr std::uint64_t kCancelAllPoliceReports = 0x898F4E904B06F050;
 constexpr std::uint64_t kIsWaypointActive = 0x3954A11BDFD4E440;
+constexpr std::uint64_t kIsGameplayCamRendering = 0xB7CB1BED799F158E;
+constexpr std::uint64_t kIsCinematicCamRendering = 0xCE552407408387F8;
 constexpr std::uint64_t kGetWaypointCoords = 0x3C0878C4D64CF2F8;
 constexpr std::uint64_t kGetGroundZAndNormal = 0x9CE61954D5D63565;
 constexpr std::uint64_t kFreezeEntityPosition = 0x294E68AB82610485;
@@ -225,14 +234,18 @@ constexpr std::uint64_t kCharacterVehicle = 0x65F45909812A5248;       // (charac
 constexpr std::uint64_t kCharacterVehicleState = 0xC663AE0D5D968A80;  // (character id, 7, 8 or 9)
 constexpr std::uint64_t kCharacterVehicleOn = 0x480014E54CD33903;     // (character id, true)
 constexpr std::uint64_t kCreatePedAsync = 0x84FAC91ED5FE7B56;         // VI_CREATE_PED_ASYNC
+constexpr std::uint64_t kCreateObjectAsync = 0xB5D931480F975EE7;      // VI_CREATE_OBJECT_ASYNC
 constexpr std::uint64_t kGetIdOfThisThread = 0x9410969FAAADA3CB;
 }  // namespace native
 
 // Natives the command console and actions.txt never call: each closed the
 // game when called plainly. VI_CREATE_PED_ASYNC needs the calling program's
 // token and its task held until done (2026-12-11, larp 1.3.1, and the same
-// fault on darner 2026-12-05); only Spawn person calls it, that way (DoPerson).
-inline bool NeverCalled(std::uint64_t hash) { return hash == native::kCreatePedAsync; }
+// fault on darner 2026-12-05); only DoPerson calls it, that way. The object one
+// takes the same token and task.
+inline bool NeverCalled(std::uint64_t hash) {
+    return hash == native::kCreatePedAsync || hash == native::kCreateObjectAsync;
+}
 
 // Reads the game's memory; false when it can't (GameActionsDirect.cpp).
 bool ReadGame(std::uintptr_t at, void* out, std::size_t size);
@@ -311,6 +324,8 @@ public:
     // ViceX passed no token and didn't hold the task, and the game closed.
     // Bodyguards come the same way.
     static constexpr bool kPeopleSpawnWorks = true;
+    // Script work runs: ViceX's own script stub, or ViceHook's (VODKA ships it).
+    bool CanRunScripts() const { return scriptStub_ != nullptr || viceHook_.On(); }
     bool CanSpawnPeople() const {
         return kPeopleSpawnWorks && Hooked() && (scriptStub_ != nullptr || viceHook_.On()) &&
                direct_.HasAll({direct::Fn::TaskPin, direct::Fn::TaskUnpin});
@@ -330,6 +345,10 @@ public:
     void TeleportToWaypoint();
     // Whether the map has a waypoint (read every half second).
     bool WaypointSet() const { return waypoint_.load(); }
+    // A cutscene, or another view the game's scripts took: neither the camera
+    // you play with nor the cinematic one is on screen, and it isn't ViceX's
+    // free camera. Looked at every half second.
+    bool InScene() const { return scene_.load(); }
     // The game's vehicle spawn; the new vehicle is then made the player's
     // (not stolen) once found, and the player put in it when `inside`.
     void Spawn(std::uint64_t modelKey, bool inside = false);
@@ -338,10 +357,37 @@ public:
     // Super jump, asked each frame while it's on: each jump the player starts
     // is thrown high and a little forward.
     void SuperJump() { superJumpAt_ = GetTickCount64(); }
+    // How Super jump throws: about this many metres up (the take-off is
+    // sqrt(2 g h)), and with `forward` as fast ahead as up, 45 degrees, the
+    // way you were heading (Kerosene's Jump Height and Jump Forward).
+    void SetJump(float metres, bool forward) {
+        jumpMetres_ = metres;
+        jumpForward_ = forward;
+    }
+    // Grip: the vehicle the player is in pressed onto the road, (times - 1) g
+    // at full speed and less below it (1: off). Kerosene's downforce method.
+    void SetGrip(float times) { grip_ = times; }
+    // The game's own first-person view (Kerosene's First Person, its method:
+    // the camera component's requested view, docs/v2/12 §3). `vehicles`:
+    // in a vehicle too.
+    void SetFirstPerson(bool on, bool vehicles) {
+        firstPerson_ = on;
+        firstPersonCars_ = vehicles;
+    }
+    bool CanFirstPerson() const { return Hooked() && viewOk_; }
+    // Explosive landing: a super jump's touchdown from 1.5 m or more sets off a
+    // blast at your feet, bigger the higher the jump, with a ring of smaller
+    // ones from 8 m (Kerosene 0.12.1's method). You're still unhurt then.
+    void SetExplosiveLanding(bool on) { explosiveLanding_ = on; }
+    // Lock cash: what the wallet held when it was turned on is paid back
+    // whenever it drops (every two seconds), the way Add cash adds (Kerosene's
+    // Lock Cash method: pay back what you spend). Off: forgets the amount.
+    void SetCashLock(bool on) { cashLock_ = on; }
     // Fly mode, asked each frame while it's on: the player (or the vehicle
     // they're in) is held in the air and moved where the camera looks;
     // forward, right and up from -1 to 1. Off when no longer asked.
     void Fly(float forward, float right, float up, bool fast);
+    void SetFlyInput(float forward, float right, float up, bool fast);
     void StopFlying() { flyAt_ = 0; }
 
     // ---------- People and vehicles around the player ----------
@@ -365,9 +411,10 @@ public:
     // What was seen; with the camera readable, each is put on the screen again
     // from where it is now (`aspect`: the screen's width over its height).
     void TakeSeen(std::vector<Seen>& out, float aspect = 0.0f);
+    bool ReadView(direct::Camera& camera) const { return direct::ReadCamera(image_.base, camera); }  // the game's camera now
     // Done once to the people (or the vehicles) within `radius` metres; the
     // player, the vehicle they're in and the story's other character are spared.
-    enum class NearbyOp : int { Freeze, Unfreeze, Invincible, Mortal, Kill, Explode, Launch, Unlock, Lock, BadAim, Disarm };
+    enum class NearbyOp : int { Freeze, Unfreeze, Invincible, Mortal, Kill, Explode, Launch, Unlock, Lock, BadAim, Disarm, Clear };
     void Nearby(NearbyOp op, bool vehicles, float radius);
     // Pushes people and vehicles away from the player, asked each frame while on.
     void Forcefield(float radius, float strength) {
@@ -386,10 +433,19 @@ public:
     }
     // Thrown up (and a little forward) from where the player stands; on foot only.
     void Launch(float up, float forward);
+    // The vehicle you drive hops this many metres straight up, keeping its speed.
+    void VehicleJump(float meters);
     // Every vital the game keeps (health, armour, ...) back to its most.
     void RestoreVitals();
     // Kept full, asked each frame while on.
     void KeepVitals() { vitalsAt_ = GetTickCount64(); }
+    // Fast health regeneration: ViceX tops the health up itself (the game's
+    // recharge multiplier does nothing in GTA VI, as Kerosene found in game).
+    void SetRegeneration(bool on) { regen_ = on; }
+    // Run faster on foot: how many times the normal speed (1: off). GTA VI moves
+    // a ped by its animation, and the move rate's handler drops anything above
+    // 1.15, so the rest is a push every frame (StepRunBoost).
+    void SetRunBoost(float times) { runBoost_ = times; }
     // The player's vitals as last read (every half second while asked).
     struct Vitals {
         bool known = false;
@@ -406,6 +462,34 @@ public:
     void BringLastVehicle();
     // Adds to the story wallet of the character being played (result in the log).
     void AddCash(std::uint64_t amount);
+    // Cash in hand raised to `amount` (the game's own payment, the difference
+    // read from its cash getter; never lowered, $20,000 the most).
+    void SetCashTo(std::int64_t amount) { cashTarget_ = amount; }
+    // The police's records of a heat (the red stars after the wanted ones,
+    // and the identification icons under them), found on a thread of
+    // ViceX's own at low priority, never on the game's: what 1 Clear heat
+    // (the tier to 0: "Heat cleared") or 2 Clear identification (what they
+    // saw you wear and drive) asks.
+    void ClearPoliceRecords(int what);
+    // A police siren, lights and sound, run with the horn, on the vehicle the
+    // player is in (1), or taken off (2): the four mod parts every police
+    // preset shares (Kerosene's research/vehicles notes), fitted with the
+    // game's own mod item native.
+    void Siren(bool on) { sirenAsk_ = on ? 1 : 2; }
+    // The snow level the game works out every frame (GET_SNOW_LEVEL: the
+    // ground's snow, its particles and sound), from 0 to 1; below 0 the
+    // game's own again. False when its place wasn't found.
+    bool SetSnowLevel(float level);
+    float snowBefore_ = -1.0f;
+    bool snowSet_ = false;
+    bool CanSiren() const { return Hooked() && CanPlayerVehicle(); }
+    std::atomic<int> sirenAsk_{0};
+    unsigned long long sirenCheckAt_ = 0;
+    bool sirenOn_ = false;
+    void StepSiren(unsigned long long frame);
+    void StepSpawned(unsigned long long frame);
+    bool CanClearPoliceRecords() const { return Hooked(); }
+    std::atomic<std::int64_t> cashTarget_{-1};
     // Paints the vehicle the player is in (primary and secondary), each from 0 to 1.
     // `quiet`: nothing in the log (rainbow paint).
     void Paint(float red, float green, float blue, bool quiet = false);
@@ -427,15 +511,280 @@ public:
     static constexpr int kMostGuards = 6;
     void SpawnGuard(std::uint64_t model, std::uint32_t weapon);
     int GuardCount() const { return guardCount_.load(); }
-    // The player's build without the gym: how fat and how muscular (0 the
-    // average), set on the body's shapes; set again on a new character. Off:
-    // ViceX leaves the body as it is.
-    struct BodyAxis {
-        std::uint32_t hash = 0;  // the shape's hash (body.txt)
-        float lowest = -1.0f, highest = 1.5f;
-        bool muscle = false;     // else it's how fat that part is
+    // Bodyguard orders (Kerosene's Hold Position and Bring Guards to Me):
+    // holding, they stay where they are and only fight; brought, they're put
+    // beside the player at the next look (within one second).
+    void HoldGuards(bool on) { guardsHold_ = on; }
+    void BringGuards() { guardsBring_ = true; }
+    // The person you aim at (nearest the middle of the screen, as the
+    // teleport gun finds it): made one of your bodyguards, or the one your
+    // bodyguards fight until they die (Kerosene's Recruit Aimed Ped and
+    // Attack Aimed Target).
+    void RecruitAimed() { recruitAsk_ = true; }
+    void GuardsAttackAimed() { attackAsk_ = true; }
+    // The waypoint on the screen, asked each frame while Waypoint marker is on;
+    // read about 20 times a second on the game's thread (one projection).
+    void WatchWaypoint() { markAt_ = GetTickCount64(); }
+    // The way the player faces, in degrees (0 north, as the game counts),
+    // read every 10 frames while asked; -1 when unknown.
+    void WatchHeading() { headingAt_ = GetTickCount64(); }
+    float Heading() const { return heading_.load(); }
+    std::atomic<unsigned long long> headingAt_{0};
+    std::atomic<float> heading_{-1.0f};
+    // Every vehicle ViceX spawned is kept (32 at most): Delete all spawned
+    // takes them all away (not the one you're in); with Despawn previous a
+    // new spawn takes the one before away (Kerosene's Spawner options).
+    void DeleteAllSpawned() { deleteSpawnedAsk_ = true; }
+    void SetDespawnPrevious(bool on) { despawnPrevious_ = on; }
+    std::atomic<bool> deleteSpawnedAsk_{false}, despawnPrevious_{false};
+    std::vector<std::array<std::uint64_t, 2>> spawnedAll_;
+    bool DeleteVehicleRef(const std::uint64_t* ref);
+    // The bank balance held where it was (as Lock cash): money paid in as a
+    // deposit when it drops (Kerosene's Lock BuckMe).
+    void SetBankLock(bool on) { bankLock_ = on; }
+    // No spread and No recoil for the weapon in your hands (Kerosene's,
+    // Gamen0ut's research): the weapon type's stats and recoil patterns, kept
+    // and put back when off and when ViceX goes. Per weapon type: anyone
+    // with the same kind of weapon shares it while it's on.
+    void SetGunplay(bool noSpread, bool noRecoil) {
+        noSpread_ = noSpread;
+        noRecoil_ = noRecoil;
+    }
+    bool CanGunplay() const { return Hooked() && direct_.HasAll({direct::Fn::WeaponManager, direct::Fn::CurrentWeapon}); }
+    std::atomic<bool> noSpread_{false}, noRecoil_{false};
+    std::vector<std::pair<std::uintptr_t, std::array<float, 4>>> spreadKept_;
+    std::vector<std::pair<std::uintptr_t, std::array<float, 8>>> recoilKept_;
+    void StepGunplay(unsigned long long frame);
+    void GunplayBack(bool spread, bool recoil);
+    // The wardrobe (GameActionsDirect.cpp): any piece of the game's own
+    // clothing catalog on your character, by the method Kerosene's wardrobe
+    // research documents (the game's key for the piece and your body, loaded,
+    // then put on by the game's script command). The catalog is read from the
+    // game's memory (the item database the item natives use), never from its
+    // files; names come from the game's own text lookup, in its language.
+    struct WardrobeKind {
+        const char* label;
+        std::uint32_t types[2];  // the catalog's piece types it gathers
     };
-    void SetBodyAxes(std::vector<BodyAxis> axes);
+    static const WardrobeKind kWardrobeKinds[];
+    static const int kWardrobeKindCount;
+    bool CanWardrobe() const;
+    void WardrobeList(int kind) { Do(DirectOp::WardrobeList, 0.0f, 0.0f, 0.0f, static_cast<std::uint64_t>(kind)); }
+    void WardrobeWear(std::uint32_t item) { Do(DirectOp::WardrobeWear, 0.0f, 0.0f, 0.0f, item); }
+    void WardrobeTakeOff(std::uint32_t item) { Do(DirectOp::WardrobeTakeOff, 0.0f, 0.0f, 0.0f, item); }
+    void WardrobeWorn() { Do(DirectOp::WardrobeWorn); }
+    // The answers, once each: the pieces of a kind that fit your body, and
+    // what you wear now that's in the catalog (item, kind or -1).
+    struct NamedPiece {
+        std::uint32_t item = 0;
+        int kind = -1;
+        std::string name;  // empty when the game has none for it
+    };
+    bool TakeWardrobeList(int& kind, std::vector<NamedPiece>& items);
+    bool TakeWardrobeWorn(std::vector<NamedPiece>& worn);
+    enum : int { kNamedWeapon = 0, kNamedItem = 100, kNamedClothes = 1000 };  // Names' kinds
+    struct CatalogPiece {
+        std::uint32_t item;
+        std::int16_t kind;
+    };
+    std::vector<CatalogPiece> catalog_;  // sorted by item; read once
+    bool catalogRead_ = false;
+    bool ReadCatalog();
+    // The game's text for a label, and a catalog item's name with its colour
+    // or style; empty when none. On the game's thread.
+    std::string GameText(std::uint32_t label);
+    std::string ItemName(std::uint32_t item, bool clothing = true);
+
+    // ---------- Sandbox, one person, objects, items, parts (GameActionsExtras.cpp) ----------
+    // What stays on while asked each frame. Nothing runs when none is on.
+    enum class Toy : int {
+        Telekinesis, FreezeGun, GravityGun, KnockoutGun, VehicleGun, SuperPunch, Ignition, FireTrail,
+        ChainExplosions, Meteors, Tornado, BlackHole, Earthquake, AntiGravity, Zombies, CarRain, FreeCamera, Count
+    };
+    static constexpr int kToyCount = static_cast<int>(Toy::Count);
+    void KeepToy(Toy toy) {
+        const unsigned long long now = GetTickCount64();
+        toyAt_[static_cast<std::size_t>(toy)] = now;
+        toysAt_ = now;
+    }
+    void StopToys() {
+        for (auto& at : toyAt_) at = 0;
+    }
+    // What Free camera moves by: as Fly's, but nobody is moved (metres a second).
+    void FreeCamera(float forward, float right, float up, bool fast, float speed);
+    enum class ExtraOp : int {
+        Shockwave, GroundSlam, EjectorSeat,
+        Animation,    // word: the scenario's hash, 0 stops it
+        PickPerson,   // the person you aim at, for PersonDo
+        PersonDo,     // word: a PersonAct, on the picked person (or the one you aim at)
+        BackToYou,    // from Play as, to your own character
+        PickObject,   // what you aim at, for ObjectDo
+        ObjectDo,     // word: an ObjectAct
+        ItemList,     // word: the kind
+        ItemGive,     // word: the item
+        WeaponList,
+        WeaponGive,   // word: the weapon
+        PartsRead,    // the vehicle's slots, their parts and what's fitted
+        PartFit,      // word: the part, a (as bits): its slot
+        PartOff,      // word: the slot
+        CarRead,      // the vehicle's model and parts, to keep
+        LoadoutRead,  // the weapons you carry, to keep
+        LoadoutGive,  // loadoutWant_: yours go, these come
+        LookRead,       // the catalog pieces whoever the wardrobe dresses has on, to keep
+        LookWear,       // lookWant_, on whoever the wardrobe dresses
+        LookCopy,       // the clothes of the picked (or aimed) person, on you
+        CameraRead,     // where the free camera is, to keep
+        CameraGo,       // the free camera to cameraWant_
+        Swap,           // control to the story's other character
+        TrainingRead,   // Jason's and Lucia's strength, cardio and focus
+        TrainingSet,    // word: who << 16 | skill << 8 | level
+        ObjectsNear,    // the objects around you, nearest first
+        ObjectPickNear, // word: its place in that list
+        ObjectRead,     // the picked object's model, to keep
+        Names,          // every item's, weapon's and piece of clothing's name, for the search
+    };
+    enum class PersonAct : int {
+        Heal, Kill, Freeze, LetMove, HandsUp, Wander, FightYou, Flee, Bring, GoTo, Guard, Throw, KnockOut, Burn,
+        Unhurtable, Copy, PlayAs, Delete, Count
+    };
+    enum class ObjectAct : int {
+        Bring, Up, Down, Left, Right, Freeze, LetMove, Throw, Copy, AttachToCar, AttachToLast, Detach, Delete, Count
+    };
+    // Who an Animation is for (its second word).
+    enum : std::uint32_t { kAnimateYou = 0, kAnimatePicked, kAnimateEveryone };
+    void Extra(ExtraOp op, std::uint64_t word = 0, std::uint32_t second = 0);
+    struct ItemKind {
+        const char* label;
+        std::uint32_t itemClass, type;  // the catalog's; type 0: any
+    };
+    static const ItemKind kItemKinds[];
+    static const int kItemKindCount;
+    // What an ItemList, WeaponList, PartsRead, CarRead or LoadoutRead found, once each.
+    struct Answer {
+        ExtraOp what = ExtraOp::ItemList;
+        bool ok = false;
+        std::uint64_t model = 0;          // CarRead
+        std::vector<NamedPiece> list;     // kind: the slot's place in `slots` (parts), or the kind asked
+        std::vector<std::uint32_t> slots, fitted;  // PartsRead: each slot, and the part in it (0: none)
+                                                   // LoadoutRead: slots has each weapon part as weapon, slot, part
+        float at[3] = {};                          // CameraRead
+    };
+    bool TakeAnswer(Answer& out);
+    // A vehicle of `model` with these parts (Saved vehicles).
+    void BuildCar(std::uint64_t model, const std::vector<std::uint32_t>& parts, bool inside);
+    // `parts`: each weapon's parts as weapon, slot, part (Saved weapons).
+    void GiveLoadout(const std::vector<std::uint32_t>& weapons, const std::vector<std::uint32_t>& parts = {});
+
+    // ---------- GameActionsMore.cpp, GameWeaponParts.cpp, GameTraining.cpp ----------
+    // The brakes of the vehicle you drive: `times` as strong (0: the game's,
+    // below 0: it stops dead), while `held` (the brake is pressed).
+    void SetBrakes(float times, bool held) {
+        brakeTimes_ = times;
+        brakeHeld_ = held;
+    }
+    // How the weapon in your hands spreads, in percent of its own: each
+    // bullet, the most the crosshair opens, how much a shot opens it and how
+    // fast it closes. All 100: the game's.
+    void SetAccuracy(int spread, int bloom, int perShot, int recover) {
+        accuracy_[0] = spread;
+        accuracy_[1] = bloom;
+        accuracy_[2] = perShot;
+        accuracy_[3] = recover;
+    }
+    // Aim assist, asked each frame while on: your shot also hits the person
+    // nearest the crosshair inside a circle (degrees), in the head or the chest.
+    void KeepAimAssist(bool head, float degrees) {
+        aimHead_ = head;
+        aimDegrees_ = degrees;
+        aimAt_ = GetTickCount64();
+    }
+    bool CanAimAssist() const;
+    bool CanBrakes() const;
+    bool CanSwap() const;
+    bool CanTraining() const { return Hooked() && HasNative(native::kPlayerPedId); }
+    bool CanAttach() const;
+    // At most this many vehicles ViceX spawned at once, the oldest go first (0: no limit).
+    void SetSpawnLimit(int most) { spawnLimit_ = most; }
+    // Whether the wardrobe dresses the person you picked instead of you.
+    void SetDressOther(bool on) { dressOther_ = on; }
+    void WearLook(const std::vector<std::uint32_t>& pieces);
+    void CameraTo(const float at[3]);
+    // Someone of `model` in front of you, the same but played as, or an object.
+    void SpawnModel(std::uint64_t model) { AskScript(kMakeModel, model); }
+    void PlayAsModel(std::uint64_t model) { AskScript(kMakePlay, model); }
+    void SpawnObject(std::uint64_t model) { AskScript(kMakeObject, model); }
+    bool CanPlayAs() const;
+    bool CanToy(Toy toy) const;        // the game has what it's done with
+    bool CanExtra(ExtraOp op) const;
+    bool CanSpawnObjects() const { return CanSpawnPeople() && HasNative(native::kCreateObjectAsync); }
+    bool CanItems() const;
+    bool CanParts() const {
+        return CanPaint() && direct_.HasAll({direct::Fn::ModSlots, direct::Fn::ModSlotItems, direct::Fn::GameFree});
+    }
+    bool PlayingAs() const { return playingAs_.load(); }
+    int KindOf(std::uint32_t item) const;
+    bool PieceKey(std::uintptr_t ped, std::uint32_t item, std::uint8_t key[16]);
+    void SendWorn(std::uintptr_t ped);
+    void StepWardrobe(unsigned long long frame);
+    void WardrobeOp(int op, std::uint32_t word, std::uintptr_t ped);  // a DirectOp::Wardrobe*, inside DoDirect
+    struct Wearing {
+        std::uint32_t item = 0;
+        std::uint8_t key[16] = {};  // copied to a 16-aligned buffer for the game's calls
+        std::uintptr_t ped = 0;
+        unsigned long long until = 0, nextAsk = 0, tidyAt = 0;
+        int asks = 0;
+        bool on = false;  // put on; its kind's other pieces still to take off at tidyAt
+        bool other = false;         // someone else's: `ref`
+        std::uint64_t ref[2] = {};
+    } wearing_;
+    // A whole look being put on, a piece at a time.
+    struct Dressing {
+        bool on = false, other = false;
+        std::uintptr_t ped = 0;
+        std::uint64_t ref[2] = {};
+        std::vector<std::uint32_t> pieces;
+        std::size_t at = 0;
+        int worn = 0;
+    } dressing_;
+    struct WornPiece {
+        std::uint32_t item = 0, category = 0;
+    };
+    std::vector<WornPiece> WornPieces(std::uintptr_t ped);
+    std::vector<std::uint32_t> CatalogPieces(std::uintptr_t ped);
+    bool TakeOffPiece(std::uintptr_t ped, std::uint32_t item);  // false: the game's code faulted
+    bool BeginPiece(std::uint32_t item, std::uintptr_t ped, const std::uint64_t* other);
+    void StepDressing();
+    void StartLook(std::vector<std::uint32_t> pieces, std::uintptr_t ped, const std::uint64_t* other);
+    void DoLook(ExtraOp op);
+    std::uintptr_t DressedPed(std::uint64_t ref[2]);  // the person you picked, when the wardrobe dresses them
+    bool wardrobeOff_ = false;  // a fault in the game's clothing code: off for the session
+    std::vector<NamedPiece> wardrobeAnswer_;
+    int wardrobeAnswerKind_ = -1;
+    bool wardrobeAnswered_ = false;
+    std::vector<NamedPiece> wornAnswer_;
+    bool wornAnswered_ = false;
+    std::atomic<bool> bankLock_{false};
+    std::int64_t bankLocked_ = -1;
+    unsigned long long bankLockAt_ = 0;
+    struct Mark {
+        bool set = false;      // a waypoint is on the map
+        bool shown = false;    // and in front of the camera, at x, y (0 to 1)
+        float x = 0.0f, y = 0.0f;
+        float distance = 0.0f;  // metres, along the ground
+    };
+    Mark LastMark() const {
+        Mark m;
+        m.set = markSet_.load();
+        m.shown = markShown_.load();
+        m.x = markX_.load();
+        m.y = markY_.load();
+        m.distance = markDistance_.load();
+        return m;
+    }
+    // The player's build without the gym: how much fatter and more muscular
+    // than the character's own body (0 as it is), on the game's body controls;
+    // held while on, and set again on a new character. Off: the character's own
+    // values go back and ViceX leaves the body to the game.
     void SetPhysique(bool on, float fat, float muscle);
     // The hook's: a script thread of the game is calling PLAYER_PED_ID.
     void OnScript();
@@ -453,7 +802,8 @@ public:
     // address of 32 zeroed bytes the native may write (logged when asked).
     struct Arg {
         enum class Kind : std::uint8_t {
-            Value, Player, Vehicle, LastVehicle, Spawned, Position, VehicleAddress, Out, Partner, PlayerIndex
+            Value, Player, Vehicle, LastVehicle, Spawned, Position, VehicleAddress, Out, Partner, PlayerIndex,
+            SpawnedAddress
         };
         Kind kind = Kind::Value;
         std::uint64_t value = 0;
@@ -464,6 +814,8 @@ public:
     static Arg Car() { return {Arg::Kind::Vehicle, 0}; }
     static Arg LastCar() { return {Arg::Kind::LastVehicle, 0}; }
     static Arg SpawnedCar() { return {Arg::Kind::Spawned, 0}; }
+    // Where the last spawned vehicle's reference is kept: DELETE_ENTITY clears it.
+    static Arg SpawnedAddress() { return {Arg::Kind::SpawnedAddress, 0}; }
     static Arg Pos() { return {Arg::Kind::Position, 0}; }
     static Arg CarAddress() { return {Arg::Kind::VehicleAddress, 0}; }
     static Arg Out() { return {Arg::Kind::Out, 0}; }
@@ -498,6 +850,7 @@ public:
         GiveAllWeapons,    // every firearm the game's weapon table has, with ammo
         RemoveAllWeapons,
         RefillAmmo,        // every weapon carried: a full clip and 999 rounds more
+        RemoveAmmo,        // every weapon carried: an empty magazine and no rounds
         ClearBounty,       // the bounty and the heat, and the wanted level to 0
         SixStars,          // the wanted level to 6 (the game's most is raised to 6)
         Refuel,            // the vehicle the player is in: every tank full
@@ -506,7 +859,7 @@ public:
         CleanPlayer,       // blood and dirt off the player
         GiveLoadout,       // word: the loadout's hash (joaat of its name)
         Relationship,      // a: Jason and Lucia's relationship (gta6/Relationship.h's levels)
-        Mission,           // word: 0 skip the stage, 1 restart it, 2 restart the mission, 3 quit it
+        Mission,           // word: 0 skip the stage, 1 restart it, 2 restart the mission, 3 quit it, 4 skip to its end
         Dirt,              // a: the vehicle's dirt, 0 clean to 1 filthy
         NearestVehicle,    // the player into the nearest vehicle's driver's seat
         Autopilot,         // a: speed (m/s); the vehicle drives itself to the waypoint
@@ -518,6 +871,10 @@ public:
         Extra,             // word: the vehicle's extra (1 to 13) switched; kExtrasOn or kExtrasOff: all of them
         DismissGuards,     // the bodyguards ViceX made go away
         BankCash,          // word: dollars added to the bank account (not the wallet)
+        WardrobeList,      // word: the wardrobe kind whose pieces to list for the player's body
+        WardrobeWear,      // word: the catalog piece to put on the player
+        WardrobeTakeOff,   // word: the piece to take off the player
+        WardrobeWorn,      // what the player wears now, from the catalog
     };
     enum : std::uint64_t { kExtrasOn = 100, kExtrasOff = 101 };
     enum Stance : int { kStanceStand = 0, kStanceCrouch = 1, kStanceLow = 2, kStanceProne = 4, kStanceCower = 8 };
@@ -597,6 +954,7 @@ private:
     enum class Kind : std::uint8_t {
         None, Wanted, Heal, Weather, WeatherFree, Teleport, Waypoint, Spawn, Native, Info,
         Nearby, Launch, Vitals, Second, BringLast, Cash, Paint, Tracker, Own, Person, Direct, Stats, SetStat, Temper,
+        Extra, Body,
     };
     static constexpr int kMostArgs = 14;
     struct NativeCall {
@@ -666,10 +1024,55 @@ private:
     bool AimPoint(Refs& refs, float hit[3]);
     void DoNearby(NearbyOp op, bool vehicles, float radius);
     void DoLaunch(Refs& refs, float up, float forward);
+    void DoVehicleJump(Refs& refs, float meters);
+    void ClearSweep(bool vehicles, float radius);
     void DoVitals(bool fill, bool read);
     void DoSecond(bool bring);
     void DoBringLast();
     void DoCash(std::uint64_t amount);
+    void StepRegen();
+    void StepRunBoost();
+    std::atomic<float> runBoost_{1.0f};
+    std::atomic<float> jumpMetres_{11.5f};  // Super jump's height (15 m/s up)
+    std::atomic<bool> jumpForward_{false};
+    std::atomic<float> grip_{1.0f};
+    std::atomic<bool> firstPerson_{false}, firstPersonCars_{false};
+    bool viewOk_ = false;            // both places found, and the call goes to the switch
+    std::uintptr_t viewCall_ = 0;    // the call's address
+    std::int32_t viewRel_ = 0;       // its displacement, to the switch
+    std::uint8_t* viewStub_ = nullptr;  // catches the component the call passes; never freed
+    bool viewCatching_ = false;
+    unsigned long long viewCatchFrame_ = 0, viewCaughtFrame_ = 0, viewOffFrame_ = 0;
+    std::uintptr_t view_ = 0, viewTable_ = 0;  // the component and its vtable
+    int viewState_ = 0;              // 0 nothing asked, 1 first person asked, 2 going back
+    void FindView();
+    bool ViewCatch(bool on);
+    bool ViewAlive() const;
+    void StepView(unsigned long long frame);
+    std::atomic<bool> explosiveLanding_{false};
+    struct Landing {
+        bool watching = false;
+        int frames = 0;      // updates since the take-off
+        float topZ = 0.0f;   // the highest the player got
+    } landing_;
+    void StepLanding();
+    std::atomic<bool> cashLock_{false};
+    std::int64_t cashLocked_ = -1;      // the amount held, -1: none yet
+    unsigned long long cashLockAt_ = 0;  // the next look, in frames
+    unsigned long long gripAt_ = 0;  // GetTickCount64 of the last Grip push, 0: none
+    struct {
+        float integral = 0.0f, ramp = 0.0f, groundSpeed = 0.0f, sincePush = 99.0f;
+        unsigned long long lastAt = 0;
+    } boost_;
+    std::atomic<bool> regen_{false};
+    unsigned long long regenNext_ = 0, regenHitAt_ = 0;
+    long long regenLast_ = -1;
+    void StepCash();
+    struct {
+        std::uint64_t amount = 0;  // 0: nothing to try again
+        unsigned long long at = 0;
+    } cashRetry_;
+    int cashTries_ = 0;
     void DoPaint(const float rgb[3], bool quiet);
     // The game's paints, read once from its mod-item catalog: each paint item,
     // the slot it goes in and its colour.
@@ -724,8 +1127,12 @@ private:
     // When ViceX's own script hook can't go in: ViceHook's script, if ViceHook is there.
     void UseViceHook();
     void ScriptWork();
-    // False when this script thread's program has no person task type: ask again in another.
-    bool DoPerson(bool likeNearest, std::uint64_t model, bool guard, std::uint32_t weapon);
+    // What a script thread makes: a person like you, like the nearest, a bodyguard, someone to
+    // play as, someone of a model, an object of a model.
+    enum Make : int { kMakeLikeYou = 0, kMakeLikeNearest, kMakeGuard, kMakePlay, kMakeModel, kMakeObject };
+    void AskScript(int what, std::uint64_t model, std::uint32_t weapon = 0);
+    // False when this script thread's program has no task type for it: ask again in another.
+    bool DoPerson(int what, std::uint64_t model, std::uint32_t weapon);
     void StepPerson(unsigned long long frame);
     // The held task, in the script thread that asked for it (GameActionsDirect.cpp).
     void StepTask();
@@ -740,7 +1147,12 @@ private:
     void MakeGuard(std::uintptr_t ped, std::uint32_t weapon);
     void StepGuards(unsigned long long frame);
     void StepPhysique(unsigned long long frame);
-    bool ApplyPhysique(std::uintptr_t ped, float fat, float muscle);
+    std::uintptr_t BodyStore(std::uintptr_t ped);  // the person's body controls, 0 when unknown
+    // The pause menu's mission event `which` (0 skip the stage...): 1 sent, 0 not
+    // taken, -1 no mission running. On the game's thread, inside Safely.
+    int MissionEvent(int which);
+    bool MissionRunning();
+    void StepMissionSkip();
     bool HasMetaPed(std::uintptr_t ped);
     void StepOwn();
     void FinishOwn();
@@ -751,6 +1163,7 @@ private:
     void StepShots(unsigned long long frame);
     void StepVitals(unsigned long long frame, bool always);
     void StepHorn();
+    void StepGrip();
     void StepArrest(unsigned long long frame);
     // The direct calls (GameActions.cpp, "Direct").
     void DoDirect(DirectOp op, const float value[3], std::uint64_t word);
@@ -759,10 +1172,47 @@ private:
     std::uint32_t PlayerId() const;  // the player's entity id, 0 when none
     std::uintptr_t PlayerInventory() const;
     std::vector<std::uintptr_t> CarriedWeapons();
+    // A weapon's ammo record, or 0 when it isn't what ViceX expects.
+    std::uintptr_t AmmoRecord(std::uintptr_t weapon);
+    std::vector<std::pair<std::uintptr_t, std::int32_t>> emptied_;  // records Remove all ammo emptied, and their totals
     std::uint64_t WeaponsSignature();
     void SetPedFlag(std::uintptr_t ped, int flag, bool on);
     bool HandleOf(std::uintptr_t entity, std::uint64_t ref[2]);
     void DoScanStats(bool all);
+    // A stats scan, a slice each update (about 1 ms of the game's thread):
+    // walking the map, then reading the values of what it kept. Read all at
+    // once it held the game 2.2 s (VODKA log 2026-12-16), every 15 s while
+    // the profile was shown.
+    struct StatScan {
+        bool on = false, all = false;
+        int phase = 0;  // 0 walk the map, 1 read the values, 2 done
+        std::uintptr_t table = 0;
+        std::uint32_t groups = 0, nextGroup = 0;
+        std::uint32_t scopes[5] = {};
+        std::size_t most = 0, nextValue = 0;
+        int restarts = 0, updates = 0;
+        long long micros = 0;  // the game's thread's time, all slices together
+        std::vector<direct::StatEntry> entries, good;
+        std::vector<Stat> found;
+    } scan_;
+    // The profile's entries from the last walk, while the map stays the same:
+    // later reads skip the walk and only read those values.
+    std::vector<direct::StatEntry> statIndex_;
+    std::uintptr_t statIndexTable_ = 0;
+    std::uint32_t statIndexGroups_ = 0;
+    void StepStats();
+    // What ViceX's work on the game's thread costs each update, by part,
+    // logged once a minute (the developer's rule: the menu must not cost frames).
+    static constexpr int kWorkParts = 40;
+    long long partTotal_[kWorkParts] = {}, partWorst_[kWorkParts] = {};
+    long long workTotal_ = 0, workWorst_ = 0, workUpdates_ = 0;
+    unsigned long long workMinuteAt_ = 0;
+    void ReportWork();
+    void StepScene();
+    void StatsSlice(long long start, long long budget);
+    bool ReadStat(const direct::StatEntry& entry, Stat& out);
+    void FinishStats(bool ok);
+    bool StatsMap(std::uintptr_t& table, std::uint32_t& groups, std::uint32_t* scopes);
     void DoTemper(TemperOp op, int level);
     // The game's thread, inside a guarded call (GameActionsDirect.cpp).
     void SetRelationship(int level, bool keep, bool on = true);
@@ -830,6 +1280,9 @@ private:
     std::size_t weaponAt_ = 0;
     int weaponsGiven_ = 0, weaponsMelee_ = 0, weaponsBatched_ = 0;
     std::uint32_t weaponToHold_ = 0;
+    bool weaponsPicked_ = true;   // false: Give all weapons still has to pick what fits
+    int weaponsCarried_ = 0;      // what you already carried when it picked
+    void PickWeapons();
     void StepWeapons();
     std::uintptr_t shotWeapon_ = 0;             // the game's thread: the weapon in hand last update
     std::uint32_t shotNext_ = 0;                // and its next-shot time
@@ -858,6 +1311,8 @@ private:
     std::atomic<bool> wantedSample_{false};
     std::atomic<bool> told_{false};
     std::atomic<bool> waypoint_{false};
+    std::atomic<bool> scene_{false};
+    bool playCameraSeen_ = false;  // the game's own camera was seen at work, so its absence means something
     std::atomic<unsigned long long> superJumpAt_{0};  // GetTickCount64 of the last ask
     std::atomic<unsigned long long> flyAt_{0};
     std::atomic<std::uint32_t> flyInput_{0};  // forward, right, up (int8, -100 to 100), fast
@@ -887,6 +1342,7 @@ private:
         std::uint64_t key = 0;  // the model looked for; 0: nothing
         bool inside = false;
         unsigned long long next = 0, until = 0;
+        std::uint64_t were[2] = {};  // the vehicle you were in when it was asked: not the new one
     } spawning_;
     std::uint64_t spawned_[2] = {};  // the last vehicle ViceX spawned, once found
     struct WaypointTrip {
@@ -959,11 +1415,12 @@ private:
         std::vector<std::uintptr_t> before;  // the people of that model there already
         unsigned long long next = 0;
         ULONGLONG until = 0;
-        bool guard = false;
+        int what = 0;  // a Make
         std::uint32_t weapon = 0;
         // The task, held until it's done, and the script thread that holds it.
         alignas(16) std::uint64_t holder[4] = {};
         std::uint32_t thread = 0;
+        bool guard = false;
         bool held = false;
         bool made = false;  // the task is done: `ref` is who it made
         std::uint64_t ref[2] = {};
@@ -977,14 +1434,46 @@ private:
     };
     std::vector<Guard> guards_;
     std::atomic<int> guardCount_{0};
+    std::atomic<bool> guardsHold_{false}, guardsBring_{false};
+    std::atomic<bool> recruitAsk_{false}, attackAsk_{false};
+    std::uintptr_t ordered_ = 0;  // who the bodyguards were told to fight, 0: none
+    std::uintptr_t AimedPed();
+    void StepOrders();
+    std::atomic<unsigned long long> markAt_{0};
+    std::atomic<bool> markSet_{false}, markShown_{false};
+    std::atomic<float> markX_{0.0f}, markY_{0.0f}, markDistance_{0.0f};
+    unsigned long long nextMark_ = 0;
+    void StepMark(unsigned long long frame);
     unsigned long long nextGuards_ = 0;
     // The build asked for (any thread) and the character it was last set on (the game's thread).
-    std::vector<BodyAxis> bodyAxes_;  // under lock_
     std::atomic<bool> physiqueOn_{false};
     std::atomic<float> physiqueFat_{0.0f}, physiqueMuscle_{0.0f};
     std::atomic<int> physiqueAsked_{0};  // raised on each change
     int physiqueDone_ = 0;
     std::uintptr_t physiquePed_ = 0;
+    std::map<std::uint32_t, float> physiqueBase_;     // the character's own values
+    std::map<std::uint32_t, float> physiqueWritten_;  // what ViceX wrote, held
+    std::map<std::uint32_t, std::pair<int, unsigned long long>> physiqueFights_;  // put back: times, since frame
+    std::set<std::uint32_t> physiqueLetGo_;           // left to the game's animation
+    std::atomic<bool> physiqueHeld_{false};           // something written to hold
+    struct PhysiqueStore {
+        std::uintptr_t store = 0, list = 0, values = 0;
+        std::uint32_t count = 0;
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> slots;  // our controls: id, slot
+        std::uint32_t lowest = 0xFFFFFFFF, highest = 0;
+        unsigned long long until = 0;  // looked up again from this frame
+    } physiqueStore_;
+    // Missions/Skip mission: one stage skip every kMissionSkipEveryMs until the
+    // mission is over, at most kMostMissionSkips.
+    static constexpr unsigned long long kMissionSkipEveryMs = 3000;
+    static constexpr int kMostMissionSkips = 40;
+    static constexpr int kMissionSkipRefusals = 10;
+    struct MissionSkip {
+        int skips = 0;
+        int refused = 0;
+        unsigned long long nextAt = 0;
+    } missionSkip_;
+    std::atomic<bool> missionSkipping_{false};
     unsigned long long nextPhysique_ = 0;
     std::atomic<bool> personWatch_{false};
     Owning own_;                         // the game's thread only
@@ -995,7 +1484,259 @@ private:
     std::atomic<int> trackerTypes_{kTypesUnknown};
     std::vector<std::uint32_t> trackerKeys_;  // under lock_
     HANDLE typeThread_ = nullptr;
-    std::atomic<bool> stopping_{false};  // the type search ends early (Remove)
+    std::atomic<bool> stopping_{false};
+    HANDLE heatThread_ = nullptr;
+    std::atomic<int> heatAsk_{0};
+    static DWORD WINAPI HeatThread(void* self);
+    void RunPoliceRecords(int what);  // the type search ends early (Remove)
+
+    // ---------- GameActionsExtras.cpp (the game's thread) ----------
+    std::array<std::atomic<unsigned long long>, kToyCount> toyAt_{};
+    std::atomic<unsigned long long> toysAt_{0};
+    std::array<bool, kToyCount> toyOn_{};
+    bool toysOn_ = false;  // one was on last update: ended properly before ViceX rests
+    bool ToyAsked(Toy toy) const { return Recent(toyAt_[static_cast<std::size_t>(toy)]); }
+    bool EachFrame(unsigned long long frame) const;  // a step that needs every update has something to do
+    struct Thing {
+        std::uint64_t ref[2] = {};
+        unsigned long long due = 0;
+    };
+    std::vector<Thing> frozen_, floating_, zombies_, blasts_;  // blasts_: vehicles to blow up at `due`
+    std::vector<std::uint64_t> burned_, wrecks_;               // by the reference's id
+    struct Held {
+        bool on = false, vehicle = false;
+        std::uint64_t ref[2] = {};
+        unsigned long long until = 0;  // not picked again before
+    } held_;
+    struct Meteor {
+        float at[3] = {}, ground = 0.0f;
+        int smoke = 0;
+    };
+    std::vector<Meteor> meteors_;
+    struct Swirl {
+        bool placed = false;
+        float at[3] = {}, heading = 0.0f, time = 0.0f;
+        std::vector<int> smoke;
+    } tornado_, hole_;
+    unsigned long long toyTick_ = 0;
+    float lastFire_[3] = {};
+    struct Camera {
+        bool on = false, failed = false, checked = false;
+        std::int32_t id = -1;
+        float at[3] = {};
+        std::uint64_t me[2] = {};
+        unsigned long long tick = 0, frame = 0;
+    } cam_;
+    std::atomic<float> cameraSpeed_{15.0f};
+    struct Slam {
+        int step = 0;  // 1 rising, 2 coming down
+        unsigned long long until = 0;
+        float lastZ = 0.0f;
+    } slam_;
+    std::uint64_t picked_[2] = {}, object_[2] = {};  // One person's and Objects'
+    std::vector<std::pair<std::uint32_t, std::int16_t>> things_;  // the catalog's items by kind, read once
+    std::vector<Answer> answers_;              // under lock_
+    std::vector<std::uint32_t> loadoutWant_;   // under lock_
+    unsigned long long loadoutAt_ = 0;         // given at this update, once the old ones went
+    struct Build {
+        std::uint64_t model = 0;
+        std::vector<std::uint32_t> parts;
+    } carWant_;  // under lock_
+    struct Fitting {
+        std::uint64_t car[2] = {};
+        std::vector<std::uint32_t> parts;
+        std::size_t at = 0;
+        unsigned long long next = 0;
+    } fitting_;
+    enum : int { kBodyYours = 0, kBodyGoing, kBodyAway, kBodyReturning, kBodyLooking, kBodyReadying };
+    struct Body {
+        int step = kBodyYours;
+        std::uint64_t yours[2] = {}, now[2] = {}, to[2] = {};
+        bool nowMade = false, toMade = false;  // ViceX made them (else they were in the world)
+        std::uint32_t theirGroup = 0;
+        unsigned long long until = 0, next = 0;
+        int tries = 0;
+        bool swap = false;            // to the story's other character: nobody is hidden, and it's over once it's done
+        std::uint32_t wanted = 0;     // who that is
+        float at[3] = {}, heading = 0.0f;
+    } body_;
+    std::atomic<bool> playingAs_{false};
+    void DoExtra(ExtraOp op, std::uint64_t word, std::uint32_t second);
+    void StepExtras(unsigned long long frame);
+    void StepToys(unsigned long long frame);
+    void EndToy(Toy toy);
+    void StepCamera(unsigned long long frame, bool on);
+    void ToyTelekinesis(Refs& refs, unsigned long long frame);
+    void ToySuperPunch(Refs& refs, const float me[3], bool first);
+    void ToyIgnition(Refs& refs);
+    void ToyFireTrail(Refs& refs, const float me[3], bool first);
+    void ToyChain(Refs& refs, unsigned long long frame, bool first);
+    void ToyMeteors(const float me[3], unsigned long long frame, float dt);
+    bool PlaceSwirl(Refs& refs, const float me[3], Swirl& s, float forward, float up);
+    void ToyTornado(Refs& refs, const float me[3], unsigned long long frame, float dt);
+    void ToyBlackHole(Refs& refs, const float me[3], unsigned long long frame, float dt);
+    void ToyEarthquake(Refs& refs, const float me[3]);
+    void ToyAntiGravity(Refs& refs, const float me[3]);
+    void ToyZombies(Refs& refs, const float me[3], unsigned long long frame);
+    void ToyCarRain(Refs& refs, const float me[3]);
+    void StepSlam(unsigned long long frame);
+    void StepBody(unsigned long long frame);
+    void StepFitting(unsigned long long frame);
+    void GunShot(Refs& refs, unsigned long long frame);
+    void DoShockwave(float radius, float strength);
+    void DoPersonAct(PersonAct act);
+    void DoObjectAct(ObjectAct act);
+    void PickObjectAimed();
+    void AskBody(const std::uint64_t to[2], bool made);
+    void AskControl();
+    void DoBody();  // in a script thread
+    void KnockOut(const std::uint64_t ref[2]);
+    void HideBody(const std::uint64_t ref[2], bool hide);
+    void LeaveBody(const std::uint64_t ref[2], bool made);
+    bool Exists(const std::uint64_t ref[2]);
+    bool Yes(std::uint64_t hash, const std::uint64_t* args, int count);  // a native that answers yes or no
+    int Near(const float center[3], bool vehicles, float radius, Around* out, int most);
+    bool AimedThing(bool people, bool vehicles, float reach, Around& out, bool& vehicle);
+    bool Spared(Refs& refs, const Around& a);  // the other character, bodyguards, your own hidden body
+    bool StoryOwned(const std::uint64_t ref[2]);
+    void Push(const Around& a, bool vehicle, float vx, float vy, float vz);
+    float GroundUnder(float x, float y, float z);
+    int Smoke(const float at[3], float scale);
+    void MoveSmoke(int smoke, const float at[3]);
+    void EndSmoke(std::vector<int>& smoke);
+    void SafeLanding();  // unhurt for about ten seconds, then as God mode says
+    bool ReadThings();
+    bool ReadWeapons();
+    bool GiveItem(std::uint32_t item);
+    void QueueWeapons(const std::vector<std::uint32_t>& want, bool pick);
+    struct CarParts {
+        std::vector<std::uint32_t> slots, fitted;
+        std::vector<std::pair<std::uint32_t, int>> parts;  // the part, its slot's place in `slots`
+    };
+    bool ReadParts(CarParts& out, bool parts);
+    // `amount` of an item into the inventory through the game's own transaction
+    // (def: the slot's definition, 0 for any); inside Safely. What went in, or -1.
+    // `into`: only a place of this kind, of one of these owners (a weapon's part).
+    struct Into {
+        std::uint32_t slot = 0;
+        std::vector<std::array<std::uint64_t, 2>> owners;
+        bool full = false;                       // a place was there, with something in it
+        std::array<std::uint64_t, 2> owner{};    // whose place it was
+    };
+    std::int64_t PayIn(std::uintptr_t wallet, std::uint32_t item, std::int64_t amount, std::uintptr_t def, std::uint32_t& parts,
+                       Into* into = nullptr);
+    void Tell(Answer&& answer);
+
+    // ---------- GameActionsMore.cpp ----------
+    std::atomic<float> brakeTimes_{0.0f};
+    std::atomic<bool> brakeHeld_{false};
+    unsigned long long brakeAt_ = 0;
+    void StepBrakes();
+    std::array<std::atomic<int>, 4> accuracy_{100, 100, 100, 100};
+    bool AccuracyChanged() const {
+        return std::any_of(accuracy_.begin(), accuracy_.end(), [](const auto& a) { return a.load() != 100; });
+    }
+    std::atomic<unsigned long long> aimAt_{0};
+    std::atomic<bool> aimHead_{true};
+    std::atomic<float> aimDegrees_{6.0f};
+    unsigned long long nextAim_ = 0;
+    void AimAssist(Refs& refs);
+    std::uint32_t WeaponInHand();
+    std::atomic<int> spawnLimit_{0};
+    void TrimSpawned(const std::uint64_t* driven, const std::uint64_t* newest);
+    std::atomic<bool> dressOther_{false};
+    std::vector<std::uint32_t> lookWant_;  // under lock_
+    std::array<std::atomic<float>, 3> cameraWant_{};
+    std::uint64_t lastObject_[2] = {};     // the one picked before
+    std::vector<std::array<std::uint64_t, 2>> nearObjects_;
+    void DoAttach(bool toCar);
+    void DoDetach();
+    void PickObject(const std::uint64_t ref[2]);
+    void ListObjects(Answer& answer);
+    void Animate(std::uint32_t scenario, std::uint32_t who);
+    void DoSwap();
+    void StepSwap(unsigned long long frame);
+    bool SwitchingNow();  // the game's own switch, or its screen faded out
+    bool StoryPed(std::uint32_t character, bool bring, std::uint64_t out[2]);
+    std::uint32_t CharacterOf(const std::uint64_t ref[2]);  // kJason, kLucia or 0
+    static constexpr std::uint32_t kJason = 0x072B3FF4, kLucia = 0xD058819F;
+    // The names for the search, read a little on each update.
+    struct Naming {
+        bool on = false, done = false;
+        std::size_t at = 0;
+        std::vector<NamedPiece> list;  // kind: kNamedWeapon, kNamedItem + its kind, kNamedClothes + its kind
+    } naming_;
+    void StartNames();
+    void StepNames();
+
+    // ---------- GameWeaponParts.cpp ----------
+    struct ItemRecord {
+        alignas(16) std::uint8_t bytes[128] = {};
+        std::uint32_t U32(int at) const {
+            std::uint32_t v = 0;
+            std::memcpy(&v, bytes + at, 4);
+            return v;
+        }
+        std::uint32_t Item() const { return U32(0x10); }
+        std::uint32_t Slot() const { return U32(0x24); }
+        bool Fitted() const { return bytes[0x28] != 0; }
+        std::uint32_t Children() const { return std::min<std::uint32_t>(U32(0x38), 8192); }
+        std::array<std::uint64_t, 2> Id() const {
+            std::array<std::uint64_t, 2> id{};
+            std::memcpy(id.data(), bytes, 16);
+            return id;
+        }
+    };
+    using ItemId = std::array<std::uint64_t, 2>;
+    struct GunPart {
+        std::uint32_t item = 0, slot = 0;
+        bool fitted = false;
+        ItemId id{}, parent{};
+    };
+    int InventoryId();
+    bool ItemAt(int inventory, const ItemId& id, ItemRecord& out);
+    bool ChildAt(int inventory, const ItemId& id, std::uint32_t child, ItemRecord& out);
+    bool CharacterItem(int inventory, ItemId& out);
+    bool FindGun(int inventory, std::uint32_t weapon, ItemId& gun);
+    void PartsOf(int inventory, const ItemId& gun, std::vector<GunPart>& parts);
+    void EquipItem(int inventory, const ItemId& id, bool on, std::uint32_t slot);
+    enum class Booked { Yes, Full, NoPlace, Failed };
+    Booked BookPart(std::uint32_t part, std::uint32_t slot, const ItemId& gun, const std::vector<GunPart>& parts, ItemId& owner);
+    bool AddBeside(int inventory, std::uint32_t part, std::uint32_t slot, const ItemId& owner);
+    void ReadLoadoutParts(const std::vector<std::uint32_t>& weapons, std::vector<std::uint32_t>& out);
+    bool CanGunParts() const;
+    std::vector<std::uint32_t> gunPartsWant_;  // under lock_
+    std::array<std::uint32_t, 2> characterSlot_{};  // Jason's and Lucia's place in the inventory
+    struct GunWork {
+        std::vector<std::uint32_t> want;  // weapon, slot, part
+        std::size_t at = 0;
+        unsigned long long next = 0;
+        int step = 0, tries = 0, fitted = 0, missed = 0;
+        std::uint32_t weapon = 0, redraw = 0;
+        ItemId gun{}, owner{};
+    } gunWork_;
+    void StepGunParts(unsigned long long frame);
+
+    // ---------- GameTraining.cpp ----------
+    struct TrainingPlace {
+        std::uintptr_t map = 0;
+        std::uint32_t entry = 0;
+    };
+    struct TrainingSearch {
+        bool on = false;
+        std::uintptr_t base = 0, size = 0, at = 0;
+        std::array<TrainingPlace, 2> found{}, bound{};
+        std::array<bool, 2> doubtful{};
+        std::uint32_t set = 0;   // the change waiting for the search
+        bool wantSet = false;
+    } training_;
+    bool StoryArena(std::uintptr_t& base, std::uintptr_t& size) const;
+    std::uintptr_t TrainingRecord(const TrainingPlace& place, int who) const;  // 0: not there
+    void StepTraining();
+    void DoTraining(bool set, std::uint32_t what);
+    void TellTraining();
+    bool WriteTraining(int who, int skill, int level);
+    void SyncTraining(int who, int skill, int from, int to);
 };
 
 }  // namespace vicex::gta6

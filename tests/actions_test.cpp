@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "gta6/SavedLists.h"
 #include "gta6/GameActions.h"
 
 namespace {
@@ -455,6 +456,77 @@ void ScriptTasks() {
     Check(cells[9] == 0xFF0F0403u && cells[13] == 6959, "the game's -15793149 and the type token last");
 }
 
+// The criminal profile's scan (D-003): the stats map is walked 32 groups per
+// read, an entry not about crime is passed over from its ids, and a map that
+// can't be read whole is read group by group up to the first bad group.
+struct Seen {
+    std::vector<direct::StatEntry> entries;
+    std::size_t stopAfter = 0;
+};
+bool SeeStat(const direct::StatEntry& e, void* context) {
+    auto* seen = static_cast<Seen*>(context);
+    seen->entries.push_back(e);
+    return seen->stopAfter == 0 || seen->entries.size() < seen->stopAfter;
+}
+bool KeepEven(std::uint32_t base, std::uint32_t) { return base % 2 == 0; }
+
+void StatMapWalk() {
+    constexpr std::uintptr_t kTable = 0x5400000;
+    constexpr std::uint32_t kGroups = 70;  // three reads: 32, 32 and 6 groups
+    auto& table = FakeAt(kTable, kGroups * direct::kStatGroupSize);
+    for (std::uint32_t g = 0; g < kGroups; ++g) {
+        std::uint8_t* raw = table.data() + g * direct::kStatGroupSize;
+        for (int slot = 0; slot < 16; ++slot) {
+            // Slots 0-9 hold a stat, 10-15 are empty (bit 7 of the control byte).
+            raw[slot] = slot < 10 ? static_cast<std::uint8_t>(slot) : 0x80;
+            const std::uint32_t base = g * 16 + static_cast<std::uint32_t>(slot);
+            std::memcpy(raw + 0x10 + slot * 0x18, &base, 4);
+            const std::uint32_t perm = 0x1000 + base, prefix = 7;
+            std::memcpy(raw + 0x14 + slot * 0x18, &perm, 4);
+            std::memcpy(raw + 0x18 + slot * 0x18, &prefix, 4);
+            const std::uint64_t stat = 0x7000000 + base * 0x40;
+            std::memcpy(raw + 0x20 + slot * 0x18, &stat, 8);
+        }
+    }
+    Seen all;
+    const std::size_t reads = direct::WalkStatMap(kTable, kGroups, FakeRead, nullptr, SeeStat, &all);
+    Check(all.entries.size() == kGroups * 10, "every occupied entry, none of the empty ones");
+    Check(reads == 3, "70 groups in three reads, not seventy");
+    Check(!all.entries.empty() && all.entries[13].base == 1 * 16 + 3 && all.entries[13].perm == 0x1000 + 19 &&
+              all.entries[13].prefix == 7 && all.entries[13].stat == 0x7000000 + 19 * 0x40,
+          "each entry's ids and stat, across a group boundary");
+    Check(all.entries.back().base == 69 * 16 + 9, "the last group of a short last read");
+
+    // The profile reads the map a slice at a time (one update each): walked
+    // from a group on, a read at a time, it sees exactly what one walk sees.
+    Seen sliced;
+    for (std::uint32_t first = 0; first < kGroups; first += direct::kStatGroupsPerRead) {
+        const std::uint32_t count = std::min(direct::kStatGroupsPerRead, kGroups - first);
+        direct::WalkStatMap(kTable + first * direct::kStatGroupSize, count, FakeRead, nullptr, SeeStat, &sliced);
+    }
+    bool sameEntries = sliced.entries.size() == all.entries.size();
+    for (std::size_t i = 0; sameEntries && i < all.entries.size(); ++i) {
+        sameEntries = sliced.entries[i].base == all.entries[i].base && sliced.entries[i].stat == all.entries[i].stat;
+    }
+    Check(sameEntries, "a walk in slices sees the same entries in the same order");
+
+    Seen even;
+    direct::WalkStatMap(kTable, kGroups, FakeRead, KeepEven, SeeStat, &even);
+    Check(even.entries.size() == kGroups * 5, "the filter passes over entries from their ids");
+
+    Seen few;
+    few.stopAfter = 25;
+    direct::WalkStatMap(kTable, kGroups, FakeRead, nullptr, SeeStat, &few);
+    Check(few.entries.size() == 25, "the visit stops the walk");
+
+    // The map says 80 groups but only 70 can be read: the last read fails
+    // whole, its groups are read one by one, and the walk ends at the first bad one.
+    Seen past;
+    const std::size_t pastReads = direct::WalkStatMap(kTable, 80, FakeRead, nullptr, SeeStat, &past);
+    Check(past.entries.size() == kGroups * 10, "everything readable is still walked");
+    Check(pastReads == 3 + 7, "group by group in the chunk that failed, up to the bad group");
+}
+
 void ScriptPaths() {
     using vicex::gta6::ChooseScriptPath;
     using vicex::gta6::ScriptPath;
@@ -480,6 +552,69 @@ void FunctionTable() {
     Check(sixteen, "each function is checked by its first 16 or 32 bytes");
 }
 
+// The wardrobe's kinds: names once each, every type once, and the two catch-alls.
+void WardrobeKinds() {
+    using vicex::gta6::GameActions;
+    bool unique = true, typesOnce = true, others = false, looks = false;
+    std::vector<std::uint32_t> types;
+    for (int i = 0; i < GameActions::kWardrobeKindCount; ++i) {
+        const auto& k = GameActions::kWardrobeKinds[i];
+        for (int j = 0; j < i; ++j) unique = unique && std::strcmp(k.label, GameActions::kWardrobeKinds[j].label) != 0;
+        for (std::uint32_t t : k.types) {
+            if (t == 0) continue;
+            for (std::uint32_t seen : types) typesOnce = typesOnce && seen != t;
+            types.push_back(t);
+        }
+        others = others || std::strcmp(k.label, "Other clothes") == 0;
+        looks = looks || std::strcmp(k.label, "Other looks") == 0;
+    }
+    Check(GameActions::kWardrobeKindCount == 43, "the wardrobe has 43 kinds");
+    Check(unique, "each wardrobe kind's name once");
+    Check(typesOnce, "each catalog type in one wardrobe kind");
+    Check(others && looks, "the wardrobe's catch-alls are there");
+}
+
+// The item kinds: names once each, and every class and type pair once.
+void ItemKinds() {
+    using vicex::gta6::GameActions;
+    bool names = true, pairs = true;
+    for (int i = 0; i < GameActions::kItemKindCount; ++i) {
+        const auto& a = GameActions::kItemKinds[i];
+        for (int j = 0; j < i; ++j) {
+            const auto& b = GameActions::kItemKinds[j];
+            names = names && std::strcmp(a.label, b.label) != 0;
+            // One of a class' types, or the whole class, never both.
+            pairs = pairs && !(a.itemClass == b.itemClass && (a.type == b.type || a.type == 0 || b.type == 0));
+        }
+    }
+    Check(GameActions::kItemKindCount == 13, "there are 13 kinds of item");
+    Check(names, "each item kind's name once");
+    Check(pairs, "no item falls in two kinds");
+}
+
+// The vehicles and loadouts kept in the vicex folder.
+void SavedLists() {
+    using namespace vicex::gta6;
+    std::vector<SavedSet> sets(10);
+    sets[0] = {0x0F020235CF8C75C3ull, {0xA1B2C3D4u, 0x12u}};
+    sets[9] = {0, {0xFFFFFFFFu}};
+    sets[4] = {0xBE4BEFBBA7BE8A4Dull, {}};
+    const std::vector<SavedSet> back = ReadSavedSets(WriteSavedSets(sets), 10);
+    bool same = back.size() == 10;
+    for (std::size_t i = 0; same && i < 10; ++i) same = back[i].model == sets[i].model && back[i].parts == sets[i].parts;
+    Check(same, "saved vehicles and loadouts read back as they were written");
+    const auto odd = ReadSavedSets("\r\nnothing\n0|1|2\n11|1|2\n-1|5|6\n3|AB|1,zz,2\r\n2|CD|\n4|12", 10);
+    int kept = 0;
+    for (const auto& set : odd) kept += set.Empty() ? 0 : 1;
+    Check(kept == 2 && odd[2].model == 0xAB && odd[2].parts == std::vector<std::uint32_t>{1} && odd[1].model == 0xCD,
+          "a saved list with broken lines keeps only the good ones");
+    Check(ReadSavedSets("", 5).size() == 5, "no file yet: every place is there, empty");
+    // loadout-parts.txt: three words for each part, far more than a vehicle has.
+    std::vector<SavedSet> parts(5);
+    for (std::uint32_t i = 1; i <= 900; ++i) parts[2].parts.push_back(i * 2654435761u);
+    Check(ReadSavedSets(WriteSavedSets(parts), 5)[2].parts == parts[2].parts, "a loadout's 300 weapon parts read back whole");
+}
+
 int main() {
     FunctionTable();
     Positions();
@@ -496,7 +631,11 @@ int main() {
     LockRelease();
     Names();
     CrimeStats();
+    StatMapWalk();
     Aim();
+    WardrobeKinds();
+    ItemKinds();
+    SavedLists();
     std::printf(g_failures == 0 ? "all passed\n" : "%d failed\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

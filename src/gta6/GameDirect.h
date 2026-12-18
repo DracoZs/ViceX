@@ -40,6 +40,12 @@ constexpr std::uint32_t kNightVisionFlag = 0x7659800;
 constexpr std::uint32_t kThermalFlag = 0x8528160;
 constexpr std::uint32_t kRelationship = 0xA94B7A8;  // Jason and Lucia's relationship manager (pointer)
 constexpr std::uint32_t kUiEvents = 0x74FC240;      // the UI's script event manager (pointer)
+constexpr std::uint32_t kInventories = 0xA922BD8;   // the inventories' manager (pointer)
+constexpr std::uint32_t kInventoryLock = 0xAAD44E0;
+constexpr std::uint32_t kNoTransaction = 0xAB3CD80; // u32: the id of no transaction
+constexpr std::uint32_t kStoryArena = 0xABCE178;    // the story scripts' memory: where (pointer)...
+constexpr std::uint32_t kStoryArenaSize = 0xABCE1B0;  // ... and how much (u64)
+constexpr std::uint32_t kStoryMapType = 0xABC4750;  // what a map in it starts with (an address in the image)
 constexpr std::uint32_t kWaterManager = 0x92DB3B0;  // the water (pointer): quads at +0, count (u16) at +8
 constexpr std::uint32_t kWaterOffset = 0xA91D744;   // a height added to all water (f32), kept at 0
 // The model table: a bitset of the models that exist, an array of pointers to
@@ -68,6 +74,15 @@ constexpr std::uint32_t kWeaponCategory = 0x26A8A803;
 constexpr std::uint32_t kWeaponCategory2 = 0x4DD307D3;
 constexpr std::uint32_t kDefaultSlot = 0xA1212100;
 constexpr std::uint32_t kExpressionPrefix = 0x833288FB;  // the body's shapes' keys: this << 32 | the shape
+// A person's body controls (fat and muscle per body part): the entity of its
+// ECS id -> component slots picked by three type indices (u8 globals at these
+// RVAs) -> a parameter store. Its controls: +0x20 a list of 12-byte entries
+// {id, type, .., u16 slot at +0xA}, +0x50 their count, +0x68 the values by slot.
+// From the research of KLVS and Z-ROX, through the Modmee Character Editor.
+constexpr std::uint32_t kBodyTypeEntity = 0xABC3B18;
+constexpr std::uint32_t kBodyTypeObject = 0x99A9FE8;
+constexpr std::uint32_t kBodyTypeStore = 0xA95DF30;
+constexpr std::uint32_t kBodyControlType = 0x2DEEFADD;
 constexpr std::uint32_t kGroupCompanion = 0x880E50D5;    // the relationship group of the player's companions
 
 // ---------- The functions, each with its first bytes ----------
@@ -164,6 +179,36 @@ enum class Fn : int {
     InvSubmitBatch,     // (inventory, u32* transaction, batch*)
     TaskPin,            // (u64 holder[4]*, task): a strong handle to a script task, its id in holder's first word
     TaskUnpin,          // (u64 holder[4]*, null): lets it go; only once the task is done
+    EntityFromId,       // (u32 ECS id) -> the entity behind a ped's id (+0x9C)
+    SetBodyControl,     // (store, u32 control, f32): one of the body's controls (kBodyTypeEntity)
+    // Money paid in the game's own way, as a deposit (the method Kerosene 0.12
+    // documents; its #98 and #125): the bank takes money only from a transaction.
+    InventoryReady,     // (u32 owner id [owner+0xC], [owner+0x10]) -> nonzero once the inventory can take items
+    SlotDef,            // (u32 slot hash) -> the slot's definition
+    MoneySplit,         // (wallet, u32 currency, i64 amount, parts*, slot definition, 0) -> u8: the amount over the account's stacks
+    TxRequestInit,      // (request[0x200], u32 currency, i64 amount, part*, u32 count, 0, u32 reason, data[16]*, 0, 1)
+    TxAddRequest,       // (batch, request*, 0)
+    TxRequestFree,      // (request*)
+    GameFree,           // (memory): the game's own free, for a parts list it grew
+    BankBalance,        // () -> i64: the played character's bank balance
+    CashBalance,        // () -> i64: the played character's cash in hand
+    // The wardrobe (Kerosene's wardrobe research, 1.0.2.1): a catalog piece's key for a body, loaded, then put on.
+    ItemKey,            // (u8 key[16], u32 item, u32 gender, u32 pack 0): item +0, pack +4; zeroed when no version for that body
+    AssetResident,      // (const key*) -> u8: the piece is loaded
+    AssetRequest,       // (key* out, const key*, 0, const float pos[4] (16-aligned), delegate[32]*, delegate[32]*)
+    RemoveMetaItem,     // (u32 ECS id (+0x9C), u32 item, u32 0): takes a piece off
+    GameText,           // (u32 label hash, u8 0) -> const char*: the label's text in the game's language, null when none
+    ModSlots,           // (u32 vehicle entity id, List*): the slots of its mod parts (u32 hashes)
+    ModSlotItems,       // (u32 vehicle entity id, u32 slot, List*): the parts that fit it
+                        // List: {u32 room, u32 count, u32* at}; `at` freed with GameFree
+    // An item added beside another in the same place (Kerosene's notes, after Maxello1's request; a weapon's parts).
+    InvFind,            // (manager, i32 inventory id) -> the inventory, under kInventoryLock
+    AddRequestInit,     // (request[0x200]*)
+    AddRequestFill,     // (fields*, request*): see AddFields in GameWeaponParts.cpp
+    AddReasonOk,        // (u32 reason) -> u8
+    AddRequestSubmit,   // (inventory, u32* transaction, request*, u8 0); freed with TxRequestFree
+    LockEnter,          // (lock*)
+    LockLeave,          // (lock*)
     Count,
 };
 constexpr int kFnCount = static_cast<int>(Fn::Count);
@@ -277,6 +322,7 @@ private:
 //   it; +0x28 the 16-byte reference of who was made. Letting a task go before
 //   it's done corrupted the game's heap.
 constexpr std::uint64_t kPedTaskType = 0x50C400F33D4A0D55;
+constexpr std::uint64_t kObjectTaskType = 0x5A67CA801EB43EC7;
 constexpr std::uint32_t kTaskRecordSize = 136;
 
 // Reads the game's memory; false when it can't.
@@ -292,6 +338,26 @@ struct TaskState {
     std::uint64_t ref[2] = {};
 };
 bool ReadTask(std::uintptr_t task, TaskState& out, ReadFn read);
+
+// The game's stats map (kStatsInterface + 8): `groups` groups of 0x190 bytes
+// at `table`, each 16 control bytes (bit 7 set: an empty slot) then 16
+// entries of 0x18 (base, permutation and prefix hashes, the stat at +0x10).
+struct StatEntry {
+    std::uint32_t base = 0, perm = 0, prefix = 0;
+    std::uintptr_t stat = 0;
+};
+constexpr std::size_t kStatGroupSize = 0x190;
+constexpr std::uint32_t kStatGroupsPerRead = 32;
+// Walks every occupied entry, reading 32 groups at a time (one read for
+// 12.5 KB, not one per group: the map holds tens of thousands of stats).
+// A chunk that can't be read whole is read group by group, up to the first
+// group that can't be read. `keep` (when given) passes over an entry from its
+// ids alone, before anything else is read; `visit` returns false to stop.
+// Returns how many reads it made.
+using StatKeepFn = bool (*)(std::uint32_t base, std::uint32_t perm);
+using StatVisitFn = bool (*)(const StatEntry& entry, void* context);
+std::size_t WalkStatMap(std::uintptr_t table, std::uint32_t groups, ReadFn read, StatKeepFn keep, StatVisitFn visit,
+                        void* context);
 // VI_CREATE_PED_ASYNC's fourteen cells as the game's own calls pass them:
 // model, place (x and y, then z), heading, true, false, true, (unread),
 // 0 for the per-call word, -15793149, true, 0, 0, the type token.

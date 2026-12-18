@@ -42,11 +42,13 @@ std::vector<Action> PadInput::Update(const PadState& held, double nowMs) {
         if (held.select && !selectHeld_) actions.push_back(Action::Select);
         if (held.back && !backHeld_) actions.push_back(Action::Back);
         if (held.favorite && !favoriteHeld_) actions.push_back(Action::Favorite);
+        if (held.shortcut && !shortcutHeld_) actions.push_back(Action::Shortcut);
     }
 
     selectHeld_ = held.select;
     backHeld_ = held.back;
     favoriteHeld_ = held.favorite;
+    shortcutHeld_ = held.shortcut;
     return actions;
 }
 

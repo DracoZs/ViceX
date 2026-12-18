@@ -9,7 +9,7 @@
 namespace vicex {
 
 // The gamepad buttons that open the menu (Settings > Gamepad open).
-enum class PadOpen { RbRight, LbRb, Off };
+enum class PadOpen { RbRight, LbRb, LsRs, Off };
 
 struct PadState {
     bool up = false;
@@ -19,6 +19,7 @@ struct PadState {
     bool select = false;  // usually A / Cross
     bool back = false;    // usually B / Circle
     bool favorite = false;  // usually X / Square
+    bool shortcut = false;  // keyboards only
     bool open = false;    // the open-menu combo (PadOpen)
 };
 
@@ -41,6 +42,7 @@ private:
     bool selectHeld_ = false;
     bool backHeld_ = false;
     bool favoriteHeld_ = false;
+    bool shortcutHeld_ = false;
     bool openHeld_ = false;
 };
 

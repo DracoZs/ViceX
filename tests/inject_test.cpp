@@ -1,9 +1,7 @@
-// The launcher's Windows side (src/launcher/WinSystem.*) against a real
-// process. Starts a stand-in game (inject_target.exe) and checks that the
-// launcher finds it and its window, loads a DLL into it with the standard
-// Windows loader, sees it in the module list, and recognizes an anti-cheat
-// process by name. Then runs the whole Flow on a fresh stand-in, the way
-// ViceX.exe does with GTA V. Windows only; the files must sit next to this test.
+// ViceX's developer injection (tools/dev/GameProcess.*, which tools/dev/vicex-inject.exe uses) against a real
+// process. Starts a stand-in game (inject_target.exe) and checks that it finds it and its window, loads a DLL
+// into it with the standard Windows loader and sees it in the module list. Windows only; the files must sit
+// next to this test.
 #include <windows.h>
 
 #include <chrono>
@@ -11,10 +9,9 @@
 #include <string>
 #include <thread>
 
-#include "launcher/Flow.h"
-#include "launcher/WinSystem.h"
+#include "GameProcess.h"
 
-using namespace vicex::launcher;
+using namespace vicex::dev;
 
 namespace {
 
@@ -67,65 +64,38 @@ bool WaitFor(Done done, double timeoutMs) {
 }
 
 void SystemCalls(const std::filesystem::path& folder) {
-    WinSystem system;
     Child game(folder / kTarget);
     CHECK(game.Id() != 0);
 
     std::optional<GameProcess> found;
-    CHECK(WaitFor([&] { return (found = system.FindProcess({"no_such_game.exe", "INJECT_TARGET.EXE"})).has_value(); },
+    CHECK(WaitFor([&] { return (found = FindProcess({"no_such_game.exe", "INJECT_TARGET.EXE"})).has_value(); },
                   10000));
     if (!found) return;
     CHECK(found->id == game.Id());
     CHECK(found->exe.filename() == kTarget);
-    CHECK(system.IsRunning(found->id));
-    CHECK(WaitFor([&] { return system.HasWindow(found->id); }, 10000));
-    CHECK(system.HasModule(found->id, "kernel32.dll"));
+    CHECK(IsRunning(found->id));
+    CHECK(WaitFor([&] { return HasWindow(found->id); }, 10000));
+    CHECK(HasModule(found->id, "kernel32.dll"));
 
-    CHECK(!system.HasModule(found->id, "inject_payload.dll"));
-    CHECK(system.LoadModule(found->id, folder / "inject_payload.dll") == LoadResult::Loaded);
-    CHECK(system.HasModule(found->id, "inject_payload.dll"));
-    CHECK(system.LoadModule(found->id, folder / "no_such_file.dll") == LoadResult::Failed);
+    CHECK(!HasModule(found->id, "inject_payload.dll"));
+    CHECK(LoadModule(found->id, folder / "inject_payload.dll") == LoadResult::Loaded);
+    CHECK(HasModule(found->id, "inject_payload.dll"));
+    CHECK(LoadModule(found->id, folder / "no_such_file.dll") == LoadResult::Failed);
 
-    GameProfile watched;
-    watched.antiCheatProcesses = {"no_such_anticheat.exe", kTarget};
-    CHECK(system.RunningAntiCheat(watched) == kTarget);
-    GameProfile clean;
-    clean.antiCheatProcesses = {"no_such_anticheat.exe"};
-    clean.antiCheatServices = {"ViceXNoSuchService"};
-    CHECK(system.RunningAntiCheat(clean).empty());
+    CHECK(HasModulePrefix(found->id, {"no_such_prefix", "INJECT_PAY"}));
+    CHECK(!HasModulePrefix(found->id, {"no_such_prefix"}));
+    CHECK(FindProcess({kTarget}, {"inject_payload"})->id == game.Id());
 
     TerminateProcess(game.info.hProcess, 0);
     WaitForSingleObject(game.info.hProcess, 5000);
-    CHECK(!system.IsRunning(found->id));
-    CHECK(!system.FindProcess({kTarget}).has_value());
+    CHECK(!IsRunning(found->id));
+    CHECK(!FindProcess({kTarget}).has_value());
 }
 
-void WholeFlow(const std::filesystem::path& folder) {
-    WinSystem system;
-    GameProfile game;
-    game.name = game.shortName = "Test game";
-    game.exeNames = {kTarget};
-    game.antiCheatName = "Test anti-cheat";
-    game.antiCheatProcesses = {"no_such_anticheat.exe"};
-    game.loaderName = "Test loader";
-    game.loaderFile = "inject_loader.dll";
-    game.trainerFile = "inject_payload.dll";
-    Flow flow(system, game, folder);
-
-    CHECK(flow.Update(NowMs()).stage == Stage::WaitingForGame);
-    Child running(folder / kTarget);
-    Status status;
-    CHECK(WaitFor([&] { return (status = flow.Update(NowMs())).stage == Stage::Ready; }, 20000));
-    std::printf("Flow ended at: %s\n", status.title.c_str());
-    CHECK(system.HasModule(running.Id(), "inject_loader.dll"));
-    CHECK(system.HasModule(running.Id(), "inject_payload.dll"));
-
-    // With the "anti-cheat" running (here, the game itself), nothing is loaded.
-    game.antiCheatProcesses = {kTarget};
-    Flow refusing(system, game, folder);
-    Child second(folder / kTarget);
-    // Two stand-ins run now; the flow picks one of them. Either way it must refuse.
-    CHECK(WaitFor([&] { return (status = refusing.Update(NowMs())).stage == Stage::AntiCheatOn; }, 20000));
+void Builds() {
+    CHECK(BuildByKey("vodka") != nullptr && BuildByKey("vodka")->exeNames.front() == "vodka.exe");
+    CHECK(BuildByKey("larp") != nullptr && BuildByKey("darner") != nullptr);
+    CHECK(BuildByKey("gta5") == nullptr);
 }
 
 }  // namespace
@@ -133,7 +103,7 @@ void WholeFlow(const std::filesystem::path& folder) {
 int main() {
     const std::filesystem::path folder = ExecutableFolder();
     SystemCalls(folder);
-    WholeFlow(folder);
+    Builds();
     if (g_failures == 0) {
         std::printf("All injection tests passed\n");
         return 0;

@@ -1,0 +1,57 @@
+ViceX for GTA VI - installing
+=============================
+
+ViceX is a story mode trainer for GTA VI run by VODKA, larp or darner. It is a mod: the game build loads it
+from its mods folder when the game starts.
+
+The easy way
+------------
+1. Extract the whole zip (right-click it, Extract All). Don't run anything from inside the zip.
+2. Close the game.
+3. Double-click install.bat. Choose your game build: [1] VODKA, [2] larp or [3] darner. It finds the build
+   on this PC and asks before it changes anything. If it can't find it, choose [4] and drag the file you
+   start the game with (vodka.exe, larp.exe, darner.exe) onto the window.
+4. Start the game as you always do and press F4 for the ViceX menu.
+
+Later:
+- update.bat checks for a newer ViceX and installs it when you say yes.
+- install.bat /restore puts back the version an install replaced (saved in the ViceX-backup folder).
+- install.bat /remove takes ViceX out (into ViceX-backup, options included).
+Your options (vicex\settings.ini) stay through every install and update.
+
+If Windows warns about install.bat ("Windows protected your PC"), choose More info, then Run anyway, or
+install by hand as below. install.bat needs no administrator rights and changes nothing outside the game
+build's folders and %LOCALAPPDATA%\ViceX (its list of installs).
+
+By hand
+-------
+Copy vicex.dll and the vicex folder from this zip's mods folder into the game build's mods folder, side by
+side:
+- VODKA:  the mods folder beside vodka.exe
+- larp:   the mods folder beside larp's bin folder
+- darner: %LOCALAPPDATA%\darner\mods (or the folder chosen in darner's F1 menu); some darner builds also need
+          the line DARNER_MODS=1 in darner-settings.txt, in the folder above mods
+To remove it, delete vicex.dll and the vicex folder from mods.
+
+Something wrong? ViceX writes what it found in mods\vicex\vicex.log. Ask on the ViceX community:
+https://fluxer.gg/h3nLqh5s
+Story mode only. Back up your saves first. The terms are in mods\vicex\TERMS.txt.
+In VI:MP (multiplayer) ViceX stays idle: no menu, no options. Its files are still in mods, so a server that
+refuses other mods can turn you away: run install.bat /remove before playing there, install.bat again after.
+
+
+ViceX para GTA VI - instalar
+============================
+
+1. Extrae todo el zip (clic derecho, Extraer todo). No ejecutes nada desde dentro del zip.
+2. Cierra el juego.
+3. Haz doble clic en install.bat y elige tu build: [1] VODKA, [2] larp o [3] darner. La busca en el PC y
+   pregunta antes de cambiar nada. Si no la encuentra, elige [4] y arrastra a la ventana el archivo con el
+   que abres el juego (vodka.exe, larp.exe, darner.exe).
+4. Abre el juego como siempre y pulsa F4 para el menu de ViceX.
+
+update.bat busca una version nueva y la instala si dices que si. "install.bat /restore" vuelve a la version
+anterior y "install.bat /remove" quita ViceX. Tus opciones (vicex\settings.ini) se conservan siempre.
+En VI:MP (multijugador) ViceX se queda apagado. Sus archivos siguen en mods, asi que un servidor que no admita
+otros mods puede rechazarte: usa install.bat /remove antes de jugar alli.
+A mano: copia vicex.dll y la carpeta vicex de la carpeta mods de este zip a la carpeta mods de tu build.

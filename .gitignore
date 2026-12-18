@@ -1,5 +1,7 @@
 # Build output and the download (npm run package)
-build/
+build/*
+# ...but the MSVC scripts in it are the build that is used: keep them
+!build/*.bat
 out/
 release/
 node_modules/

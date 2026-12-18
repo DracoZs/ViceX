@@ -5,6 +5,9 @@
 // every frame while the feature is on.
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -33,6 +36,14 @@ enum class Icon {
     // One per section, before its name on the main menu.
     SectionFavorites, SectionRecent, SectionPlayer, SectionVehicles, SectionWeapons, SectionWorld,
     SectionTeleport, SectionPartner, SectionDisplay, SectionSettings,
+    // Light, made in memory and drawn in any color at no extra cost (the
+    // menu's glows, shadows and sheens). Fade<Way>: brightest on the opposite
+    // side, fading towards <Way>. Soft<Corner>: brightest at the corner that
+    // faces the middle of what it's around. Disc: a round glow. Line, LineUp:
+    // brightest in the middle, fading towards both ends.
+    FadeUp, FadeDown, FadeLeft, FadeRight,
+    SoftTopLeft, SoftTopRight, SoftBottomLeft, SoftBottomRight,
+    Disc, Line, LineUp,
 };
 
 // The menu header's background, one per menu style.
@@ -93,6 +104,9 @@ struct GameOption {
     // with the settings and used again when ViceX starts. For settings like a
     // crosshair's color, not for actions like giving weapons.
     bool live = false;
+    // Whether a toggle or a live choice is kept with the settings. Off for
+    // what would puzzle someone who finds it on at the next start.
+    bool saved = true;
 };
 
 // A page only this game has (police, people around the player...): the
@@ -104,6 +118,7 @@ struct GamePage {
     brand::Rgba color;
     Icon icon = Icon::None;
     std::string parent;
+    std::string group;  // a page on the main menu: its heading in the Sidebar look ("World" when empty)
 };
 
 // What the menu draws on. Positions and sizes are fractions of the screen,
@@ -138,6 +153,9 @@ public:
     // False while the game is still loading (or reloading) a save: the
     // features left on are applied again only once it's playing.
     virtual bool InPlay() { return true; }
+    // True during a cutscene, or while the game holds the camera in some other
+    // way: options that act at once are refused, ones left on stay on.
+    virtual bool InScene() { return false; }
 
     // Whether this game can do an option. Keys are "Page/Label", as in
     // Trainer::AddHelp (for example "Partner/Call partner"). An adapter that
@@ -146,6 +164,9 @@ public:
     // already works. The IGame functions behind a hidden option must still be
     // safe to call and do nothing, because settings and profiles may turn it on.
     virtual bool Supports(const std::string& /*optionKey*/) { return true; }
+    // Why an option Supports() refuses isn't there, in one short line for
+    // Settings > Not available here (docs/v2, REQ-UX-002).
+    virtual std::string WhyNot(const std::string& /*optionKey*/) { return "The game code it needs wasn't found in this game build"; }
 
     // Screen: the drawing functions are in Canvas, above.
     // Asks the player to type something. Returns false if they cancel.
@@ -273,6 +294,20 @@ public:
     // after the menu was built): one key and its new labels per call, asked
     // every frame until it returns false.
     virtual bool ChangedChoices(std::string& /*key*/, std::vector<std::string>& /*choices*/) { return false; }
+    // Search: names in the game's own lists that aren't menu rows (places,
+    // items, clothes...). PrepareSearch is called as the search box opens, so
+    // a game that reads them on its own thread can start.
+    struct Found {
+        std::string label;  // as shown, already in the menu's language
+        std::string help;
+        int kind = 0;       // the adapter's own
+        std::uint64_t id = 0;
+    };
+    virtual void PrepareSearch() {}
+    virtual std::vector<Found> FindInLists(const std::function<bool(const std::string&)>& /*matches*/, std::size_t /*most*/) {
+        return {};
+    }
+    virtual std::string UseFound(const Found& /*found*/) { return {}; }  // the notice to show, or nothing
     // A notice about something the game finished later than it was asked
     // (an action done on the game's own thread): one per call, asked every
     // frame until it returns false.
@@ -281,6 +316,10 @@ public:
     // Storage for the player's ViceX settings, as text.
     virtual std::string LoadSettings() = 0;
     virtual void SaveSettings(const std::string& text) = 0;
+    // Profile files in vicex\profiles, to share (REQ-UX-004). `name` is a plain
+    // file name the core makes ("profile-1.ini"); anything else is refused.
+    virtual bool ReadProfileFile(const std::string& /*name*/, std::string& /*text*/) { return false; }
+    virtual bool WriteProfileFile(const std::string& /*name*/, const std::string& /*text*/) { return false; }
 };
 
 }  // namespace vicex

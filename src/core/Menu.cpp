@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 #include "core/Holo.h"
@@ -29,7 +30,8 @@ constexpr float kIconSize = 0.014f;     // icon height
 constexpr float kToggleHeight = 0.016f;
 constexpr float kScrollbarWidth = 0.0016f;
 constexpr int kMaxVisibleRows = 12;
-constexpr int kMaxSearchResults = 40;
+constexpr int kMaxSearchResults = 40;  // rows, and again for the picks of lists
+constexpr int kMaxPicksPerList = 12;
 constexpr float kOpenSlide = 0.03f;      // how far the menu slides in when opening
 constexpr float kSubmenuSlide = 0.02f;   // how far a submenu list slides in
 constexpr float kSelectedIndent = 0.004f;
@@ -244,7 +246,7 @@ constexpr float kEdgeBar = 0.0023f;                 // the selection's bar on th
 constexpr int kBandLayers = 16;                     // the selection's gradient, in steps
 constexpr float kBandStep = 0.03f;                   // each step's opacity
 constexpr float kHelpScale = 0.285f;
-constexpr float kHelpLineHeight = 0.021f;
+constexpr float kHelpLineHeight = 0.0235f;          // two lines of help never touch the keys
 constexpr float kFooterPad = 0.0104f;               // 7.5 px
 constexpr float kKeyHeight = 0.0222f;               // a key cap, 16 px
 constexpr float kKeyPadX = 0.0039f;                 // 5 px
@@ -259,19 +261,19 @@ constexpr float kLogoGap = 0.29f;                   // between the mark and the 
 // One quiet indigo for the panel, steps of white and lavender over it for
 // the text. The section's color marks where you are: the line under the
 // header, and the selection's gradient and edge.
-constexpr Rgba kPanel{15, 18, 40, 236};  // a touch see-through, so the game shows faintly behind
+constexpr Rgba kPanel = brand::kObsidianPanel;  // a touch see-through, so the game shows faintly behind
 constexpr Rgba kHeaderFallback{24, 28, 62, 255};
 constexpr Rgba kSeparator{38, 42, 78, 255};
-constexpr Rgba kLabel{172, 180, 213, 255};          // options that aren't selected, so the selected one leads
+constexpr Rgba kLabel = brand::kObsidianLabel;      // options that aren't selected, so the selected one leads
 constexpr Rgba kHeading{238, 242, 255, 255};        // the page's name
 constexpr Rgba kChip{255, 255, 255, 15};            // the counter's capsule
 constexpr Rgba kLead{116, 124, 170, 255};           // section icons on rows that aren't selected
-constexpr Rgba kValue{146, 154, 192, 255};          // values on rows that aren't selected
-constexpr Rgba kArrow{82, 90, 132, 255};            // arrows on rows that aren't selected
+constexpr Rgba kValue = brand::kObsidianValue;      // values on rows that aren't selected
+constexpr Rgba kArrow = brand::kObsidianArrow;      // arrows on rows that aren't selected
 constexpr Rgba kSwitchOn{143, 134, 255, 255};       // brand violet, whatever the section
 constexpr Rgba kScrollThumb{91, 95, 168, 255};
 constexpr Rgba kCount{132, 140, 180, 255};
-constexpr Rgba kHelp{146, 157, 190, 255};
+constexpr Rgba kHelp = brand::kObsidianHelp;
 constexpr Rgba kKeyCap{255, 255, 255, 16};
 constexpr Rgba kKeyText{188, 196, 226, 255};
 constexpr Rgba kHint{100, 110, 148, 255};
@@ -288,11 +290,171 @@ constexpr KeyHint kKeyHints[] = {{"Enter", "Select"}, {"Backspace", "Back"}, {"F
 // The neon traces the X's outline once, clockwise from its top-left corner,
 // lighting up ahead and fading out behind; then a pause.
 constexpr double kNeonRunMs = 2200.0;
-constexpr double kNeonRestMs = 2000.0;
 constexpr int kNeonDots = 16;
 constexpr float kNeonTrail = 0.2f;  // the trail's length, as a share of the outline
 
 }  // namespace ob
+
+// ---------- Aurora ----------
+
+namespace au {
+
+// Layout, as fractions of the screen (sizes at 1280 x 720 in the comments).
+constexpr float kWidth = 0.27f;                     // 346 px
+constexpr float kRadius = 0.0194f;                  // the panel's corners, 14 px
+constexpr float kPadX = 0.0141f;                    // text inset, 18 px
+constexpr float kInsetX = 0.0047f;                  // the selection pill, 6 px from the panel's sides
+constexpr float kHeaderHeight = 0.075f;             // 54 px
+constexpr float kLogoCap = 0.025f;                  // the logo's capitals, 18 px
+constexpr float kAuroraHeight = 0.0035f;            // the sunset line, 2.5 px
+constexpr int kAuroraSteps = 24;
+constexpr float kTitleHeight = 0.0778f;             // path and page name, 56 px
+constexpr float kTitleOnlyHeight = 0.0639f;         // the main menu: no path, 46 px
+constexpr float kPathScale = 0.25f;
+constexpr float kTitleScale = 0.46f;
+constexpr float kRowHeight = 0.0472f;               // 34 px
+constexpr float kPillRadius = 0.0111f;              // 8 px
+constexpr float kPillBar = 0.0023f;                 // the pill's bar, 3 px
+constexpr float kTextScale = 0.36f;
+constexpr float kCountScale = 0.27f;
+constexpr float kChipScale = 0.25f;
+constexpr float kChipHeight = 0.0264f;              // 19 px
+constexpr float kChipPadX = 0.0063f;                // 8 px
+constexpr float kTileSize = 0.0333f;                // a section's tile, 24 px
+constexpr float kTileRadius = 0.0083f;              // 6 px
+constexpr float kTileIcon = 0.0208f;                // the icon in it, 15 px
+constexpr float kTileGap = 0.0094f;                 // from the tile to the name, 12 px
+constexpr float kToggleHeight = 0.0222f;            // 16 px
+constexpr float kCapsuleHeight = 0.0306f;           // a selected choice's capsule, 22 px
+constexpr float kHelpScale = 0.285f;
+constexpr float kHelpLineHeight = 0.0245f;
+constexpr float kFooterPad = 0.0125f;               // 9 px
+constexpr float kKeyHeight = 0.0236f;               // a key cap, 17 px
+constexpr float kKeyPadX = 0.0043f;
+constexpr float kKeyRadius = 0.0056f;
+constexpr float kKeyGap = 0.0035f;
+constexpr float kHintGap = 0.0117f;
+constexpr float kKeyScale = 0.235f;
+constexpr float kHintScale = 0.26f;
+
+constexpr Rgba kPanel{13, 14, 30, 238};
+constexpr Rgba kHeaderSheen{255, 255, 255, 10};     // the header, a touch lighter than the list
+constexpr Rgba kSeparator{40, 43, 76, 255};
+constexpr Rgba kLabel{182, 188, 220, 255};          // 4.5:1 and more over the panel
+constexpr Rgba kPath{128, 136, 178, 255};
+constexpr Rgba kCount{122, 130, 172, 255};
+constexpr Rgba kValue = brand::kObsidianValue;
+constexpr Rgba kArrow = brand::kObsidianArrow;
+constexpr Rgba kChip{255, 255, 255, 18};
+constexpr Rgba kCapsule{255, 255, 255, 20};
+constexpr Rgba kHelp = brand::kObsidianHelp;
+constexpr Rgba kKeyCap{255, 255, 255, 18};
+constexpr Rgba kKeyText{188, 196, 226, 255};
+constexpr Rgba kHint{104, 114, 152, 255};
+constexpr Rgba kWhite{255, 255, 255, 255};
+
+// The sunset line: pink, violet, cyan.
+constexpr Rgba kDusk[] = {{255, 94, 170, 255}, {143, 134, 255, 255}, {79, 227, 255, 255}};
+
+Rgba Dusk(float t) {
+    t = std::clamp(t, 0.0f, 1.0f) * 2.0f;
+    const int i = std::min(1, static_cast<int>(t));
+    return brand::Lerp(kDusk[i], kDusk[i + 1], t - static_cast<float>(i));
+}
+
+}  // namespace au
+
+// ---------- Sidebar ----------
+
+namespace sb {
+
+// Layout, as fractions of the screen (sizes at 1280 x 720 in the comments).
+constexpr float kSideWidth = 0.1172f;               // the sections, 150 px
+constexpr float kListWidth = 0.1984f;               // the options, 254 px
+constexpr float kWidth = kSideWidth + kListWidth;
+constexpr float kRadius = 0.025f;                   // the panel's corners, 18 px
+constexpr float kLogoMiddle = 0.044f;               // the logo's middle, 32 px down: it fills the sidebar's width
+constexpr float kLogoMargin = 0.0063f;              // from the sidebar's sides, 8 px
+constexpr float kSideTop = 0.0833f;                 // where the sections start, 60 px
+constexpr float kSideRow = 0.0444f;                 // 32 px
+constexpr float kHeading = 0.025f;                  // a group's heading, 18 px
+constexpr float kSidePill = 0.0063f;                // the pill, 8 px in from the sidebar's sides
+constexpr float kPillHeight = 0.0417f;              // 30 px
+constexpr float kPillRadius = 0.0111f;              // 8 px
+constexpr float kTileX = 0.0125f;                   // 16 px
+constexpr float kTile = 0.0278f;                    // a section's tile, 20 px
+constexpr float kTileRadius = 0.0069f;              // 5 px
+constexpr float kTileIcon = 0.0172f;
+constexpr float kSideLabelX = 0.0344f;              // 44 px
+constexpr float kSideScale = 0.31f;
+constexpr float kHeadingScale = 0.245f;
+constexpr float kPadX = 0.0141f;                    // the list's text inset, 18 px
+constexpr float kTitleBlock = 0.0889f;              // path and page name, 64 px
+constexpr float kTitleScale = 0.48f;
+constexpr float kPathScale = 0.24f;
+constexpr float kCountScale = 0.25f;
+constexpr float kRow = 0.05f;                       // 36 px
+constexpr float kGap = 0.0139f;                     // between two cards, 10 px
+constexpr float kCardX = 0.0078f;                   // a card, 10 px in from the list's sides
+constexpr float kCardRadius = 0.0153f;              // 11 px
+constexpr float kRowScale = 0.335f;
+constexpr float kValueScale = 0.31f;
+constexpr int kListRows = 11;                       // the list's room, in rows
+constexpr int kListGaps = 3;                        // and in gaps between cards
+constexpr float kToggleHeight = 0.0278f;            // 20 px
+constexpr float kCapsuleHeight = 0.0333f;           // 24 px
+constexpr float kDetailHeight = 0.1167f;            // the card about the selection, 84 px
+constexpr float kDetailTile = 0.0389f;              // 28 px
+constexpr float kDetailTitleScale = 0.335f;
+constexpr float kDetailScale = 0.255f;
+constexpr float kDetailLine = 0.0208f;              // 15 px
+constexpr float kKeysHeight = 0.0417f;              // 30 px
+constexpr float kKeyHeight = 0.0208f;               // 15 px
+constexpr float kKeyPadX = 0.0035f;
+constexpr float kKeyRadius = 0.0056f;
+constexpr float kKeyScale = 0.215f;
+constexpr float kHintScale = 0.235f;
+
+constexpr Rgba kPanel{13, 14, 22, 240};
+constexpr Rgba kSideFill{255, 255, 255, 7};
+constexpr Rgba kSeparator{255, 255, 255, 34};       // a line of light, brightest in the middle
+constexpr Rgba kCard{255, 255, 255, 11};
+// Light: the panel's depth. All of it is still while nothing moves, so a menu
+// left open is drawn once (the overlay skips frames that are the same).
+constexpr Rgba kShadow{0, 0, 0, 165};               // under the panel
+constexpr float kShadowSpread = 0.034f;             // how far past the panel, 37 px
+constexpr Rgba kSheen{255, 255, 255, 20};           // light from above on the glass, half the accent
+constexpr Rgba kRim{255, 255, 255, 58};             // the top edge catching it
+constexpr Rgba kCardEdge{255, 255, 255, 22};        // a card's lit top edge
+constexpr Rgba kEdge{255, 255, 255, 24};            // the panel's outline, so it stands out on dark scenes
+constexpr Rgba kGloss{255, 255, 255, 105};          // on a tile's upper half
+constexpr float kMarker = 0.0021f;                  // the selection's bar of accent, 3 px
+constexpr Rgba kHair{255, 255, 255, 16};
+constexpr Rgba kText{242, 242, 247, 255};
+constexpr Rgba kSideText{200, 202, 214, 255};       // sections that aren't open
+constexpr Rgba kDim{220, 222, 232, 200};            // the list while the sidebar has the focus
+constexpr Rgba kSub{150, 152, 166, 255};
+constexpr Rgba kTer{112, 114, 130, 255};            // 3:1 and more over the panel
+constexpr Rgba kHeadingText{132, 134, 150, 255};
+constexpr Rgba kOn{52, 199, 123, 255};              // "On" in the card
+constexpr Rgba kInactivePill{255, 255, 255, 24};    // the open section while the list has the focus
+constexpr Rgba kCapsule{255, 255, 255, 22};
+constexpr Rgba kKeyCap{255, 255, 255, 18};
+constexpr Rgba kKeyText{205, 206, 216, 255};
+constexpr Rgba kWhite{255, 255, 255, 255};
+
+// Rows in one card share a kind: pages to open, things to switch or pick, and actions.
+int Kind(const MenuItem& item) {
+    switch (item.type) {
+        case ItemType::Submenu: return 0;
+        case ItemType::Toggle:
+        case ItemType::Choice: return 1;
+        case ItemType::Action: return 2;
+    }
+    return 2;
+}
+
+}  // namespace sb
 
 // A rounded box: three rectangles and four quarter discs that never overlap,
 // so it stays even when see-through. r is in screen heights.
@@ -324,6 +486,66 @@ void DrawFadedLine(Canvas& game, float x, float y, float w, float h, Rgba color,
     }
 }
 
+// ---------- Light ----------
+// Built from Icon::Fade*, Soft*, Disc and Line, which the overlay colors as it
+// blends them: a light that follows the animated accent costs no more than
+// a white one, and only the pixels it covers.
+
+// A round glow centered on (cx, cy), w by h in screen heights.
+void DrawGlow(Canvas& game, float cx, float cy, float w, float h, Rgba color, float aspect) {
+    if (color.a == 0) return;
+    game.DrawIcon(Icon::Disc, cx - w / aspect / 2.0f, cy - h / 2.0f, w / aspect, h, color);
+}
+
+// A soft halo around a rounded box (a shadow in black, a glow in a color):
+// eight pieces around the box's inside edge and none over its middle, which
+// the box covers. `spread`: how far past the box it reaches, in screen heights.
+void DrawHalo(Canvas& game, float x, float y, float w, float h, float r, float spread, Rgba color, float aspect) {
+    if (color.a == 0) return;
+    const float rx = r / aspect;
+    const float ix = x + rx, iy = y + r, iw = w - 2.0f * rx, ih = h - 2.0f * r;
+    const float ey = r + spread, ex = ey / aspect;
+    if (iw > 0.0f) {
+        game.DrawIcon(Icon::FadeUp, ix, iy - ey, iw, ey, color);
+        game.DrawIcon(Icon::FadeDown, ix, iy + ih, iw, ey, color);
+    }
+    if (ih > 0.0f) {
+        game.DrawIcon(Icon::FadeLeft, ix - ex, iy, ex, ih, color);
+        game.DrawIcon(Icon::FadeRight, ix + iw, iy, ex, ih, color);
+    }
+    game.DrawIcon(Icon::SoftTopLeft, ix - ex, iy - ey, ex, ey, color);
+    game.DrawIcon(Icon::SoftTopRight, ix + iw, iy - ey, ex, ey, color);
+    game.DrawIcon(Icon::SoftBottomLeft, ix - ex, iy + ih, ex, ey, color);
+    game.DrawIcon(Icon::SoftBottomRight, ix + iw, iy + ih, ex, ey, color);
+}
+
+// Light from above on a rounded box: even along its rounded top, then fading
+// out over `depth` below it.
+void DrawSheen(Canvas& game, float x, float y, float w, float r, float depth, Rgba color, float aspect) {
+    if (color.a == 0) return;
+    const float rx = r / aspect;
+    game.DrawBox(x + rx, y, w - 2.0f * rx, r, color);
+    game.DrawIcon(Icon::CornerTopLeft, x, y, rx, r, color);
+    game.DrawIcon(Icon::CornerTopRight, x + w - rx, y, rx, r, color);
+    game.DrawIcon(Icon::FadeDown, x, y + r, w, depth, color);
+}
+
+// Light on a rounded box's left end, fading out over `reach` to the right.
+void DrawLitLeft(Canvas& game, float x, float y, float h, float r, float reach, Rgba color, float aspect) {
+    if (color.a == 0) return;
+    const float rx = r / aspect;
+    game.DrawBox(x, y + r, rx, h - 2.0f * r, color);
+    game.DrawIcon(Icon::CornerTopLeft, x, y, rx, r, color);
+    game.DrawIcon(Icon::CornerBottomLeft, x, y + h - r, rx, r, color);
+    game.DrawIcon(Icon::FadeRight, x + rx, y, reach, h, color);
+}
+
+// The selection's marker: a short bar of the accent, glowing, centered on cy.
+void DrawMarker(Canvas& game, float x, float cy, float h, Rgba color, float aspect) {
+    DrawGlow(game, x + sb::kMarker / 2.0f, cy, 0.022f, h * 1.9f, Fade(color, color.a / 255.0f * 0.55f), aspect);
+    DrawRoundedBox(game, x, cy - h / 2.0f, sb::kMarker, h, sb::kMarker * aspect / 2.0f, color, aspect);
+}
+
 // A switch: a filled track, brand violet when on, and a white knob.
 void DrawObsidianToggle(Canvas& game, float right, float rowY, float knob, float alpha, float aspect) {
     const float height = kToggleHeight;
@@ -343,7 +565,11 @@ void DrawObsidianToggle(Canvas& game, float right, float rowY, float knob, float
 // The neon: dots of light that trace the X's outline, brightest at the head.
 // The wordmark image sits at sx, sy with size sw, sh. Lengths are measured in
 // screen heights, so the light moves at the same speed on every edge.
-void DrawNeon(Canvas& game, float sx, float sy, float sw, float sh, double nowMs, float alpha, float aspect) {
+// `sinceMs`: time since the menu opened. The light goes round once, then
+// stays off, so a menu left open draws the same frame again and again (the
+// overlay then skips it: no work, no lost frames in the game).
+void DrawNeon(Canvas& game, float sx, float sy, float sw, float sh, double sinceMs, float alpha, float aspect) {
+    if (sinceMs < 0.0 || sinceMs >= ob::kNeonRunMs) return;
     constexpr int n = logo::kOutlineCorners;
     float px[n];
     float py[n];
@@ -359,7 +585,7 @@ void DrawNeon(Canvas& game, float sx, float sy, float sw, float sh, double nowMs
         perimeter += edge[i];
     }
     const float trail = perimeter * ob::kNeonTrail;
-    const double cycle = std::fmod(nowMs, ob::kNeonRunMs + ob::kNeonRestMs);
+    const double cycle = sinceMs;
     // The head goes once around (0 to the perimeter), then on until its tail has left too.
     const float head = static_cast<float>(cycle / ob::kNeonRunMs) * (perimeter + trail);
     const float stroke = logo::kStroke * sh;
@@ -537,46 +763,78 @@ const MenuItem* Menu::SelectedItem() const {
 
 // ---------- Search ----------
 
-int Menu::ShowSearchResults(const std::string& query, double nowMs) {
+std::function<bool(const std::string&)> Menu::Matcher(const std::string& query) {
+    std::vector<std::string> words;
+    std::string word;
+    for (char c : Lower(Trim(query)) + " ") {
+        if (c != ' ') {
+            word += c;
+        } else if (!word.empty()) {
+            words.push_back(std::move(word));
+            word.clear();
+        }
+    }
+    return [words](const std::string& name) {
+        if (words.empty()) return false;
+        const std::string text = Lower(name);
+        return std::all_of(words.begin(), words.end(), [&](const std::string& w) { return text.find(w) != std::string::npos; });
+    };
+}
+
+int Menu::ShowSearchResults(const std::string& query, double nowMs, std::vector<MenuItem> more) {
     if (searchPage_ < 0 || searchPage_ >= static_cast<int>(pages_.size())) return 0;
     const std::string shown = Trim(query);
-    const std::string needle = Lower(shown);
-    Page& results = pages_[static_cast<std::size_t>(searchPage_)];
-    results.items.clear();
-    results.title = "Search: " + (shown.size() > 16 ? shown.substr(0, 16) + "..." : shown);
-
-    int found = 0;
-    for (std::size_t p = 0; p < pages_.size() && !needle.empty() && found < kMaxSearchResults; ++p) {
+    const auto has = Matcher(shown);
+    // The English name or the one shown in the menu's language.
+    const auto matches = [&](const std::string& name) { return has(name) || has(lang::Tr(name)); };
+    std::vector<MenuItem> rows, picks;
+    for (std::size_t p = 0; p < pages_.size(); ++p) {
         if (IsDynamicPage(static_cast<int>(p))) continue;
         for (const MenuItem& item : pages_[p].items) {
             if (!item.searchable) continue;
-            // The English name or the one shown in the menu's language.
-            bool match = Lower(item.label).find(needle) != std::string::npos ||
-                         Lower(lang::Tr(item.label)).find(needle) != std::string::npos;
-            int matchingOption = -1;
-            if (!match && item.type == ItemType::Choice) {
-                for (std::size_t o = 0; o < item.options.size(); ++o) {
-                    if (Lower(item.options[o]).find(needle) != std::string::npos ||
-                        Lower(lang::Tr(item.options[o])).find(needle) != std::string::npos) {
-                        matchingOption = static_cast<int>(o);
-                        break;
-                    }
-                }
-            }
-            if (!match && matchingOption < 0) continue;
-
-            // Pre-pick the option that matched, like "Adder" in the Super row. Only
-            // for choices that don't change the game when moved, so nothing happens
-            // until the player presses Select.
-            if (matchingOption >= 0 && item.index != nullptr && !item.onChange) {
-                *item.index = matchingOption;
-            }
             // A copy shares the original's callbacks and values, so it behaves the same.
-            results.items.push_back(item);
-            if (++found >= kMaxSearchResults) break;
+            if (matches(item.label)) {
+                if (static_cast<int>(rows.size()) < kMaxSearchResults) rows.push_back(item);
+                continue;
+            }
+            if (item.type != ItemType::Choice) continue;
+            int mine = 0;
+            for (std::size_t o = 0; o < item.options.size(); ++o) {
+                if (static_cast<int>(picks.size()) >= kMaxSearchResults || mine >= kMaxPicksPerList) break;
+                const std::string row = lang::Tr(item.label) + ": " + lang::Tr(item.options[o]);
+                if (!matches(item.options[o]) && !has(row)) continue;
+                ++mine;
+                // A list that changes the game as it moves, or with nothing to
+                // run, is shown as it is, once.
+                if (item.onChange || !item.onSelect || item.index == nullptr) {
+                    picks.push_back(item);
+                    break;
+                }
+                // Like "Weather: Rain": the pick and Select, in one row.
+                MenuItem pick;
+                pick.type = ItemType::Action;
+                pick.label = row;
+                pick.key = item.key;
+                pick.help = item.help;
+                pick.onSelect = [this, key = item.key, o, name = item.options[o]] {
+                    // The list may have been read again since.
+                    const MenuItem* found = FindItem(key);
+                    if (found == nullptr || o >= found->options.size() || found->options[o] != name) return;
+                    const auto run = found->onSelect;
+                    *found->index = static_cast<int>(o);
+                    if (run) run();
+                };
+                picks.push_back(std::move(pick));
+            }
         }
     }
-
+    Page& results = pages_[static_cast<std::size_t>(searchPage_)];
+    results.title = "Search: " + (shown.size() > 16 ? shown.substr(0, 16) + "..." : shown);
+    results.items = std::move(rows);
+    for (auto* list : {&picks, &more}) {
+        results.items.insert(results.items.end(), std::make_move_iterator(list->begin()), std::make_move_iterator(list->end()));
+    }
+    const int found = static_cast<int>(results.items.size());
     if (found == 0) {
         MenuItem none;
         none.label = "No matches";
@@ -648,8 +906,23 @@ void Menu::Remember(const std::string& key) {
 }
 
 bool Menu::UseFavorite(std::size_t n, double nowMs) {
-    if (n >= favorites_.size()) return false;
-    const MenuItem* found = FindItem(favorites_[n]);
+    return n < favorites_.size() && UseOption(favorites_[n], nowMs);
+}
+
+std::string Menu::LabelOf(const std::string& key) const {
+    const MenuItem* item = FindItem(key);
+    return item != nullptr ? item->label : std::string();
+}
+
+bool Menu::CanUseOption(const std::string& key) const {
+    const MenuItem* item = FindItem(key);
+    if (item == nullptr || !item->searchable) return false;
+    if (item->type == ItemType::Toggle) return item->value != nullptr;
+    return item->type != ItemType::Submenu && item->onSelect != nullptr;
+}
+
+bool Menu::UseOption(const std::string& key, double nowMs) {
+    const MenuItem* found = FindItem(key);
     if (found == nullptr) return false;
     // A copy: a callback may rebuild the page the item lives on.
     const MenuItem item = *found;
@@ -724,10 +997,21 @@ void Menu::HandleAction(Action action, double nowMs) {
     if (!open_ || pages_.empty()) return;
 
     switch (action) {
+        case Action::Shortcut: break;  // the trainer's (Trainer::OnAction)
         case Action::Up: Move(-1, nowMs); break;
         case Action::Down: Move(1, nowMs); break;
-        case Action::Left: Change(-1); break;
-        case Action::Right: Change(1); break;
+        case Action::Left:
+        case Action::Right: {
+            // Sidebar: right opens what a row leads to and left goes back; choices still change.
+            const MenuItem* item = SelectedItem();
+            if (look == MenuLook::Sidebar && (item == nullptr || item->type != ItemType::Choice)) {
+                if (action == Action::Right && item != nullptr && item->type == ItemType::Submenu) Select(nowMs);
+                if (action == Action::Left && stack_.size() > 1) Back(nowMs);
+                break;
+            }
+            Change(action == Action::Left ? -1 : 1);
+            break;
+        }
         case Action::Select: Select(nowMs); break;
         case Action::Back: Back(nowMs); break;
         case Action::Favorite: ToggleFavorite(nowMs); break;
@@ -735,9 +1019,10 @@ void Menu::HandleAction(Action action, double nowMs) {
     }
 }
 
-void Menu::Notify(const std::string& text, double nowMs) {
+void Menu::Notify(const std::string& text, double nowMs, double durationMs) {
     toast_ = text;
     toastStartMs_ = nowMs;
+    toastMs_ = durationMs > 0 ? durationMs : static_cast<double>(brand::kToastMs);
     announcements_.push_back(text);
 }
 
@@ -770,7 +1055,8 @@ void Menu::AnnounceSelection(const std::string& prefix) {
 
 void Menu::SetOpen(bool open, double nowMs) {
     open_ = open;
-    openAnim_.SetTarget(open ? 1.0f : 0.0f, nowMs, brand::kOpenMs);
+    if (open) openedAtMs_ = nowMs;
+    openAnim_.SetTarget(open ? 1.0f : 0.0f, nowMs, reduceMotion ? 0 : brand::kOpenMs);
     if (sound) sound(open ? UiSound::Select : UiSound::Back);
     if (open) {
         AnnounceSelection("ViceX menu, " + CurrentPage().title + ". ");
@@ -806,7 +1092,7 @@ void Menu::Move(int delta, double nowMs) {
     if (wrapped) {
         highlight_.Snap(static_cast<float>(level.selected));
     } else {
-        highlight_.SetTarget(static_cast<float>(level.selected), nowMs, brand::kHighlightSlideMs);
+        highlight_.SetTarget(static_cast<float>(level.selected), nowMs, reduceMotion ? 0 : brand::kHighlightSlideMs);
     }
     AnnounceSelection();
 }
@@ -904,13 +1190,13 @@ void Menu::Back(double nowMs) {
 
 void Menu::StartSlide(int direction, double nowMs) {
     slideDirection_ = direction;
-    slide_.Snap(1.0f);
-    slide_.SetTarget(0.0f, nowMs, brand::kSubmenuSlideMs);
+    slide_.Snap(reduceMotion ? 0.0f : 1.0f);
+    slide_.SetTarget(0.0f, nowMs, reduceMotion ? 0 : brand::kSubmenuSlideMs);
 }
 
 brand::Rgba Menu::TargetAccent(double nowMs) const {
     if (chase) {
-        const bool red = static_cast<long long>(nowMs / brand::kChaseFlashMs) % 2 == 0;
+        const bool red = reduceMotion || static_cast<long long>(nowMs / brand::kChaseFlashMs) % 2 == 0;
         return red ? brand::kChaseRed : brand::kChaseBlue;
     }
     if (accentMode == AccentMode::Fixed) return fixedAccent;
@@ -956,7 +1242,7 @@ void Menu::Draw(IGame& game, double nowMs) {
     openAnim_.Update(nowMs);
     highlight_.Update(nowMs);
     slide_.Update(nowMs);
-    accent_.SetTarget(TargetAccent(nowMs), nowMs, chase ? brand::kChaseFadeMs : brand::kColorFadeMs);
+    accent_.SetTarget(TargetAccent(nowMs), nowMs, reduceMotion ? 0 : chase ? brand::kChaseFadeMs : brand::kColorFadeMs);
     accent_.Update(nowMs);
 
     // Laid out at full size on a 16:9 screen, then scaled around the menu's
@@ -965,14 +1251,17 @@ void Menu::Draw(IGame& game, double nowMs) {
     // the screen's height, so the rows keep the room it needs.
     const float screenAspect = game.AspectRatio();
     float xScale = screenAspect > 0.1f ? kLayoutAspect / screenAspect : 1.0f;
-    const float widest = std::max(ob::kWidth, kWidth) * std::max(scale, 0.1f);
+    const float widest = std::max({ob::kWidth, au::kWidth, sb::kWidth, kWidth}) * std::max(scale, 0.1f);
     xScale = std::clamp(xScale, 0.2f, (1.0f - 2.0f * kX) / widest);  // never wider than the screen
     ScaledCanvas canvas(game, rightSide ? 1.0f - kX : kX, kY, scale, xScale);
     const float aspect = canvas.AspectRatio();
     float bottom = kY;  // where the notification goes
     if (IsVisible() && !pages_.empty()) {
         if (open_) game.BlockGameInputThisFrame();
-        bottom = look == MenuLook::Obsidian ? DrawObsidian(canvas, nowMs, aspect) : DrawHologram(canvas, nowMs, aspect);
+        bottom = look == MenuLook::Sidebar    ? DrawSidebar(canvas, nowMs, aspect)
+                 : look == MenuLook::Aurora   ? DrawAurora(canvas, nowMs, aspect)
+                 : look == MenuLook::Obsidian ? DrawObsidian(canvas, nowMs, aspect)
+                                              : DrawHologram(canvas, nowMs, aspect);
     }
     DrawToast(canvas, nowMs, bottom, aspect);
 
@@ -992,7 +1281,7 @@ int Menu::PrepareRows(double nowMs) {
     Page& page = CurrentPage();
     for (auto& item : page.items) {
         if (item.type == ItemType::Toggle && item.value != nullptr) {
-            item.knob.SetTarget(*item.value ? 1.0f : 0.0f, nowMs, brand::kToggleMs);
+            item.knob.SetTarget(*item.value ? 1.0f : 0.0f, nowMs, reduceMotion ? 0 : brand::kToggleMs);
             item.knob.Update(nowMs);
         }
     }
@@ -1176,7 +1465,7 @@ float Menu::DrawHologram(Canvas& game, double nowMs, float aspect) {
 
     // Scanlines and a passing band of light over the panel, then the
     // glowing edge and the corner marks around the whole menu.
-    holo::DrawScan(game, style, x, panelTop, kWidth, panelHeight, alpha, nowMs);
+    holo::DrawScan(game, style, x, panelTop, kWidth, panelHeight, alpha, nowMs - openedAtMs_);
     const float menuHeight = (y + listHeight + helpHeight) - kY;
     holo::DrawFrame(game, style, x, kY, kWidth, menuHeight, alpha, aspect);
     holo::DrawBrackets(game, style, x, kY, kWidth, menuHeight, accent, alpha, aspect);
@@ -1235,7 +1524,7 @@ float Menu::DrawObsidian(Canvas& game, double nowMs, float aspect) {
         game.DrawIcon(Icon::WordVice, wordX, wordY, wordW, wordH, Fade(brand::kText, alpha));
         game.DrawIcon(Icon::WordXUnder, wordX, wordY, wordW, wordH, Fade(brand::kLilac, alpha));
         game.DrawIcon(Icon::WordXOver, wordX, wordY, wordW, wordH, Fade(brand::kAccent, alpha));
-        if (neon) DrawNeon(game, wordX, wordY, wordW, wordH, nowMs, alpha, aspect);
+        if (neon) DrawNeon(game, wordX, wordY, wordW, wordH, nowMs - openedAtMs_, alpha, aspect);
     } else {
         game.DrawLabel("ViceX", x + ob::kWidth / 2.0f, capTop, 0.8f, Fade(brand::kText, alpha), TextAlign::Center, x + ob::kWidth);
     }
@@ -1389,7 +1678,7 @@ float Menu::DrawObsidian(Canvas& game, double nowMs, float aspect) {
                                Fade(ob::kHelp, listAlpha), TextAlign::Left, textRight);
             }
         }
-        const float keyY = lineY + ob::kHelpLineHeight * kHelpLines + ob::kFooterPad * 0.2f;
+        const float keyY = lineY + ob::kHelpLineHeight * kHelpLines + ob::kFooterPad * 0.4f;
         const float keyTextY = keyY + (ob::kKeyHeight - ob::kKeyScale * kTextHeightPerScale) / 2.0f;
         const float hintTextY = keyY + (ob::kKeyHeight - ob::kHintScale * kTextHeightPerScale) / 2.0f;
         float keyX = x + ob::kPadX;
@@ -1410,20 +1699,763 @@ float Menu::DrawObsidian(Canvas& game, double nowMs, float aspect) {
     return kY + headerHeight + bodyHeight;
 }
 
+int Menu::TargetCount(const MenuItem& item) const {
+    if (item.type != ItemType::Submenu || item.target < 0 || item.target >= PageCount()) return -1;
+    if (item.target == favoritesPage_) return static_cast<int>(favorites_.size());
+    if (item.target == recentPage_) return static_cast<int>(recent_.size());
+    if (item.target == searchPage_) return -1;
+    return static_cast<int>(GetPage(item.target).items.size());
+}
+
+float Menu::DrawAurora(Canvas& game, double nowMs, float aspect) {
+    const float open = openAnim_.Value();
+    const float alpha = open;
+    const float baseX = rightSide ? 1.0f - kX - au::kWidth : kX;
+    const float x = baseX + (rightSide ? 1.0f : -1.0f) * (1.0f - open) * kOpenSlide;
+    const Rgba accent = accent_.Value();
+    const float w = au::kWidth;
+    float y = kY;
+
+    Page& page = CurrentPage();
+    const int count = static_cast<int>(page.items.size());
+    const int selected = stack_.back().selected;
+    const int visible = PrepareRows(nowMs);
+    const bool scrolls = count > visible;
+
+    // Where you are: the pages above this one, as a path.
+    std::string path;
+    for (std::size_t level = 0; level + 1 < stack_.size(); ++level) {
+        if (!path.empty()) path += "  \xE2\x80\xBA  ";  // U+203A
+        path += lang::Tr(GetPage(stack_[level].page).title);
+    }
+    const float titleHeight = path.empty() ? au::kTitleOnlyHeight : au::kTitleHeight;
+    const float listHeight = static_cast<float>(visible) * au::kRowHeight;
+    const float footerHeight = showHelp ? au::kFooterPad * 2.5f + au::kHelpLineHeight * kHelpLines + au::kKeyHeight
+                                        : au::kFooterPad;
+    const float height = au::kHeaderHeight + au::kAuroraHeight + titleHeight + listHeight + footerHeight;
+
+    // The panel, rounded all round, and its header a touch lighter.
+    DrawRoundedBox(game, x, y, w, height, au::kRadius, Fade(au::kPanel, alpha), aspect);
+    DrawRoundedBox(game, x, y, w, au::kHeaderHeight, au::kRadius, Fade(au::kHeaderSheen, alpha), aspect, true, false);
+
+    // Header: the logo on the left, the position on the right.
+    const float cap = au::kLogoCap;
+    const float capTop = y + (au::kHeaderHeight - cap) / 2.0f;
+    float logoRight = x + au::kPadX;
+    if (game.HasIcon(Icon::Mark) && game.HasIcon(Icon::WordVice)) {
+        const float markW = cap * logo::kMarkAspect / aspect;
+        const float wordH = cap / logo::kCapHeight;
+        const float wordW = wordH * logo::kWordAspect / aspect;
+        const float gap = cap * ob::kLogoGap / aspect;
+        const float left = x + au::kPadX;
+        const float wordX = left + markW + gap;
+        const float wordY = capTop - logo::kCapTop * wordH;
+        game.DrawIcon(Icon::Mark, left, capTop, markW, cap, Fade(au::kWhite, alpha));
+        game.DrawIcon(Icon::WordVice, wordX, wordY, wordW, wordH, Fade(brand::kText, alpha));
+        game.DrawIcon(Icon::WordXUnder, wordX, wordY, wordW, wordH, Fade(brand::kLilac, alpha));
+        game.DrawIcon(Icon::WordXOver, wordX, wordY, wordW, wordH, Fade(brand::kAccent, alpha));
+        if (neon) DrawNeon(game, wordX, wordY, wordW, wordH, nowMs - openedAtMs_, alpha, aspect);
+        logoRight = wordX + wordW;
+    } else {
+        game.DrawLabel("ViceX", x + au::kPadX, capTop - 0.006f, 0.5f, Fade(brand::kText, alpha), TextAlign::Left, x + w / 2.0f);
+        logoRight = x + w / 2.0f;
+    }
+    if (count > 0) {
+        const std::string position = std::to_string(selected + 1) + " / " + std::to_string(count);
+        const float chipWidth = game.MeasureLabel(position, au::kChipScale) + 2.0f * au::kChipPadX;
+        const float chipX = std::max(logoRight + 0.004f, x + w - au::kPadX - chipWidth);
+        const float chipY = y + (au::kHeaderHeight - au::kChipHeight) / 2.0f;
+        DrawRoundedBox(game, chipX, chipY, chipWidth, au::kChipHeight, au::kChipHeight / 2.0f, Fade(au::kChip, alpha), aspect);
+        game.DrawLabel(position, chipX + chipWidth / 2.0f, chipY + (au::kChipHeight - au::kChipScale * kTextHeightPerScale) / 2.0f,
+                       au::kChipScale, Fade(au::kCount, alpha), TextAlign::Center, chipX + chipWidth);
+    }
+    y += au::kHeaderHeight;
+
+    // The sunset line, edge to edge; red and blue while police chase.
+    const float stepW = w / static_cast<float>(au::kAuroraSteps);
+    for (int i = 0; i < au::kAuroraSteps; ++i) {
+        const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(au::kAuroraSteps);
+        const Rgba color = chase ? accent : au::Dusk(t);
+        game.DrawBox(x + stepW * static_cast<float>(i), y, stepW + 0.0005f, au::kAuroraHeight, Fade(color, alpha));
+    }
+    y += au::kAuroraHeight;
+
+    // Path and page name.
+    const float slide = slide_.Value();
+    const float listAlpha = alpha * (1.0f - slide);
+    const float listX = x + slide * kSubmenuSlide * static_cast<float>(slideDirection_);
+    const std::string title = lang::Tr(page.title);
+    if (path.empty()) {
+        game.DrawLabel(title, x + au::kPadX, y + (titleHeight - au::kTitleScale * kTextHeightPerScale) / 2.0f,
+                       au::kTitleScale, Fade(au::kWhite, alpha), TextAlign::Left, x + w - au::kPadX);
+    } else {
+        const float pathY = y + 0.0125f;
+        game.DrawLabel(FitText(game, path, au::kPathScale, w - 2.0f * au::kPadX), x + au::kPadX, pathY, au::kPathScale,
+                       Fade(au::kPath, alpha), TextAlign::Left, x + w - au::kPadX);
+        game.DrawLabel(title, x + au::kPadX, pathY + 0.021f, au::kTitleScale, Fade(au::kWhite, alpha), TextAlign::Left,
+                       x + w - au::kPadX);
+    }
+    y += titleHeight;
+
+    // Selection: a rounded pill in the section's color, with a short bar, sliding with the highlight.
+    if (visible > 0) {
+        const float row = std::clamp(highlight_.Value() - static_cast<float>(scrollTop_), 0.0f,
+                                     static_cast<float>(visible - 1));
+        const float pillX = x + au::kInsetX;
+        const float pillW = w - 2.0f * au::kInsetX - (scrolls ? 0.004f : 0.0f);
+        const float pillY = y + row * au::kRowHeight + 0.0014f;
+        const float pillH = au::kRowHeight - 0.0028f;
+        DrawRoundedBox(game, pillX, pillY, pillW, pillH, au::kPillRadius, Fade(accent, alpha * 0.26f), aspect);
+        DrawRoundedBox(game, pillX + 0.0016f, pillY + pillH * 0.28f, au::kPillBar, pillH * 0.44f, au::kPillBar * aspect / 2.0f,
+                       Fade(brand::Lerp(accent, au::kWhite, 0.25f), alpha), aspect);
+    }
+
+    // Pages whose options have icons (the main menu) show them in tiles of the section's color.
+    bool pageHasIcons = false;
+    for (const auto& item : page.items) pageHasIcons = pageHasIcons || (item.lead != Icon::None && game.HasIcon(item.lead));
+    const float tileW = au::kTileSize / aspect;
+    const float right = listX + w - au::kPadX - (scrolls ? 0.004f : 0.0f);
+    for (int row = 0; row < visible; ++row) {
+        const int i = scrollTop_ + row;
+        const MenuItem& item = page.items[static_cast<std::size_t>(i)];
+        const std::string label = lang::Tr(item.label);
+        const float rowY = y + static_cast<float>(row) * au::kRowHeight;
+        const float nearness = std::max(0.0f, 1.0f - std::fabs(highlight_.Value() - static_cast<float>(i)));
+        const bool isSelected = i == selected;
+        const Rgba textColor = Fade(brand::Lerp(au::kLabel, au::kWhite, nearness), listAlpha);
+        const Rgba arrowColor = Fade(brand::Lerp(au::kArrow, au::kWhite, nearness * 0.85f), listAlpha);
+        const float textY = rowY + (au::kRowHeight - au::kTextScale * kTextHeightPerScale) / 2.0f;
+        const float labelX = listX + au::kPadX + (pageHasIcons ? tileW + au::kTileGap : 0.0f);
+        if (pageHasIcons && item.lead != Icon::None) {
+            const Rgba section = item.type == ItemType::Submenu && item.target >= 0 && item.target < PageCount()
+                                     ? GetPage(item.target).accent
+                                     : accent;
+            const float tileY = rowY + (au::kRowHeight - au::kTileSize) / 2.0f;
+            DrawRoundedBox(game, listX + au::kPadX, tileY, tileW, au::kTileSize, au::kTileRadius,
+                           Fade(section, listAlpha * (0.2f + 0.14f * nearness)), aspect);
+            const float iconW = au::kTileIcon / aspect;
+            game.DrawIcon(item.lead, listX + au::kPadX + (tileW - iconW) / 2.0f, tileY + (au::kTileSize - au::kTileIcon) / 2.0f,
+                          iconW, au::kTileIcon, Fade(brand::Lerp(section, au::kWhite, 0.3f + 0.4f * nearness), listAlpha));
+        }
+
+        // What the row shows on its right comes first: its name ends before it.
+        const bool rowIcon = item.icon != Icon::None && !(pageHasIcons && item.icon == item.lead);
+        const float arrowWidth = kIconSize / aspect;
+        const float gap = 0.003f;
+        std::string value;
+        std::string countText;
+        float rightWidth = 0.0f;
+        switch (item.type) {
+            case ItemType::Submenu: {
+                const int options = TargetCount(item);
+                if (options > 0) countText = std::to_string(options);
+                rightWidth = arrowWidth + (countText.empty() ? 0.0f : game.MeasureLabel(countText, au::kCountScale) + 0.005f);
+                break;
+            }
+            case ItemType::Action:
+                if (rowIcon) rightWidth = arrowWidth;
+                break;
+            case ItemType::Choice:
+                if (item.index != nullptr && !item.options.empty()) {
+                    const int option = std::clamp(*item.index, 0, static_cast<int>(item.options.size()) - 1);
+                    const float arrows = isSelected ? 2.0f * (arrowWidth + gap) + 0.008f : 0.0f;
+                    value = FitText(game, lang::Tr(item.options[static_cast<std::size_t>(option)]), au::kTextScale,
+                                    (right - labelX) * kValueShare - arrows);
+                    rightWidth = game.MeasureLabel(value, au::kTextScale) + arrows;
+                }
+                break;
+            case ItemType::Toggle:
+                rightWidth = 2.0f * au::kToggleHeight / aspect;
+                break;
+        }
+        const bool favorite = IsFavorite(item.key);
+        const float starRoom = favorite ? kStarSize / aspect + 0.004f : 0.0f;
+        const float labelRight =
+            std::max(labelX, right - rightWidth - (rightWidth > 0.0f ? kLabelGap : 0.0f) - starRoom);
+        game.DrawLabel(label, labelX, textY, au::kTextScale, textColor, TextAlign::Left, labelRight);
+        if (favorite) {
+            const float starX = std::min(labelX + game.MeasureLabel(label, au::kTextScale), labelRight) + 0.004f;
+            game.DrawIcon(Icon::Star, starX, rowY + (au::kRowHeight - kStarSize) / 2.0f, kStarSize / aspect, kStarSize,
+                          Fade(brand::kFavorites, listAlpha));
+        }
+
+        switch (item.type) {
+            case ItemType::Submenu:
+                DrawRowIcon(game, Icon::Chevron, right, rowY, arrowColor, aspect, au::kRowHeight);
+                if (!countText.empty()) {
+                    const float countRight = right - arrowWidth - 0.005f;
+                    game.DrawLabel(countText, countRight, rowY + (au::kRowHeight - au::kCountScale * kTextHeightPerScale) / 2.0f,
+                                   au::kCountScale, Fade(brand::Lerp(au::kCount, au::kWhite, nearness * 0.6f), listAlpha),
+                                   TextAlign::Right, countRight);
+                }
+                break;
+            case ItemType::Action:
+                if (rowIcon) DrawRowIcon(game, item.icon, right, rowY, arrowColor, aspect, au::kRowHeight);
+                break;
+            case ItemType::Choice: {
+                if (value.empty()) break;
+                const Rgba valueColor = Fade(brand::Lerp(au::kValue, au::kWhite, nearness), listAlpha);
+                if (!isSelected) {
+                    game.DrawLabel(value, right, textY, au::kTextScale, valueColor, TextAlign::Right, right);
+                    break;
+                }
+                // Selected: "< value >" in a capsule.
+                const float valueWidth = game.MeasureLabel(value, au::kTextScale);
+                const float capsuleW = valueWidth + 2.0f * (arrowWidth + gap) + 0.008f;
+                const float capsuleX = right - capsuleW + 0.004f;
+                DrawRoundedBox(game, capsuleX, rowY + (au::kRowHeight - au::kCapsuleHeight) / 2.0f, capsuleW, au::kCapsuleHeight,
+                               au::kCapsuleHeight / 2.0f, Fade(au::kCapsule, listAlpha), aspect);
+                const float valueRight = right - arrowWidth - gap;
+                game.DrawLabel(value, valueRight, textY, au::kTextScale, valueColor, TextAlign::Right, valueRight);
+                DrawRowIcon(game, Icon::ArrowLeft, valueRight - valueWidth - gap, rowY, valueColor, aspect, au::kRowHeight);
+                DrawRowIcon(game, Icon::Chevron, right, rowY, valueColor, aspect, au::kRowHeight);
+                break;
+            }
+            case ItemType::Toggle: {
+                const float knob = item.knob.Value();
+                const float th = au::kToggleHeight;
+                const float tw = 2.0f * th / aspect;
+                const float tx = right - tw;
+                const float ty = rowY + (au::kRowHeight - th) / 2.0f;
+                game.DrawIcon(Icon::ToggleFill, tx, ty, tw, th,
+                              Fade(brand::Lerp(Fade(au::kWhite, 0.14f), brand::Lerp(accent, au::kWhite, 0.1f), knob), listAlpha));
+                const float kh = th * 0.66f;
+                const float kw = kh / aspect;
+                const float pad = (th - kh) / 2.0f / aspect;
+                game.DrawIcon(Icon::ToggleKnob, tx + pad + knob * (tw - 2.0f * pad - kw), ty + (th - kh) / 2.0f, kw, kh,
+                              Fade(au::kWhite, listAlpha * (0.7f + 0.3f * knob)));
+                break;
+            }
+        }
+    }
+
+    // Scrollbar: a thin rounded thumb, no track.
+    if (scrolls) {
+        const float barW = 0.0022f;
+        const float trackX = x + w - barW - 0.0035f;
+        const float thumbHeight = listHeight * static_cast<float>(visible) / static_cast<float>(count);
+        const float thumbY = y + listHeight * static_cast<float>(scrollTop_) / static_cast<float>(count);
+        DrawRoundedBox(game, trackX, thumbY, barW, thumbHeight, barW * aspect / 2.0f, Fade(au::kWhite, alpha * 0.22f), aspect);
+    }
+    y += listHeight;
+
+    // Footer: what the selected option does (two lines kept free, so the keys never move), then the keys.
+    if (showHelp) {
+        const float textRight = x + w - au::kPadX;
+        game.DrawBox(x + au::kPadX, y + au::kFooterPad * 0.5f, w - 2.0f * au::kPadX, holo::kLine, Fade(au::kSeparator, alpha));
+        const float lineY = y + au::kFooterPad * 1.1f;
+        if (const MenuItem* item = SelectedItem()) {
+            const std::string help = lang::Tr(item->help.empty() ? DefaultHelp(*item) : item->help);
+            const auto lines = WrapText(game, help, au::kHelpScale, w - 2.0f * au::kPadX, kHelpLines);
+            for (std::size_t l = 0; l < lines.size(); ++l) {
+                game.DrawLabel(lines[l], x + au::kPadX, lineY + static_cast<float>(l) * au::kHelpLineHeight, au::kHelpScale,
+                               Fade(au::kHelp, listAlpha), TextAlign::Left, textRight);
+            }
+        }
+        const float keyY = lineY + au::kHelpLineHeight * kHelpLines + au::kFooterPad * 0.4f;
+        const float keyTextY = keyY + (au::kKeyHeight - au::kKeyScale * kTextHeightPerScale) / 2.0f;
+        const float hintTextY = keyY + (au::kKeyHeight - au::kHintScale * kTextHeightPerScale) / 2.0f;
+        float keyX = x + au::kPadX;
+        for (const auto& hint : ob::kKeyHints) {
+            const float capWidth = std::max(au::kKeyHeight / aspect, game.MeasureLabel(hint.key, au::kKeyScale) + 2.0f * au::kKeyPadX);
+            const std::string action = lang::Tr(hint.action);
+            const float actionWidth = game.MeasureLabel(action, au::kHintScale);
+            if (keyX + capWidth + au::kKeyGap + actionWidth > textRight) break;
+            DrawRoundedBox(game, keyX, keyY, capWidth, au::kKeyHeight, au::kKeyRadius, Fade(au::kKeyCap, alpha), aspect);
+            game.DrawLabel(hint.key, keyX + capWidth / 2.0f, keyTextY, au::kKeyScale, Fade(au::kKeyText, alpha),
+                           TextAlign::Center, keyX + capWidth);
+            keyX += capWidth + au::kKeyGap;
+            game.DrawLabel(action, keyX, hintTextY, au::kHintScale, Fade(au::kHint, alpha), TextAlign::Left, textRight);
+            keyX += actionWidth + au::kHintGap;
+        }
+    }
+    return kY + height;
+}
+
+float Menu::DrawSidebar(Canvas& game, double nowMs, float aspect) {
+    const float open = openAnim_.Value();
+    const float alpha = open;
+    const float baseX = rightSide ? 1.0f - kX - sb::kWidth : kX;
+    const float x = baseX + (rightSide ? 1.0f : -1.0f) * (1.0f - open) * kOpenSlide;
+    const float y = kY;
+    const Rgba accent = accent_.Value();
+    PrepareRows(nowMs);  // the toggles' knobs
+
+    // Where the focus is: on the sections (the main menu is the page) or on a section's options.
+    const bool sideFocus = stack_.size() == 1;
+    const Page& mainPage = GetPage(stack_.front().page);
+    const int sectionIndex = stack_.front().selected;
+    const MenuItem* section = sectionIndex >= 0 && sectionIndex < static_cast<int>(mainPage.items.size())
+                                  ? &mainPage.items[static_cast<std::size_t>(sectionIndex)]
+                                  : nullptr;
+    const bool sectionOpens =
+        section != nullptr && section->type == ItemType::Submenu && section->target >= 0 && section->target < PageCount();
+    // The page on the right: the open one, or a preview of the selected section's.
+    int listPage = -1;
+    if (!sideFocus) {
+        listPage = stack_.back().page;
+        sidebarPreview_ = -1;
+    } else if (sectionOpens) {
+        listPage = section->target;
+        if (sidebarPreview_ != listPage && (listPage == favoritesPage_ || listPage == recentPage_)) RebuildQuickPage(listPage);
+        sidebarPreview_ = listPage;
+    }
+    const Rgba sectionColor = sectionOpens ? GetPage(section->target).accent : brand::kAccent;
+
+    // The sidebar's rows, with a heading where the group changes.
+    std::vector<float> sideY(mainPage.items.size(), 0.0f);
+    float sy = y + sb::kSideTop;
+    {
+        std::string group;
+        for (std::size_t i = 0; i < mainPage.items.size(); ++i) {
+            const MenuItem& item = mainPage.items[i];
+            if (!item.group.empty() && item.group != group) {
+                group = item.group;
+                sy += sb::kHeading;
+            }
+            sideY[i] = sy;
+            sy += sb::kSideRow;
+        }
+    }
+    const float sideHeight = sy - y + 0.0139f;
+
+    // The list's rows: a window of the page that fits its room, with a gap where the kind changes.
+    const Page* list = listPage >= 0 ? &GetPage(listPage) : nullptr;
+    const int count = list != nullptr ? static_cast<int>(list->items.size()) : 0;
+    const float room = static_cast<float>(sb::kListRows) * sb::kRow + static_cast<float>(sb::kListGaps) * sb::kGap;
+    auto gapBefore = [&](int i) {
+        return i > 0 && sb::Kind(list->items[static_cast<std::size_t>(i)]) != sb::Kind(list->items[static_cast<std::size_t>(i - 1)]);
+    };
+    auto fits = [&](int first, int last) {
+        float h = 0.0f;
+        for (int i = first; i <= last; ++i) h += sb::kRow + (i > first && gapBefore(i) ? sb::kGap : 0.0f);
+        return h <= room + 0.0001f;
+    };
+    const int selected = sideFocus ? -1 : stack_.back().selected;
+    int top = 0;
+    if (!sideFocus && count > 0) {
+        top = std::clamp(scrollTop_, 0, count - 1);
+        if (selected < top) top = selected;
+        while (top < selected && !fits(top, selected)) ++top;
+        while (top > 0 && fits(top - 1, count - 1)) --top;  // no empty room under the last row
+        scrollTop_ = top;
+    }
+    int last = top - 1;
+    while (last + 1 < count && fits(top, last + 1)) ++last;
+    const bool scrolls = count > 0 && (top > 0 || last < count - 1);
+
+    const float listHeight = sb::kTitleBlock + room + 0.0083f + (showHelp ? sb::kDetailHeight + sb::kKeysHeight : 0.0139f);
+    const float height = std::max(sideHeight, listHeight);
+
+    // The panel: a soft shadow under it, the accent's light behind it showing
+    // round its top, then the glass, lit from above. The sidebar a touch
+    // lighter, the accent's light pooled at the logo, and a line of light between the two.
+    const float rx = sb::kRadius / aspect;
+    DrawHalo(game, x, y, sb::kWidth, height, sb::kRadius, sb::kShadowSpread, Fade(sb::kShadow, alpha), aspect);
+    DrawGlow(game, x + sb::kWidth / 2.0f, y + 0.01f, sb::kWidth * aspect * 1.2f, 0.17f, Fade(accent, alpha * 0.5f), aspect);
+    constexpr float kPixel = 0.001f;
+    DrawRoundedBox(game, x - kPixel / aspect, y - kPixel, sb::kWidth + 2.0f * kPixel / aspect, height + 2.0f * kPixel, sb::kRadius + kPixel,
+                   Fade(sb::kEdge, alpha), aspect);
+    DrawRoundedBox(game, x, y, sb::kWidth, height, sb::kRadius, Fade(sb::kPanel, alpha), aspect);
+    DrawSheen(game, x, y, sb::kWidth, sb::kRadius, height * 0.45f, Fade(brand::Lerp(sb::kSheen, Fade(accent, sb::kSheen.a / 255.0f), 0.5f), alpha),
+              aspect);
+    DrawRoundedBox(game, x, y, sb::kSideWidth, height, sb::kRadius, Fade(sb::kSideFill, alpha), aspect);
+    DrawGlow(game, x + sb::kSideWidth * 0.32f, y + 0.026f, 0.30f, 0.15f, Fade(accent, alpha * 0.16f), aspect);
+    game.DrawIcon(Icon::Line, x + rx, y, sb::kWidth - 2.0f * rx, 0.0012f,
+                  Fade(brand::Lerp(sb::kRim, Fade(accent, sb::kRim.a / 255.0f), 0.45f), alpha));
+    game.DrawIcon(Icon::LineUp, x + sb::kSideWidth, y + 0.0194f, 0.0009f, height - 0.0389f, Fade(sb::kSeparator, alpha));
+
+    // Sidebar: the logo, the headings and the sections.
+    // The logo as wide as the sidebar, less its margins (the developer's
+    // choice, 2026-12-17), and heavier than the artwork.
+    const float px = 0.0011f / aspect;  // about a pixel
+    const float logoWidth = sb::kSideWidth - 2.0f * sb::kLogoMargin - 2.0f * px;
+    const float cap =
+        std::min(0.036f, logoWidth * aspect / (logo::kMarkAspect + ob::kLogoGap + logo::kWordAspect / logo::kCapHeight));
+    const float capTop = y + sb::kLogoMiddle - cap / 2.0f;
+    if (game.HasIcon(Icon::Mark) && game.HasIcon(Icon::WordVice)) {
+        const float markW = cap * logo::kMarkAspect / aspect;
+        const float wordH = cap / logo::kCapHeight;
+        const float wordW = wordH * logo::kWordAspect / aspect;
+        const float gap = cap * ob::kLogoGap / aspect;
+        const float left = x + sb::kLogoMargin;
+        const float wordX = left + markW + gap;
+        const float wordY = capTop - logo::kCapTop * wordH;
+        // Each layer three times, a pixel apart: thicker strokes.
+        constexpr float kHeavy[] = {0.0f, 1.0f, 2.0f};
+        for (const float k : kHeavy) game.DrawIcon(Icon::Mark, left + k * px, capTop, markW, cap, Fade(sb::kWhite, alpha));
+        for (const float k : kHeavy) game.DrawIcon(Icon::WordVice, wordX + k * px, wordY, wordW, wordH, Fade(brand::kText, alpha));
+        for (const float k : kHeavy) game.DrawIcon(Icon::WordXUnder, wordX + k * px, wordY, wordW, wordH, Fade(brand::kLilac, alpha));
+        for (const float k : kHeavy) game.DrawIcon(Icon::WordXOver, wordX + k * px, wordY, wordW, wordH, Fade(brand::kAccent, alpha));
+        if (neon) DrawNeon(game, wordX, wordY, wordW, wordH, nowMs - openedAtMs_, alpha, aspect);
+    } else {
+        game.DrawLabel("ViceX", x + sb::kTileX, capTop - 0.004f, 0.4f, Fade(brand::kText, alpha), TextAlign::Left,
+                       x + sb::kSideWidth);
+    }
+    if (!sideY.empty()) {
+        // The pill slides with the selection while the sections have the focus, and rests on the open one after.
+        const float pillRow = std::clamp(sideFocus ? highlight_.Value() : static_cast<float>(sectionIndex), 0.0f,
+                                         static_cast<float>(sideY.size() - 1));
+        const int below = static_cast<int>(std::floor(pillRow));
+        const int above = std::min(below + 1, static_cast<int>(sideY.size()) - 1);
+        const float t = pillRow - static_cast<float>(below);
+        const float pillY = brand::Lerp(sideY[static_cast<std::size_t>(below)], sideY[static_cast<std::size_t>(above)], t) +
+                            (sb::kSideRow - sb::kPillHeight) / 2.0f;
+        const float pillX = x + sb::kSidePill;
+        const float pillW = sb::kSideWidth - 2.0f * sb::kSidePill;
+        const float pillCy = pillY + sb::kPillHeight / 2.0f;
+        if (sideFocus) {
+            // Lit: light pooled round it, brightest at its left where the marker is.
+            DrawGlow(game, pillX + pillW / 2.0f, pillCy, pillW * aspect * 1.15f, sb::kPillHeight * 2.6f, Fade(accent, alpha * 0.2f),
+                     aspect);
+            DrawRoundedBox(game, pillX, pillY, pillW, sb::kPillHeight, sb::kPillRadius, Fade(accent, alpha * 0.2f), aspect);
+            DrawLitLeft(game, pillX, pillY, sb::kPillHeight, sb::kPillRadius, pillW * 0.75f, Fade(accent, alpha * 0.26f), aspect);
+        } else {
+            DrawRoundedBox(game, pillX, pillY, pillW, sb::kPillHeight, sb::kPillRadius, Fade(sb::kInactivePill, alpha), aspect);
+        }
+        DrawMarker(game, pillX + 0.0012f, pillCy, sb::kPillHeight * 0.48f, Fade(accent, alpha * (sideFocus ? 1.0f : 0.55f)), aspect);
+    }
+    {
+        std::string group;
+        for (std::size_t i = 0; i < mainPage.items.size(); ++i) {
+            const MenuItem& item = mainPage.items[i];
+            if (!item.group.empty() && item.group != group) {
+                group = item.group;
+                game.DrawLabel(lang::Tr(group), x + sb::kTileX + 0.002f, sideY[i] - sb::kHeading + 0.0056f, sb::kHeadingScale,
+                               Fade(sb::kHeadingText, alpha), TextAlign::Left, x + sb::kSideWidth - sb::kTileX);
+            }
+            const float cy = sideY[i] + sb::kSideRow / 2.0f;
+            const bool isSection = static_cast<int>(i) == sectionIndex;
+            const Rgba color = item.type == ItemType::Submenu && item.target >= 0 && item.target < PageCount()
+                                   ? GetPage(item.target).accent
+                                   : brand::kAccent;
+            const float tileW = sb::kTile / aspect;
+            const float tileCx = x + sb::kTileX + tileW / 2.0f;
+            // The open section's tile glows in its color; every tile has a gloss on its upper half.
+            if (isSection) {
+                DrawGlow(game, tileCx, cy, sb::kTile * 2.7f, sb::kTile * 2.7f, Fade(color, alpha * (sideFocus ? 0.5f : 0.32f)), aspect);
+            }
+            DrawRoundedBox(game, x + sb::kTileX, cy - sb::kTile / 2.0f, tileW, sb::kTile, sb::kTileRadius, Fade(color, alpha),
+                           aspect);
+            DrawGlow(game, tileCx, cy - sb::kTile * 0.24f, sb::kTile * 0.92f, sb::kTile * 0.62f, Fade(sb::kGloss, alpha), aspect);
+            if (item.lead != Icon::None && game.HasIcon(item.lead)) {
+                const float iconW = sb::kTileIcon / aspect;
+                game.DrawIcon(item.lead, x + sb::kTileX + (tileW - iconW) / 2.0f, cy - sb::kTileIcon / 2.0f, iconW, sb::kTileIcon,
+                              Fade(sb::kWhite, alpha));
+            }
+            game.DrawLabel(lang::Tr(item.label), x + sb::kSideLabelX, cy - sb::kSideScale * kTextHeightPerScale / 2.0f,
+                           sb::kSideScale, Fade(isSection ? sb::kText : sb::kSideText, alpha), TextAlign::Left,
+                           x + sb::kSideWidth - sb::kSidePill - 0.003f);
+        }
+    }
+
+    // The list: path, page name and position, then its cards.
+    const float lx = x + sb::kSideWidth;
+    const float slide = sideFocus ? 0.0f : slide_.Value();
+    const float listAlpha = alpha * (1.0f - slide);
+    const float listX = lx + slide * kSubmenuSlide * static_cast<float>(slideDirection_);
+    const float right = listX + sb::kListWidth - sb::kPadX;
+    {
+        std::string path;
+        for (std::size_t level = 1; level + 1 < stack_.size(); ++level) {
+            if (!path.empty()) path += "  \xE2\x80\xBA  ";  // U+203A
+            path += lang::Tr(GetPage(stack_[level].page).title);
+        }
+        const std::string title = list != nullptr      ? lang::Tr(list->title)
+                                  : section != nullptr ? lang::Tr(section->label)
+                                                       : std::string();
+        const float titleY = y + (path.empty() ? 0.0278f : 0.0389f);
+        if (!path.empty()) {
+            game.DrawLabel(FitText(game, path, sb::kPathScale, sb::kListWidth - 2.0f * sb::kPadX), listX + sb::kPadX, y + 0.0194f,
+                           sb::kPathScale, Fade(accent, listAlpha), TextAlign::Left, right);
+        }
+        float titleRight = right;
+        if (!sideFocus && count > 0) {
+            const std::string position = std::to_string(selected + 1) + " / " + std::to_string(count);
+            const float positionY = titleY + (sb::kTitleScale - sb::kCountScale) * kTextHeightPerScale * 0.62f;
+            game.DrawLabel(position, right, positionY, sb::kCountScale, Fade(sb::kSub, listAlpha), TextAlign::Right, right);
+            titleRight = right - game.MeasureLabel(position, sb::kCountScale) - 0.006f;
+        }
+        game.DrawLabel(title, listX + sb::kPadX, titleY, sb::kTitleScale, Fade(sb::kText, listAlpha), TextAlign::Left, titleRight);
+        // Under the page's name, a line of the accent that fades out to the right.
+        game.DrawIcon(Icon::FadeRight, listX + sb::kPadX, y + sb::kTitleBlock - 0.0105f, sb::kListWidth * 0.46f, 0.0017f,
+                      Fade(accent, listAlpha * 0.9f));
+    }
+    const float listTop = y + sb::kTitleBlock;
+    std::vector<float> rowY(static_cast<std::size_t>(std::max(0, last - top + 1)), 0.0f);
+    {
+        float ry = listTop;
+        for (int i = top; i <= last; ++i) {
+            if (i > top && gapBefore(i)) ry += sb::kGap;
+            rowY[static_cast<std::size_t>(i - top)] = ry;
+            ry += sb::kRow;
+        }
+    }
+    const float cardX = listX + sb::kCardX;
+    const float cardW = sb::kListWidth - 2.0f * sb::kCardX - (scrolls ? 0.004f : 0.0f);
+    // The cards behind the rows, one for each run of a kind.
+    for (int i = top; i <= last;) {
+        int end = i;
+        while (end + 1 <= last && !gapBefore(end + 1)) ++end;
+        const float cardTop = rowY[static_cast<std::size_t>(i - top)];
+        const float cardBottom = rowY[static_cast<std::size_t>(end - top)] + sb::kRow;
+        DrawRoundedBox(game, cardX, cardTop, cardW, cardBottom - cardTop, sb::kCardRadius, Fade(sb::kCard, listAlpha), aspect);
+        const float edge = sb::kCardRadius / aspect;
+        game.DrawIcon(Icon::Line, cardX + edge, cardTop, cardW - 2.0f * edge, 0.0009f, Fade(sb::kCardEdge, listAlpha));
+        i = end + 1;
+    }
+    // The selection's pill, sliding between rows (and across a gap) with the highlight.
+    if (!sideFocus && selected >= top && selected <= last) {
+        const float h = std::clamp(highlight_.Value(), static_cast<float>(top), static_cast<float>(last));
+        const int below = static_cast<int>(std::floor(h));
+        const int above = std::min(below + 1, last);
+        const float t = h - static_cast<float>(below);
+        const float pillY = brand::Lerp(rowY[static_cast<std::size_t>(below - top)], rowY[static_cast<std::size_t>(above - top)], t);
+        // Lit: light pooled round it and onto the rows beside it, brightest at its left, with the marker there.
+        const float pillCy = pillY + sb::kRow / 2.0f;
+        DrawGlow(game, cardX + cardW / 2.0f, pillCy, cardW * aspect * 1.08f, sb::kRow * 2.7f, Fade(accent, listAlpha * 0.2f), aspect);
+        DrawRoundedBox(game, cardX, pillY, cardW, sb::kRow, sb::kCardRadius * 0.9f, Fade(accent, listAlpha * 0.19f), aspect);
+        DrawLitLeft(game, cardX, pillY, sb::kRow, sb::kCardRadius * 0.9f, cardW * 0.7f, Fade(accent, listAlpha * 0.27f), aspect);
+        DrawMarker(game, cardX + 0.0014f, pillCy, sb::kRow * 0.46f, Fade(accent, listAlpha), aspect);
+    }
+    const float arrowWidth = kIconSize / aspect;
+    for (int i = top; i <= last; ++i) {
+        const MenuItem& item = list->items[static_cast<std::size_t>(i)];
+        const float ry = rowY[static_cast<std::size_t>(i - top)];
+        const float cy = ry + sb::kRow / 2.0f;
+        const bool isSelected = i == selected;
+        const float nearness = sideFocus ? 0.0f : std::max(0.0f, 1.0f - std::fabs(highlight_.Value() - static_cast<float>(i)));
+        const Rgba textColor = Fade(sideFocus ? sb::kDim : brand::Lerp(sb::kText, sb::kWhite, nearness), listAlpha);
+        // The selected row's name steps right as the selection arrives, clear of the marker.
+        const float labelX = cardX + 0.0094f + nearness * 0.003f;
+        const float rowRight = cardX + cardW - 0.0094f;
+        const float textY = cy - sb::kRowScale * kTextHeightPerScale / 2.0f;
+        const float valueY = cy - sb::kValueScale * kTextHeightPerScale / 2.0f;
+
+        // What the row shows on its right comes first: its name ends before it.
+        std::string value;
+        std::string countText;
+        float rightWidth = 0.0f;
+        switch (item.type) {
+            case ItemType::Submenu: {
+                const int options = TargetCount(item);
+                if (options > 0) countText = std::to_string(options);
+                rightWidth = arrowWidth + (countText.empty() ? 0.0f : game.MeasureLabel(countText, sb::kValueScale) + 0.005f);
+                break;
+            }
+            case ItemType::Action:
+                if (item.icon != Icon::None) rightWidth = arrowWidth;
+                break;
+            case ItemType::Choice:
+                if (item.index != nullptr && !item.options.empty()) {
+                    const int option = std::clamp(*item.index, 0, static_cast<int>(item.options.size()) - 1);
+                    const float arrows = isSelected ? 2.0f * (arrowWidth + 0.003f) + 0.008f : 0.0f;
+                    value = FitText(game, lang::Tr(item.options[static_cast<std::size_t>(option)]), sb::kValueScale,
+                                    (rowRight - labelX) * kValueShare - arrows);
+                    rightWidth = game.MeasureLabel(value, sb::kValueScale) + arrows;
+                }
+                break;
+            case ItemType::Toggle:
+                rightWidth = 1.7f * sb::kToggleHeight / aspect;
+                break;
+        }
+        const bool favorite = IsFavorite(item.key);
+        const float starRoom = favorite ? kStarSize / aspect + 0.004f : 0.0f;
+        const float labelRight = std::max(labelX, rowRight - rightWidth - (rightWidth > 0.0f ? kLabelGap : 0.0f) - starRoom);
+        const std::string label = lang::Tr(item.label);
+        game.DrawLabel(label, labelX, textY, sb::kRowScale, textColor, TextAlign::Left, labelRight);
+        if (favorite) {
+            const float starX = std::min(labelX + game.MeasureLabel(label, sb::kRowScale), labelRight) + 0.004f;
+            game.DrawIcon(Icon::Star, starX, cy - kStarSize / 2.0f, kStarSize / aspect, kStarSize, Fade(brand::kFavorites, listAlpha));
+        }
+        switch (item.type) {
+            case ItemType::Submenu:
+                DrawRowIcon(game, Icon::Chevron, rowRight, ry, Fade(sb::kTer, listAlpha), aspect, sb::kRow);
+                if (!countText.empty()) {
+                    const float countRight = rowRight - arrowWidth - 0.005f;
+                    game.DrawLabel(countText, countRight, valueY, sb::kValueScale, Fade(sb::kSub, listAlpha), TextAlign::Right,
+                                   countRight);
+                }
+                break;
+            case ItemType::Action:
+                if (item.icon != Icon::None) DrawRowIcon(game, item.icon, rowRight, ry, Fade(sb::kTer, listAlpha), aspect, sb::kRow);
+                break;
+            case ItemType::Choice: {
+                if (value.empty()) break;
+                if (!isSelected) {
+                    game.DrawLabel(value, rowRight, valueY, sb::kValueScale, Fade(sb::kSub, listAlpha), TextAlign::Right, rowRight);
+                    break;
+                }
+                // Selected: "< value >" in a capsule.
+                const float valueWidth = game.MeasureLabel(value, sb::kValueScale);
+                const float capsuleW = valueWidth + 2.0f * (arrowWidth + 0.003f) + 0.008f;
+                DrawRoundedBox(game, rowRight - capsuleW + 0.004f, cy - sb::kCapsuleHeight / 2.0f, capsuleW, sb::kCapsuleHeight,
+                               sb::kCapsuleHeight / 2.0f, Fade(brand::Lerp(sb::kCapsule, Fade(accent, 0.3f), 0.6f), listAlpha), aspect);
+                const float valueRight = rowRight - arrowWidth - 0.003f;
+                game.DrawLabel(value, valueRight, valueY, sb::kValueScale, Fade(sb::kText, listAlpha), TextAlign::Right, valueRight);
+                DrawRowIcon(game, Icon::ArrowLeft, valueRight - valueWidth - 0.003f, ry, Fade(sb::kText, listAlpha), aspect, sb::kRow);
+                DrawRowIcon(game, Icon::Chevron, rowRight, ry, Fade(sb::kText, listAlpha), aspect, sb::kRow);
+                break;
+            }
+            case ItemType::Toggle: {
+                // A previewed list hasn't animated its knobs: they show the value as it is.
+                const float knob = sideFocus ? (item.value != nullptr && *item.value ? 1.0f : 0.0f) : item.knob.Value();
+                const float th = sb::kToggleHeight;
+                const float tw = 1.7f * th / aspect;
+                const float tx = rowRight - tw;
+                const float ty = cy - th / 2.0f;
+                // On, the track glows in the accent; the knob casts a small shadow.
+                if (knob > 0.0f) DrawGlow(game, tx + tw / 2.0f, cy, tw * aspect * 1.7f, th * 2.3f, Fade(accent, listAlpha * 0.38f * knob), aspect);
+                game.DrawIcon(Icon::ToggleFill, tx, ty, tw, th, Fade(brand::Lerp(Fade(sb::kWhite, 0.14f), accent, knob), listAlpha));
+                const float kh = th * 0.8f;
+                const float kw = kh / aspect;
+                const float pad = (th - kh) / 2.0f / aspect;
+                const float kx = tx + pad + knob * (tw - 2.0f * pad - kw);
+                DrawGlow(game, kx + kw / 2.0f, cy + kh * 0.1f, kh * 1.45f, kh * 1.45f, Fade(Rgba{0, 0, 0, 255}, listAlpha * 0.32f), aspect);
+                game.DrawIcon(Icon::ToggleKnob, kx, ty + (th - kh) / 2.0f, kw, kh, Fade(sb::kWhite, listAlpha));
+                break;
+            }
+        }
+        // A hairline between two rows of a card, but not along the selection.
+        if (i < last && !gapBefore(i + 1) && i != selected && i + 1 != selected) {
+            game.DrawBox(labelX, ry + sb::kRow - 0.0004f, cardX + cardW - labelX, 0.0008f, Fade(sb::kHair, listAlpha));
+        }
+    }
+    // Scrollbar: a thin rounded thumb, when the page holds more than fits.
+    if (scrolls) {
+        const float barW = 0.0018f;
+        const float trackX = lx + sb::kListWidth - barW - 0.0035f;
+        const float shown = static_cast<float>(last - top + 1);
+        const float thumbH = room * shown / static_cast<float>(count);
+        const float thumbY = listTop + (room - thumbH) * static_cast<float>(top) / std::max(1.0f, static_cast<float>(count) - shown);
+        DrawRoundedBox(game, trackX, thumbY, barW, thumbH, barW * aspect / 2.0f, Fade(brand::Lerp(sb::kWhite, accent, 0.5f), alpha * 0.42f),
+                       aspect);
+    }
+
+    if (!showHelp) return y + height;
+
+    // The card about the selection: its section's tile, its name, its state and what it does.
+    const MenuItem* about = sideFocus ? section : SelectedItem();
+    const float cardY = y + height - sb::kKeysHeight - sb::kDetailHeight;
+    if (about != nullptr) {
+        const float cardLeft = lx + sb::kCardX;
+        const float cardRight = lx + sb::kListWidth - sb::kCardX;
+        DrawRoundedBox(game, cardLeft, cardY, cardRight - cardLeft, sb::kDetailHeight, sb::kCardRadius, Fade(sb::kCard, alpha * 1.2f),
+                       aspect);
+        const float cardEdge = sb::kCardRadius / aspect;
+        game.DrawIcon(Icon::Line, cardLeft + cardEdge, cardY, cardRight - cardLeft - 2.0f * cardEdge, 0.0009f, Fade(sb::kCardEdge, alpha));
+        const float tileX = cardLeft + 0.0094f;
+        const float tileW = sb::kDetailTile / aspect;
+        const float tileY = cardY + 0.0139f;
+        const float tileCx = tileX + tileW / 2.0f, tileCy = tileY + sb::kDetailTile / 2.0f;
+        DrawGlow(game, tileCx, tileCy, sb::kDetailTile * 2.6f, sb::kDetailTile * 2.6f, Fade(sectionColor, alpha * 0.4f), aspect);
+        DrawRoundedBox(game, tileX, tileY, tileW, sb::kDetailTile, sb::kTileRadius * 1.4f, Fade(sectionColor, alpha), aspect);
+        DrawGlow(game, tileCx, tileCy - sb::kDetailTile * 0.24f, sb::kDetailTile * 0.92f, sb::kDetailTile * 0.62f, Fade(sb::kGloss, alpha),
+                 aspect);
+        const Icon sectionIcon = section != nullptr ? section->lead : Icon::None;
+        if (sectionIcon != Icon::None && game.HasIcon(sectionIcon)) {
+            const float iconH = sb::kDetailTile * 0.6f;
+            game.DrawIcon(sectionIcon, tileX + (tileW - iconH / aspect) / 2.0f, tileY + (sb::kDetailTile - iconH) / 2.0f,
+                          iconH / aspect, iconH, Fade(sb::kWhite, alpha));
+        }
+        // Its state: on or off, the value, or how many options it opens.
+        std::string state;
+        Rgba stateColor = sb::kSub;
+        if (about->type == ItemType::Toggle && about->value != nullptr) {
+            state = lang::Tr(*about->value ? "On" : "Off");
+            if (*about->value) stateColor = sb::kOn;
+        } else if (about->type == ItemType::Choice && about->index != nullptr && !about->options.empty()) {
+            const int option = std::clamp(*about->index, 0, static_cast<int>(about->options.size()) - 1);
+            state = lang::Tr(about->options[static_cast<std::size_t>(option)]);
+        } else if (about->type == ItemType::Submenu) {
+            const int options = TargetCount(*about);
+            if (options >= 0) state = lang::Tr(std::to_string(options) + (options == 1 ? " option" : " options"));
+        }
+        const float textX = tileX + tileW + 0.0078f;
+        const float textRight = cardRight - 0.0094f;
+        const float nameY = state.empty() ? tileY + (sb::kDetailTile - sb::kDetailTitleScale * kTextHeightPerScale) / 2.0f
+                                          : tileY - 0.0014f;
+        game.DrawLabel(FitText(game, lang::Tr(about->label), sb::kDetailTitleScale, textRight - textX), textX, nameY,
+                       sb::kDetailTitleScale, Fade(sb::kText, alpha), TextAlign::Left, textRight);
+        if (!state.empty()) {
+            game.DrawLabel(FitText(game, state, sb::kDetailScale, textRight - textX), textX, tileY + 0.0222f, sb::kDetailScale,
+                           Fade(stateColor, alpha), TextAlign::Left, textRight);
+        }
+        const std::string help = lang::Tr(about->help.empty() ? DefaultHelp(*about) : about->help);
+        const auto lines = WrapText(game, help, sb::kDetailScale, textRight - tileX, 2);
+        for (std::size_t l = 0; l < lines.size(); ++l) {
+            game.DrawLabel(lines[l], tileX, cardY + 0.0625f + static_cast<float>(l) * sb::kDetailLine, sb::kDetailScale,
+                           Fade(sb::kSub, alpha), TextAlign::Left, textRight);
+        }
+    }
+
+    // The keys, under the card.
+    const float keyY = y + height - sb::kKeysHeight + (sb::kKeysHeight - sb::kKeyHeight) / 2.0f - 0.0028f;
+    const float keyTextY = keyY + (sb::kKeyHeight - sb::kKeyScale * kTextHeightPerScale) / 2.0f;
+    const float hintTextY = keyY + (sb::kKeyHeight - sb::kHintScale * kTextHeightPerScale) / 2.0f;
+    const float keysRight = lx + sb::kListWidth - sb::kPadX;
+    float keyX = lx + sb::kPadX;
+    for (const auto& hint : ob::kKeyHints) {
+        const float capWidth = std::max(sb::kKeyHeight / aspect, game.MeasureLabel(hint.key, sb::kKeyScale) + 2.0f * sb::kKeyPadX);
+        const std::string action = lang::Tr(hint.action);
+        const float actionWidth = game.MeasureLabel(action, sb::kHintScale);
+        if (keyX + capWidth + 0.003f + actionWidth > keysRight) break;
+        DrawRoundedBox(game, keyX, keyY, capWidth, sb::kKeyHeight, sb::kKeyRadius, Fade(sb::kKeyCap, alpha), aspect);
+        game.DrawIcon(Icon::Line, keyX + sb::kKeyRadius / aspect, keyY, capWidth - 2.0f * sb::kKeyRadius / aspect, 0.0009f,
+                      Fade(sb::kCardEdge, alpha));
+        game.DrawLabel(hint.key, keyX + capWidth / 2.0f, keyTextY, sb::kKeyScale, Fade(sb::kKeyText, alpha), TextAlign::Center,
+                       keyX + capWidth);
+        keyX += capWidth + 0.003f;
+        game.DrawLabel(action, keyX, hintTextY, sb::kHintScale, Fade(sb::kTer, alpha), TextAlign::Left, keysRight);
+        keyX += actionWidth + 0.0078f;
+    }
+    return y + height;
+}
+
 void Menu::DrawToast(Canvas& game, double nowMs, float top, float aspect) {
     const double elapsed = nowMs - toastStartMs_;
-    if (toast_.empty() || elapsed < 0.0 || elapsed >= brand::kToastMs) return;
-    const float t = static_cast<float>(elapsed / brand::kToastMs);
+    const double life = toastMs_ > 0 ? toastMs_ : static_cast<double>(brand::kToastMs);
+    if (toast_.empty() || elapsed < 0.0 || elapsed >= life) return;
+    // In and out over the same times whatever the notice's lifetime.
+    const double in = 0.1 * brand::kToastMs, out = 0.2 * brand::kToastMs;
     float alpha = 1.0f;
-    if (t < 0.1f) alpha = t / 0.1f;
-    else if (t > 0.8f) alpha = (1.0f - t) / 0.2f;
-    const float lift = t < 0.1f ? (1.0f - t / 0.1f) * 0.008f : 0.0f;
+    if (elapsed < in) alpha = static_cast<float>(elapsed / in);
+    else if (elapsed > life - out) alpha = static_cast<float>((life - elapsed) / out);
+    const float lift = elapsed < in && !reduceMotion ? static_cast<float>(1.0 - elapsed / in) * 0.008f : 0.0f;
     const float toastY = top + 0.012f + lift;
     const Rgba accent = accent_.Value();
 
     // A long notice takes two lines rather than being cut short.
     constexpr float kToastLine = 0.026f;
     const std::string toast = lang::Tr(toast_);
+    if (look == MenuLook::Aurora || look == MenuLook::Sidebar) {
+        // Sidebar shows Aurora's notice, as wide as its own panel.
+        const float width = look == MenuLook::Sidebar ? sb::kWidth : au::kWidth;
+        const float baseX = rightSide ? 1.0f - kX - width : kX;
+        const auto lines = WrapText(game, toast, au::kTextScale, width - 2.0f * au::kPadX - 0.004f, 2);
+        const float height = au::kRowHeight + kToastLine * static_cast<float>(std::max<std::size_t>(1, lines.size()) - 1);
+        if (look == MenuLook::Sidebar) {
+            DrawHalo(game, baseX, toastY, width, height, au::kPillRadius * 1.4f, sb::kShadowSpread * 0.7f, Fade(sb::kShadow, alpha), aspect);
+        }
+        DrawRoundedBox(game, baseX, toastY, width, height, au::kPillRadius * 1.4f,
+                       Fade(look == MenuLook::Sidebar ? sb::kPanel : au::kPanel, alpha), aspect);
+        if (look == MenuLook::Sidebar) {
+            DrawSheen(game, baseX, toastY, width, au::kPillRadius * 1.4f, height * 0.5f, Fade(sb::kSheen, alpha), aspect);
+        }
+        // A short sunset bar on the left, the chase colors while police chase.
+        const float barH = height * 0.5f;
+        for (int i = 0; i < 6; ++i) {
+            const Rgba color = chase ? accent : au::Dusk(static_cast<float>(i) / 5.0f);
+            game.DrawBox(baseX + au::kInsetX + 0.001f, toastY + height * 0.25f + barH * static_cast<float>(i) / 6.0f, 0.0024f,
+                         barH / 6.0f + 0.0005f, Fade(color, alpha));
+        }
+        for (std::size_t l = 0; l < lines.size(); ++l) {
+            game.DrawLabel(lines[l], baseX + au::kPadX + 0.004f,
+                           toastY + (au::kRowHeight - au::kTextScale * kTextHeightPerScale) / 2.0f + kToastLine * static_cast<float>(l),
+                           au::kTextScale, Fade(brand::kText, alpha), TextAlign::Left, baseX + width - au::kPadX);
+        }
+        return;
+    }
     if (look == MenuLook::Obsidian) {
         const float baseX = rightSide ? 1.0f - kX - ob::kWidth : kX;
         const auto lines = WrapText(game, toast, ob::kTextScale, ob::kWidth - 2.0f * ob::kPadX, 2);

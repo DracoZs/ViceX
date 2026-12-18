@@ -25,10 +25,10 @@ using brand::Rgba;
 
 // A small hologram panel: glass, glowing edge, corner marks.
 void DrawPanel(IGame& game, const holo::Style& style, float x, float y, float width, float height,
-               Rgba accent, double nowMs,
+               Rgba accent, double /*nowMs*/,
                float aspect) {
     game.DrawBox(x, y, width, height, style.Glass());
-    holo::DrawScan(game, style, x, y, width, height, 1.0f, nowMs);
+    holo::DrawScan(game, style, x, y, width, height, 1.0f, -1.0);  // HUD panels stay still
     holo::DrawFrame(game, style, x, y, width, height, 0.8f, aspect);
     holo::DrawBrackets(game, style, x, y, width, height, accent, 1.0f, aspect, 0.008f);
 }

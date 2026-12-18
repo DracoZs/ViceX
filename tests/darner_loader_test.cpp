@@ -6,7 +6,9 @@
 //
 // Checks that the loader starts the core from vicex\vicex_core.dll through a
 // copy in %TEMP%, passes the mods folder to ws_start, and, with vicex.dev,
-// stops and restarts the core when a new build replaces it.
+// stops and restarts the core when a new build replaces it. And that ViceX
+// stays idle in VI:MP's multiplayer: started by it (a copy of this test with
+// VIMP_SERVER set), or joined by its client after ViceX started.
 #include <windows.h>
 
 #include <cstdio>
@@ -60,6 +62,27 @@ std::wstring TempFolder() {
     return std::wstring(temp) + L"vicex-loader-test-" + std::to_wstring(GetCurrentProcessId());
 }
 
+// A game VI:MP started: this process has VIMP_SERVER set.
+int InVimp(const std::wstring& vicex, const std::wstring& core) {
+    const std::wstring mods = TempFolder(), folder = mods + L"\\vicex";
+    CreateDirectoryW(mods.c_str(), nullptr);
+    CreateDirectoryW(folder.c_str(), nullptr);
+    CopyFileW(vicex.c_str(), (mods + L"\\vicex.dll").c_str(), FALSE);
+    CopyFileW(core.c_str(), (folder + L"\\vicex_core.dll").c_str(), FALSE);
+    Check(LoadLibraryW((mods + L"\\vicex.dll").c_str()) != nullptr, "in a game VI:MP started, vicex.dll loads");
+    std::string log;
+    for (int i = 0; i < 100 && log.find("stays idle") == std::string::npos; ++i) {
+        Sleep(50);
+        log = ReadText(folder + L"\\vicex.log");
+    }
+    Check(log.find("VI:MP started this game: ViceX is for story mode only") != std::string::npos, "vicex.log says why ViceX is idle");
+    Sleep(800);
+    Check(GetFileAttributesW((folder + L"\\calls.txt").c_str()) == INVALID_FILE_ATTRIBUTES, "and the core is never started");
+    std::fflush(stdout);
+    TerminateProcess(GetCurrentProcess(), g_failures == 0 ? 0 : 1);
+    return 0;
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -67,6 +90,7 @@ int wmain(int argc, wchar_t** argv) {
         std::printf("usage: darner_loader_test <vicex.dll> <darner_fake_core.dll>\n");
         return 2;
     }
+    if (argc > 3 && std::wstring(argv[3]) == L"--vimp") return InVimp(argv[1], argv[2]);
     const std::wstring mods = TempFolder();
     const std::wstring folder = mods + L"\\vicex";
     CreateDirectoryW(mods.c_str(), nullptr);
@@ -106,10 +130,57 @@ int wmain(int argc, wchar_t** argv) {
               "the new core is a new copy");
     }
 
+    // A second vicex.dll from another mods folder, in the same process (larp
+    // searches several folders; an injection may follow a mods\ load):
+    // it must start nothing.
+    const std::wstring mods2 = mods + L"-second";
+    const std::wstring folder2 = mods2 + L"\\vicex";
+    CreateDirectoryW(mods2.c_str(), nullptr);
+    CreateDirectoryW(folder2.c_str(), nullptr);
+    Check(CopyFileW(argv[1], (mods2 + L"\\vicex.dll").c_str(), FALSE) != 0, "a second vicex.dll in another mods folder");
+    Check(CopyFileW(argv[2], (folder2 + L"\\vicex_core.dll").c_str(), FALSE) != 0, "with a core of its own");
+    Check(LoadLibraryW((mods2 + L"\\vicex.dll").c_str()) != nullptr, "the second vicex.dll loads as a module");
+    std::string log2;
+    for (int i = 0; i < 100 && log2.find("already running") == std::string::npos; ++i) {
+        Sleep(50);
+        log2 = ReadText(folder2 + L"\\vicex.log");
+    }
+    Check(log2.find("another ViceX is already running in this game") != std::string::npos,
+          "the second copy says another ViceX already runs");
+    Sleep(500);
+    Check(GetFileAttributesW((folder2 + L"\\calls.txt").c_str()) == INVALID_FILE_ATTRIBUTES,
+          "the second copy never called ws_start");
+    Check(WaitForCalls(calls, 4, 300).size() == 3, "the first core wasn't stopped or started again");
+
     const std::string log = ReadText(folder + L"\\vicex.log");
     Check(log.find("loader: core #1 started") != std::string::npos, "vicex.log says core #1 started");
     Check(log.find("loader: core stopped and unloaded") != std::string::npos, "vicex.log says the core was unloaded");
     Check(log.find("loader: core #2 started") != std::string::npos, "vicex.log says core #2 started");
+
+    // VI:MP's client arrives after ViceX (a stand-in: any module of that name): the core is stopped.
+    const std::wstring client = mods + L"\\vimp.asi";
+    Check(CopyFileW(argv[2], client.c_str(), FALSE) != 0 && LoadLibraryW(client.c_str()) != nullptr, "a stand-in vimp.asi loads");
+    lines = WaitForCalls(calls, 4, 5000);
+    Check(lines.size() == 4 && lines[3] == L"stop", "the core stops when VI:MP's client is loaded");
+    Check(ReadText(folder + L"\\vicex.log").find("VI:MP's client (vimp.asi) is loaded in this game") != std::string::npos,
+          "vicex.log says VI:MP's client is there");
+
+    // And a game VI:MP starts itself, in a process of its own.
+    SetEnvironmentVariableW(L"VIMP_SERVER", L"127.0.0.1:7788");
+    wchar_t self[MAX_PATH + 1] = {};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    std::wstring command = L"\"" + std::wstring(self) + L"\" \"" + argv[1] + L"\" \"" + argv[2] + L"\" --vimp";
+    STARTUPINFOW start{};
+    start.cb = sizeof(start);
+    PROCESS_INFORMATION child{};
+    std::fflush(stdout);
+    DWORD code = 1;
+    if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &start, &child)) {
+        if (WaitForSingleObject(child.hProcess, 20000) == WAIT_OBJECT_0) GetExitCodeProcess(child.hProcess, &code);
+        CloseHandle(child.hProcess);
+        CloseHandle(child.hThread);
+    }
+    Check(code == 0, "ViceX stays idle in a game VI:MP started");
 
     // Like darner, never unload the loader: its thread keeps watching until the process ends.
     std::printf("%s\n", g_failures == 0 ? "darner loader: all checks passed" : "darner loader: FAILED");

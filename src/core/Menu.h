@@ -32,6 +32,7 @@ struct MenuItem {
     Icon icon = Icon::None;             // Action: drawn on the right
     Icon lead = Icon::None;             // drawn before the label (Obsidian style)
     bool searchable = true;             // shows up in search results and can be a favorite
+    std::string group;                  // Sidebar: the heading this main menu row goes under
     AnimatedFloat knob;                 // Toggle switch position: 0 off, 1 on
 };
 
@@ -48,7 +49,13 @@ enum class AccentMode { Reactive, Fixed };
 
 // Obsidian: a solid, rounded panel with the logo in its header. Hologram:
 // see-through glass with glowing edges, adjustable in Settings > Hologram.
-enum class MenuLook { Obsidian, Hologram };
+// Aurora (V2): a rounded ink panel under a sunset line, where you are as a
+// path, the selection as a pill and each section's color on its icon.
+// Sidebar (V2, the default): the main menu's sections down a sidebar under
+// headings, the open section's options beside it in cards by kind, and a
+// card about the selected option under them. Left and right move between
+// the two.
+enum class MenuLook { Obsidian, Hologram, Aurora, Sidebar };
 
 class Menu {
 public:
@@ -82,9 +89,13 @@ public:
     int RemoveUnsupported(const std::function<bool(const std::string& key)>& supported);
 
     // Search: results go to this page. ShowSearchResults fills and opens it and
-    // returns how many options matched.
+    // returns how many matched: the rows with the words in their name, then
+    // each matching pick of a list as a row of its own, then `more` (what the
+    // game's own lists have, already matched).
     void EnableSearch(int resultsPage) { searchPage_ = resultsPage; }
-    int ShowSearchResults(const std::string& query, double nowMs);
+    int ShowSearchResults(const std::string& query, double nowMs, std::vector<MenuItem> more = {});
+    // Whether a name has every word of `query`, whatever its case.
+    static std::function<bool(const std::string&)> Matcher(const std::string& query);
 
     // Quick access: pages that list the player's favorites and recent options.
     // They are rebuilt each time they open.
@@ -98,9 +109,14 @@ public:
     // closed (the favorite shortcuts). False when there's no such favorite or
     // it can't be run that way (a submenu, a choice that applies as it moves).
     bool UseFavorite(std::size_t n, double nowMs);
+    // The same for any option, by its key ("Page/Label"), and whether it can be.
+    bool UseOption(const std::string& key, double nowMs);
+    bool CanUseOption(const std::string& key) const;
+    std::string LabelOf(const std::string& key) const;  // empty when there's no such option
 
     void HandleAction(Action action, double nowMs);
-    void Notify(const std::string& text, double nowMs);
+    // Shown for brand::kToastMs, or `durationMs` (a first-run hint stays longer).
+    void Notify(const std::string& text, double nowMs, double durationMs = 0);
     // Updates every animation and draws the menu, help line and any notification.
     void Draw(IGame& game, double nowMs);
 
@@ -111,6 +127,8 @@ public:
     const MenuItem* SelectedItem() const;
     int PageCount() const { return static_cast<int>(pages_.size()); }
     const Page& GetPage(int page) const { return pages_.at(static_cast<std::size_t>(page)); }
+    // Search, Favorites and Recent: pages that fill themselves when opened.
+    bool IsDynamicPage(int page) const;
     brand::Rgba TargetAccent(double nowMs) const;
     brand::Rgba CurrentAccent() const { return accent_.Value(); }  // mid-animation color
 
@@ -122,6 +140,9 @@ public:
     bool showHelp = true;    // the help footer under the options
     MenuLook look = MenuLook::Obsidian;
     bool neon = true;        // Obsidian: a light runs along the X in the header
+    // REQ-UX-006: nothing moves by itself; opening, sliding and highlights jump
+    // to where they end, and police chase shows a steady red instead of flashing.
+    bool reduceMotion = false;
     holo::Style style;       // hologram look, from Settings > Hologram
     // Called for the menu's sounds; the trainer wires it to the game's UiSound.
     std::function<void(UiSound)> sound;
@@ -138,7 +159,6 @@ private:
     Page& CurrentPage() { return pages_[static_cast<std::size_t>(stack_.back().page)]; }
     MenuItem& AddItem(int page, MenuItem item);
     const MenuItem* FindItem(const std::string& key) const;
-    bool IsDynamicPage(int page) const;
     void RebuildQuickPage(int page);
     void Remember(const std::string& key);
     void ToggleFavorite(double nowMs);
@@ -157,6 +177,11 @@ private:
     // Each draws the open menu and returns where it ends, for the notification below it.
     float DrawHologram(Canvas& game, double nowMs, float aspect);
     float DrawObsidian(Canvas& game, double nowMs, float aspect);
+    float DrawAurora(Canvas& game, double nowMs, float aspect);
+    float DrawSidebar(Canvas& game, double nowMs, float aspect);
+    int sidebarPreview_ = -1;  // the quick page last rebuilt for the sidebar's preview
+    // Aurora: how many options a submenu row leads to, or -1 when that isn't known (search).
+    int TargetCount(const MenuItem& item) const;
     void DrawToast(Canvas& game, double nowMs, float top, float aspect);
 
     std::vector<Page> pages_;
@@ -169,6 +194,7 @@ private:
     std::vector<std::string> announcements_;  // sent to the game on the next Draw
     bool open_ = false;
     AnimatedFloat openAnim_{0.0f};
+    double openedAtMs_ = -1e12;  // when the menu last opened: the logo's light and the hologram's band run once from it
     AnimatedFloat highlight_{0.0f};  // row the highlight is on, can be between rows
     AnimatedFloat slide_{0.0f};      // 1 when a submenu starts sliding in, 0 when settled
     int slideDirection_ = 1;
@@ -176,6 +202,7 @@ private:
     int scrollTop_ = 0;
     std::string toast_;
     double toastStartMs_ = -1e12;
+    double toastMs_ = 0;  // this notice's lifetime
 };
 
 }  // namespace vicex

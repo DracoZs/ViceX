@@ -33,6 +33,7 @@ using std::min;
 #include "gta6/Gta6Game.h"
 #include "gta6/Log.h"
 #include "gta6/Probe.h"
+#include "gta6/SafeStart.h"
 #include "gta6/Watch.h"
 
 namespace {
@@ -75,6 +76,7 @@ vicex::PadState ReadKeyboard(DWORD openKey) {
     keys.select = KeyDown(VK_RETURN) || KeyDown(VK_NUMPAD5);
     keys.back = KeyDown(VK_BACK) || KeyDown(VK_NUMPAD0);
     keys.favorite = KeyDown('F');
+    keys.shortcut = KeyDown('K');
     keys.open = KeyDown(static_cast<int>(openKey));
     return keys;
 }
@@ -111,6 +113,9 @@ public:
         switch (combo) {
             case vicex::PadOpen::RbRight: pad.open = rb && pad.right; break;
             case vicex::PadOpen::LbRb: pad.open = rb && lb; break;
+            case vicex::PadOpen::LsRs:
+                pad.open = (buttons & XINPUT_GAMEPAD_LEFT_THUMB) != 0 && (buttons & XINPUT_GAMEPAD_RIGHT_THUMB) != 0;
+                break;
             case vicex::PadOpen::Off: pad.open = false; break;
         }
         return pad;
@@ -143,6 +148,41 @@ private:
     bool held_[9] = {};
 };
 
+// The keys options can have (Trainer::ShortcutKeyNames), each reported once
+// per press. Read only while one is asked for or given.
+class OptionKeys {
+public:
+    OptionKeys() {
+        for (const std::string& name : vicex::Trainer::ShortcutKeyNames()) {
+            int key = static_cast<int>(name.back());  // 0 to 9 and A to Z are their own codes
+            if (name.rfind("Num ", 0) == 0) key = VK_NUMPAD0 + (name.back() - '0');
+            if (name.size() > 1 && name[0] == 'F') key = VK_F1 + std::atoi(name.c_str() + 1) - 1;
+            keys_.push_back({name, key, false});
+        }
+    }
+    std::vector<std::string> Pressed() {
+        std::vector<std::string> pressed;
+        for (Key& key : keys_) {
+            const bool down = KeyDown(key.code);
+            // What's already held when it starts looking isn't a press.
+            if (down && !key.held && looking_) pressed.push_back(key.name);
+            key.held = down;
+        }
+        looking_ = true;
+        return pressed;
+    }
+    void Rest() { looking_ = false; }
+
+private:
+    struct Key {
+        std::string name;
+        int code;
+        bool held;
+    };
+    std::vector<Key> keys_;
+    bool looking_ = false;
+};
+
 vicex::PadState Either(const vicex::PadState& a, const vicex::PadState& b) {
     vicex::PadState both;
     both.up = a.up || b.up;
@@ -152,6 +192,7 @@ vicex::PadState Either(const vicex::PadState& a, const vicex::PadState& b) {
     both.select = a.select || b.select;
     both.back = a.back || b.back;
     both.favorite = a.favorite || b.favorite;
+    both.shortcut = a.shortcut || b.shortcut;
     both.open = a.open || b.open;
     return both;
 }
@@ -201,10 +242,28 @@ void Run(std::filesystem::path dataFolder) {
         // Translation files (vicex\lang\*.txt) before the menu: they can add languages.
         for (const auto& note : vicex::lang::LoadFolder(dataFolder / "lang")) log::Write(note);
         vicex::Trainer trainer(game);
+        // Safe start: the last game ended early (a saved option may have
+        // crashed it as it loaded), or the player asked with vicex\safe-mode.
+        switch (vicex::gta6::safe::Begin(dataFolder)) {
+            case vicex::gta6::safe::Why::EndedEarly:
+                log::Write("Safe start: the last game ended within 2 minutes of play, so every option is off this time; "
+                           "settings.ini keeps yours until you change one");
+                trainer.StartSafe("Safe start: every option is off this time (the last game ended early)");
+                break;
+            case vicex::gta6::safe::Why::AskedFor:
+                log::Write("Safe start: vicex\\safe-mode found (now removed), so every option is off this time");
+                trainer.StartSafe("Safe start: every option is off this time (vicex\\safe-mode)");
+                break;
+            case vicex::gta6::safe::Why::None:
+                break;
+        }
+        double playSince = -1.0;
+        bool stable = false;
         log::Write("menu built; entering the frame loop");
         vicex::PadInput input;
         Gamepad gamepad;
         FavoriteShortcutKeys shortcuts;
+        OptionKeys optionKeys;
         bool announced = false;
 
         // For porting (docs/PORTING.md): vicex\probe.on turns the probe on.
@@ -242,7 +301,13 @@ void Run(std::filesystem::path dataFolder) {
             const double now = NowMs();
             vicex::PadState held;
             if (inFront) held = Either(ReadKeyboard(VirtualKeyFor(trainer.OpenKeyName())), gamepad.Read(trainer.PadOpenCombo()));
+            const bool askingKey = trainer.WaitingForKey();
             for (const auto action : input.Update(held, now)) {
+                if (askingKey) {
+                    // The next key is for an option, not for the menu.
+                    if (action == vicex::Action::Back) trainer.PickKey({}, now);
+                    continue;
+                }
                 trainer.OnAction(action, now);
                 if (game.ConsumeTextInput()) {
                     // Enter or Esc may still be held from the text box: count
@@ -257,8 +322,31 @@ void Run(std::filesystem::path dataFolder) {
                     trainer.UseFavorite(favorite, NowMs());
                 }
             }
+            if (!inFront || (!trainer.WaitingForKey() && trainer.Shortcuts().empty())) {
+                optionKeys.Rest();
+            } else {
+                for (const std::string& key : optionKeys.Pressed()) {
+                    if (askingKey) {
+                        trainer.PickKey(key, NowMs());
+                    } else if (!trainer.WaitingForKey()) {
+                        trainer.UseShortcut(key, NowMs());
+                    }
+                }
+            }
 
             trainer.Tick(NowMs());
+            // In play long enough: the saved options didn't crash this game.
+            if (!stable) {
+                const bool playing = game.InPlay();
+                if (!playing) {
+                    playSince = -1.0;
+                } else if (playSince < 0.0) {
+                    playSince = now;
+                } else if (now - playSince >= vicex::gta6::safe::kStableMs) {
+                    vicex::gta6::safe::Stable(dataFolder);
+                    stable = true;
+                }
+            }
             if (probe) DrawProbeStatus(game.Screen(), probe->Status());
             game.Screen().Present(inFront);
 
@@ -273,6 +361,8 @@ void Run(std::filesystem::path dataFolder) {
         log::Write("ViceX stopped after an unknown error, the game goes on without it");
     }
     Gdiplus::GdiplusShutdown(gdiplus);
+    // Stopped on purpose (the loader's ws_stop): not an early end.
+    vicex::gta6::safe::Stable(dataFolder);
     log::Write("ViceX stopped");
 }
 

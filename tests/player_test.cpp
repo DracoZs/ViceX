@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "gta6/GameMemory.h"
 #include "gta6/GamePlayer.h"
 
 namespace {
@@ -229,6 +230,68 @@ void Locate() {
     Check(!missing.Locate(none) && !missing.Located(), "no image, no player");
 }
 
+// Reads of the game's memory (GameMemory.cpp): a region found readable is
+// remembered and read straight, and memory freed after that fails the read
+// instead of faulting, and is read through the slow path again after.
+void Reads() {
+    void* page = VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    Check(page != nullptr, "a page to read");
+    if (page == nullptr) return;
+    auto* bytes = static_cast<std::uint32_t*>(page);
+    bytes[0] = 0x11223344;
+    bytes[1] = 0x55667788;
+    const auto at = reinterpret_cast<std::uintptr_t>(page);
+    std::uint32_t got[2] = {};
+    Check(vicex::gta6::ReadMemory(at, got, 8) == 8 && got[0] == 0x11223344 && got[1] == 0x55667788, "the first read");
+    bytes[1] = 0x99AABBCC;
+    std::uint32_t again = 0;
+    Check(vicex::gta6::ReadMemory(at + 4, &again, 4) == 4 && again == 0x99AABBCC, "a read from the remembered region");
+    VirtualFree(page, 0, MEM_RELEASE);
+    std::uint32_t gone = 0xFFFFFFFF;
+    Check(vicex::gta6::ReadMemory(at, &gone, 4) == 0 && gone == 0, "freed memory: nothing read, no fault");
+    Check(vicex::gta6::ReadMemory(at, &gone, 4) == 0, "and still nothing the next time");
+
+    // A guarded page is left alone, guard and all: the host guards some memory to see the game's writes.
+    constexpr std::size_t kBig = std::size_t{512} << 20;
+    auto* big = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, kBig, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    Check(big != nullptr, "512 MB, as big as one of the game's heaps");
+    if (big != nullptr) {
+        for (std::size_t i = 0; i < kBig; i += 4096) big[i] = static_cast<std::uint8_t>(i >> 12);
+        const auto bigAt = reinterpret_cast<std::uintptr_t>(big);
+        DWORD was = 0;
+        VirtualProtect(big + 0x5000, 0x1000, PAGE_READWRITE | PAGE_GUARD, &was);
+        std::uint8_t two[0x2000] = {};
+        Check(vicex::gta6::ReadMemory(bigAt + 0x4000, two, sizeof(two)) == 0x1000 && two[0] == 4 && two[0x1000] == 0,
+              "a read across a guarded page gets only the page before");
+        Check(!vicex::gta6::WriteMemory(bigAt + 0x5000, two, 4), "a guarded page isn't written");
+        MEMORY_BASIC_INFORMATION guarded{};
+        VirtualQuery(big + 0x5000, &guarded, sizeof(guarded));
+        Check((guarded.Protect & PAGE_GUARD) != 0, "and its guard is still there");
+        VirtualProtect(big + 0x9000, 0x1000, PAGE_READONLY, &was);
+        Check(vicex::gta6::ReadMemory(bigAt + 0x9000, two, 1) == 1 && two[0] == 9, "a read-only page is read");
+        Check(!vicex::gta6::WriteMemory(bigAt + 0x8FFE, two, 4), "a write that runs into it isn't done");
+        Check(big[0x8FFE] == 0 && big[0x8FFF] == 0, "not even its first half");
+        const std::uint32_t value = 0xA1B2C3D4;
+        std::uint32_t back = 0;
+        Check(vicex::gta6::WriteMemory(bigAt + 0x20FFE, &value, 4) && vicex::gta6::ReadMemory(bigAt + 0x20FFE, &back, 4) == 4 && back == value,
+              "a write across two pages, and back");
+        // Each in a block of its own, so nothing is remembered: what a frame paid for a first read.
+        // VirtualQuery alone takes about 1 ms each here (5 ms in 2 GB); 200 of them were 200 ms.
+        LARGE_INTEGER rate{}, from{}, to{};
+        QueryPerformanceFrequency(&rate);
+        QueryPerformanceCounter(&from);
+        int good = 0;
+        for (int i = 1; i <= 200; ++i) good += vicex::gta6::ReadMemory(bigAt + i * 0x200000ull, two, 1) == 1;
+        QueryPerformanceCounter(&to);
+        const double ms = static_cast<double>(to.QuadPart - from.QuadPart) * 1000.0 / static_cast<double>(rate.QuadPart);
+        std::printf("      200 first reads in 512 MB: %.2f ms\n", ms);
+        Check(good == 200 && ms < 20.0, "first reads in a big region don't stall");
+        VirtualFree(big, 0, MEM_RELEASE);
+    }
+    std::uint32_t none = 1;
+    Check(vicex::gta6::ReadMemory(0x10, &none, 4) == 0, "an address nothing is at");
+}
+
 }  // namespace
 
 int main() {
@@ -236,6 +299,7 @@ int main() {
     Search();
     Player();
     Locate();
+    Reads();
     std::printf(g_failures == 0 ? "all passed\n" : "%d failed\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -1,5 +1,5 @@
-// vicex.dll: the file that goes at the top of the host's mods folder — or is
-// injected into the host by the launcher. The host loads it with
+// vicex.dll: the file that goes at the top of the host's mods folder (installer\install.bat puts it there), or
+// is injected into the host by a developer's tool or the old ViceX launcher. The host loads it with
 // LoadLibraryW before the game starts; it then loads the trainer
 // itself, vicex\vicex_core.dll, from a copy in %TEMP% and starts it. See
 // darner/ModFormat.h for the layout and the two exports.
@@ -20,6 +20,7 @@ namespace {
 using namespace vicex::darner;
 
 constexpr DWORD kWatchEveryMs = 500;
+constexpr DWORD kOnlineWatchMs = 180000;  // how long VI:MP's client may still arrive after ViceX
 
 std::wstring g_modsFolder;  // the folder vicex.dll is in, with no trailing slash
 std::wstring g_logPath;
@@ -181,13 +182,46 @@ void Stop(LoadedCore& loaded) {
     Log("core stopped and unloaded");
 }
 
+// ViceX is for story mode. VI:MP (vimp.app), a multiplayer for GTA VI, puts its
+// client in the same mods folder, so the host loads both: ViceX stays idle in
+// its games. Its launcher sets VIMP_* variables for the game it starts, and the
+// client is vimp.asi. Nothing is hidden from VI:MP: vicex.dll stays loaded and
+// named, so a server that refuses other mods can see it.
+std::string VimpGame() {
+    for (const wchar_t* name : {L"VIMP_SERVER", L"VIMP_FREEROAM"}) {
+        if (GetEnvironmentVariableW(name, nullptr, 0) > 1) return "VI:MP started this game";
+    }
+    return GetModuleHandleW(L"vimp.asi") != nullptr ? "VI:MP's client (vimp.asi) is loaded in this game" : "";
+}
+
+constexpr const char* kIdle = ": ViceX is for story mode only and stays idle here. Run install.bat /remove before you "
+                              "play VI:MP if its servers refuse other mods";
+
 DWORD WINAPI LoaderMain(LPVOID) {
     const std::wstring folder = g_modsFolder + L"\\" + kFolder;
     const std::wstring core = folder + L"\\" + kCoreFile;
     Log(std::string("ViceX ") + vicex::kVersion + " loader in " + ExeName() + " (process " +
         std::to_string(GetCurrentProcessId()) + ")");
+    // One ViceX per game. A second vicex.dll can arrive from another of the
+    // host's mods folders, or by injection after the host loaded one
+    // from mods\: two cores would read the same keys and write the same
+    // game memory. The first one to get here runs; the others stay idle.
+    // The mutex lives as long as the process (never closed on purpose).
+    const std::wstring once = L"Local\\ViceX-loader-" + std::to_wstring(GetCurrentProcessId());
+    const HANDLE mutex = CreateMutexW(nullptr, FALSE, once.c_str());
+    if (mutex != nullptr && GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(mutex);
+        Log("another ViceX is already running in this game; this copy does nothing. Keep only one vicex.dll "
+            "(in one mods folder), and close the old ViceX launcher if it is open");
+        return 0;
+    }
     if (!Exists(core)) {
         Log("vicex\\vicex_core.dll is missing: run ViceX.exe again to set itself up");
+        return 0;
+    }
+
+    if (const std::string vimp = VimpGame(); !vimp.empty()) {
+        Log(vimp + kIdle);
         return 0;
     }
 
@@ -198,11 +232,17 @@ DWORD WINAPI LoaderMain(LPVOID) {
     Start(core, generation, loaded);
 
     // Development: reload the core whenever a new build replaces it.
-    if (!Exists(folder + L"\\" + kDevMarker)) return 0;
-    Log("vicex.dev: watching vicex_core.dll for new builds");
+    const bool dev = Exists(folder + L"\\" + kDevMarker);
+    if (dev) Log("vicex.dev: watching vicex_core.dll for new builds");
     Stamp seen = running;
-    for (;;) {
+    for (DWORD waited = 0; dev || waited < kOnlineWatchMs; waited += kWatchEveryMs) {
         Sleep(kWatchEveryMs);
+        if (const std::string vimp = VimpGame(); !vimp.empty()) {
+            Log(vimp + kIdle);
+            Stop(loaded);
+            return 0;
+        }
+        if (!dev) continue;
         Stamp now;
         if (!ReadStamp(core, now) || now == running) continue;
         // Wait one more round with no change, so a build still being written isn't loaded.
@@ -215,6 +255,7 @@ DWORD WINAPI LoaderMain(LPVOID) {
         running = now;
         Start(core, generation, loaded);
     }
+    return 0;
 }
 
 }  // namespace

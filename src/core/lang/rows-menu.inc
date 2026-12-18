@@ -3,6 +3,11 @@
 
 // ---- Pages
 {"Main menu", "Menu principal", "Menú principal", "Главное меню", "主菜单", "Hauptmenü"},
+// The main menu's headings in the Sidebar look, and the options a section holds.
+{"Quick access", "Accès rapide", "Acceso rápido", "Быстрый доступ", "快速访问", "Schnellzugriff"},
+{"You", "Vous", "Tú", "Вы", "你", "Du"},
+{"{} option", "{} option", "{} opción", "{} опция", "{} 个选项", "{} Option"},
+{"{} options", "{} options", "{} opciones", "{} опций", "{} 个选项", "{} Optionen"},
 {"Player", "Joueur", "Jugador", "Игрок", "玩家", "Spieler"},
 {"Vehicles", "Véhicules", "Vehículos", "Транспорт", "载具", "Fahrzeuge"},
 {"Weapons", "Armes", "Armas", "Оружие", "武器", "Waffen"},
@@ -83,6 +88,8 @@
 {"Reactive", "Réactives", "Reactivos", "Реактивные", "随区块变化", "Reaktiv"},
 {"Fixed", "Fixes", "Fijos", "Фиксированные", "固定", "Fest"},
 {"Obsidian", "Obsidienne", "Obsidiana", "Обсидиан", "黑曜石", "Obsidian"},
+{"Aurora", "Aurore", "Aurora", "Аврора", "极光", "Aurora"},
+{"Sidebar", "Barre latérale", "Barra lateral", "Боковая панель", "侧边栏", "Seitenleiste"},
 {"Profile {}", "Profil {}", "Perfil {}", "Профиль {}", "配置档 {}", "Profil {}"},
 {"Slot {}", "Emplacement {}", "Ranura {}", "Слот {}", "槽位 {}", "Platz {}"},
 {"slot {}", "l'emplacement {}", "la ranura {}", "слоте {}", "槽位 {}", "Platz {}"},
@@ -258,7 +265,7 @@
 {"Fire ammo", "Munitions incendiaires", "Munición incendiaria", "Зажигательные патроны", "燃烧弹药", "Brandmunition"},
 {"One-hit kill", "Tuer en un coup", "Matar de un golpe", "Убийство с одного удара", "一击必杀", "One-Hit-Kill"},
 {"Teleport gun", "Pistolet de téléportation", "Pistola de teletransporte", "Телепорт-пушка", "传送枪", "Teleport-Waffe"},
-{"Adds every weapon with plenty of ammo", "Ajoute toutes les armes avec beaucoup de munitions", "Añade todas las armas con mucha munición", "Выдаёт всё оружие с запасом патронов", "获得全部武器和充足弹药", "Gibt jede Waffe mit viel Munition"},
+{"Fills every free place on your body (2 long guns, 2 handguns, a melee weapon, a throwable) with plenty of ammo", "Remplit chaque emplacement libre sur vous (2 armes longues, 2 armes de poing, une arme de mêlée, une arme de jet) avec beaucoup de munitions", "Llena cada hueco libre de tu cuerpo (2 armas largas, 2 cortas, una cuerpo a cuerpo, una arrojadiza) con mucha munición", "Заполняет каждое свободное место на теле (2 длинных ствола, 2 пистолета, холодное и метательное оружие) с запасом патронов", "填满身上每个空位（2 把长枪、2 把手枪、1 把近战武器、1 件投掷物）并配足弹药", "Füllt jeden freien Platz am Körper (2 Langwaffen, 2 Handwaffen, eine Nahkampfwaffe, eine Wurfwaffe) mit viel Munition"},
 {"Takes away every weapon you carry", "Retire toutes vos armes", "Quita todas las armas que llevas", "Забирает всё ваше оружие", "移除你携带的全部武器", "Nimmt dir alle Waffen weg"},
 {"Your clip never runs out, so you never reload", "Votre chargeur ne se vide jamais, plus besoin de recharger", "Tu cargador nunca se vacía, así que nunca recargas", "Магазин не кончается, перезарядка не нужна", "弹匣永不打空，无需换弹", "Dein Magazin wird nie leer, du lädst nie nach"},
 {"Bullets explode where they hit", "Les balles explosent à l'impact", "Las balas explotan donde impactan", "Пули взрываются при попадании", "子弹命中处会爆炸", "Kugeln explodieren beim Einschlag"},

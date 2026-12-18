@@ -13,6 +13,7 @@ enum class Action {
     Select,
     Back,
     Favorite,  // pin or unpin the selected option
+    Shortcut,  // give the selected option a key of its own
 };
 
 }  // namespace vicex

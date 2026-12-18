@@ -29,6 +29,10 @@ public:
     void OnAction(Action action, double nowMs);
     // Call once per frame.
     void Tick(double nowMs);
+    // Safe start (gta6/SafeStart.h): every option off for this run, with
+    // `notice` on the first frame. settings.ini keeps the player's options
+    // until they change one, so a start after this one has them back.
+    void StartSafe(const std::string& notice);
 
     const Menu& GetMenu() const { return menu_; }
 
@@ -44,6 +48,20 @@ public:
     FavoriteKeys FavoriteShortcuts() const;
     // Runs favorite number n (from 1), as its shortcut does.
     void UseFavorite(int n, double nowMs);
+
+    // Keys of their own for any option, picked with Action::Shortcut on its
+    // row. The adapter maps these names to its key codes, and reports them
+    // while WaitingForKey() (the next one pressed is the option's) and, with
+    // the menu closed, when one in Shortcuts() is pressed.
+    static const std::vector<std::string>& ShortcutKeyNames();
+    struct ShortcutKey {
+        std::string key;     // one of ShortcutKeyNames()
+        std::string option;  // "Page/Label"
+    };
+    const std::vector<ShortcutKey>& Shortcuts() const { return shortcuts_; }
+    bool WaitingForKey() const { return !waitingFor_.empty(); }
+    void PickKey(const std::string& name, double nowMs);  // empty: no key for it
+    void UseShortcut(const std::string& name, double nowMs);
 
 private:
     struct BoolSetting {
@@ -61,6 +79,8 @@ private:
     void RegisterSettings();
     void BuildMenu();
     void RunSearch();
+    void AskForKey();
+    void RefreshShortcuts();  // Settings > Shortcut keys
     void BuildPlayer(int page);
     void BuildVehicles(int page, int spawner);
     // The spawner's rows for models[first, last) on a page: Select spawns one.
@@ -75,6 +95,11 @@ private:
     void BuildSettings(int page, int hologram, int profiles);
     void BuildHologram(int page);
     void BuildProfiles(int page);
+    std::vector<std::string> ProfileChoices() const;  // "Profile 1", or "Profile 1: Driving"
+    void RefreshProfileChoices();
+    void RenameProfile(int slot);
+    void ExportProfile(int slot);
+    void ImportProfile(int slot);
     void BuildGameOptions(const std::vector<std::pair<std::string, int>>& pages);
     // The sub-pages that group each top page's options ("Player/Movement"...),
     // created before the Build* calls so items can go straight into them.
@@ -91,6 +116,8 @@ private:
                           std::function<void(bool)> onChange = {});
     void ApplyPerFrameFeatures();
     void TurnEverythingOff();
+    // False, with a notice, while the game is loading.
+    bool InGameOrSay();
 
     void LoadSettings();
     Settings CurrentSettings() const;
@@ -126,6 +153,11 @@ private:
         int sub;
     };
     std::vector<GroupRow> groupRows_;
+
+    std::vector<ShortcutKey> shortcuts_;
+    std::string waitingFor_;        // the option the next key is for
+    double waitingUntilMs_ = 0.0;
+    int shortcutPick_ = 0, shortcutsLanguage_ = -1;
 
     // Player
     bool godMode_ = false;
@@ -204,11 +236,15 @@ private:
     int fixedColorIndex_ = 0;
     bool chaseWhenWanted_ = true;
     int menuSideIndex_ = 0;
-    int menuStyleIndex_ = 0;     // 0 Obsidian, 1 Hologram
+    int menuStyleIndex_ = 3;     // 0 Obsidian, 1 Hologram, 2 Aurora, 3 Sidebar (the default)
     int menuSizeIndex_ = 1;      // kMenuSizes: Medium
     bool animatedLogo_ = true;   // Obsidian: the neon on the header's X
+    bool reduceMotion_ = false;  // REQ-UX-006: Settings > Reduce motion
     int openKeyIndex_ = 0;  // F4
     std::string startNotice_;  // shown on the first frame (the open key moved)
+    // REQ-UX-005: how to open the menu, once per settings file (each host's
+    // ViceX has its own), the first time the game is in play.
+    bool hintPending_ = false;
     int padOpenIndex_ = 0;  // PadOpen::RbRight
     int favoriteKeysIndex_ = 0;  // FavoriteKeys::Off
     int languageIndex_ = 0;  // lang::Language: English
@@ -218,6 +254,10 @@ private:
     int profileSaveSlot_ = 0;
     int profileLoadSlot_ = 0;
     int profileClearSlot_ = 0;
+    std::array<std::string, kProfileSlots> profileNames_{};  // "" when unnamed
+    int profileRenameSlot_ = 0;
+    int profileExportSlot_ = 0;
+    int profileImportSlot_ = 0;
 
     // Hologram look
     int holoGlassIndex_ = 2;

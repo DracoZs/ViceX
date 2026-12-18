@@ -110,6 +110,32 @@ constexpr FnSpec kSpecs[kFnCount] = {
     // Only the bytes before their read of gs:[0x58], which a host may rewrite.
     {Fn::TaskPin, 0x381A110, "41 57 41 56 41 54 56 57 53 48 83 EC 38 48 89 D7"},
     {Fn::TaskUnpin, 0x205D410, "41 57 41 56 41 54 56 57 53 48 83 EC 28 83 39 00"},
+    {Fn::EntityFromId, 0x4D9FA40, "48 83 EC 28 E8 17 00 00 00 48 85 C0 74 09 48 8B 40 30 48 83 C4 28 C3 31 C0 EB F7 CC CC CC CC CC"},
+    {Fn::SetBodyControl, 0x4F95310, "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 58 C5 F8 29 7C 24 40 C5 F8 29 74 24 30 80 B9 E8 00"},
+    {Fn::InventoryReady, 0x129270, "48 89 D0 48 85 D2 74 0A 89 CA 48 89 C1 E9 0E 00"},
+    {Fn::SlotDef, 0x3338D40, "56 48 8B 05 58 E8 87 07 48 85 C0 74 5D 0F B7 90 B8 00 00 00 48 85 D2 74 51 4C 8B 80 B0 00 00 00"},
+    {Fn::MoneySplit, 0x8F8C70, "41 57 41 56 41 54 56 57 55 53 48 81 EC 10 01 00 00 48 8B BC 24 78 01 00 00 4C 8B B4 24 70 01 00"},
+    {Fn::TxRequestInit, 0x2EBA520, "41 57 41 56 56 57 55 53 48 81 EC 48 01 00 00 44 8B 94 24 B0 01 00 00 48 89 CE 48 8B 8C 24 B8 01"},
+    {Fn::TxAddRequest, 0x15A4F20, "41 56 56 57 53 48 81 EC 18 02 00 00 48 8D 5C 24 30 48 89 CE 48 8D 7C 24 2F 48 89 D9 44 88 07 E8"},
+    {Fn::TxRequestFree, 0xBFE920, "41 57 41 56 56 57 53 48 83 EC 20 48 8D 05 AE B8 B1 05 48 89 CE 48 89 01 31 C0 89 41 08 89 41 10"},
+    {Fn::GameFree, 0x4D9C130, "E9 1B 00 00 00 CC CC CC CC CC CC CC CC CC CC CC"},
+    {Fn::BankBalance, 0xB7C910, "48 83 EC 28 48 8B 05 1D A5 FD 09 48 85 C0 74 17 8B 88 9C 00 00 00 E8 A5 E7 52 04 48 89 C1 48 83"},
+    {Fn::CashBalance, 0xB7C9E0, "48 83 EC 28 48 8B 05 4D A4 FD 09 48 85 C0 74 17 8B 88 9C 00 00 00 E8 D5 E6 52 04 48 89 C1 48 83"},
+    {Fn::ItemKey, 0x1A67930, "56 57 55 53 48 83 EC 28 44 89 C0 44 89 C5 89 11 44 89 49 04 66 C7 41 09 00 03 48 89 CE C6 41 0B"},
+    {Fn::AssetResident, 0x19E4DD0, "56 57 48 83 EC 28 48 89 CE 48 8D 7C 24 20 48 89 F9 48 89 F2 E8 87 23 16 FF 8A 56 0A 48 89 F9 E8"},
+    {Fn::AssetRequest, 0x7A0E80, "56 57 48 83 EC 78 4C 89 C8 4C 8B 8C 24 B8 00 00 00 48 89 CF 48 8B 8C 24 B0 00 00 00 48 89 D6 48"},
+    {Fn::RemoveMetaItem, 0x19E50C0, "56 57 55 53 48 83 EC 28 44 89 C3 89 D6 89 CD E8 DC 32 60 FF 48 85 C0 74 23 89 E9 48 89 C7 E8 6D"},
+    {Fn::GameText, 0x10FBF80, "48 83 EC 28 41 89 D0 89 CA 48 8D 4C 24 20 48 B8 00 00 00 00 FF FF FF FF 48 89 01 E8 50 9D A8 FF"},
+    {Fn::ModSlots, 0x3816DB0, "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 38 48 89 D6 E8 88 13 65 01 48 85 C0 0F 84 AC 03 00"},
+    {Fn::ModSlotItems, 0x3817190, "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 48 4C 89 C6 89 D7 E8 A6 0F 65 01 48 85 C0 0F 84 3F"},
+    {Fn::InvFind, 0xB44D50, "56 57 53 48 83 EC 20 48 8D B1 00 78 00 00 48 89 CB 89 D7 48 89 F1 E8 D5 FD 4B FF 8B 83 C8 77 00"},
+    {Fn::AddRequestInit, 0x5A76220, "41 57 41 56 41 54 56 57 53 48 81 EC 58 01 00 00 45 31 F6 48 8D 05 A6 3F CA 00 48 89 CE 31 D2 4C"},
+    {Fn::AddRequestFill, 0x3EA46A0, "56 57 53 48 83 EC 50 8B 01 48 8D 5C 24 40 48 89 D6 48 89 CF 89 42 10 C6 42 14 01 48 8B 41 04 48"},
+    {Fn::AddReasonOk, 0x3EA4B70, "48 83 EC 28 89 CA B1 01 E8 A3 13 01 FF 34 01 48 83 C4 28 C3 CC CC CC CC CC CC CC CC CC CC CC CC"},
+    {Fn::AddRequestSubmit, 0x1B111B0, "41 56 56 57 53 48 81 EC 18 02 00 00 4C 8D 74 24 30 48 89 D6 48 89 CF 48 8D 5C 24 2F 4C 89 C2 4C"},
+    // Only the bytes before its read of gs:[0x58], which a host may rewrite.
+    {Fn::LockEnter, 0x4B40, "41 57 41 56 56 57 55 53 48 83 EC 28 8B 69 1C 48"},
+    {Fn::LockLeave, 0x4D9DAB0, "48 8B 01 FF 49 10 75 2A 49 B8 00 00 00 00 FF FF FF FF 44 8D 48 FF 48 89 C2 4D 09 C1 F0 4C 0F B1"},
 };
 
 const char* const kFnNames[kFnCount] = {
@@ -124,7 +150,9 @@ const char* const kFnNames[kFnCount] = {
     "SetExpression", "ApplyExpressions", "OutfitLookup", "OutfitRandom", "OutfitApply", "SetLivery", "GetLivery",
     "Variation", "ApplyVariation", "ExtraComp", "ExtraOn", "ExtraOff", "RelGroup", "RelGroupDefault", "AddToGroup",
     "FollowOffset", "CombatPed", "EquipWeapon", "ProofComp", "ProofFlag", "DestroyEntity", "MetaPedComp", "InvCreateBatch", "LoadoutAddToTx", "InvSubmitBatch",
-    "TaskPin", "TaskUnpin",
+    "TaskPin", "TaskUnpin", "EntityFromId", "SetBodyControl",
+    "InventoryReady", "SlotDef", "MoneySplit", "TxRequestInit", "TxAddRequest", "TxRequestFree", "GameFree", "BankBalance", "CashBalance", "ItemKey", "AssetResident", "AssetRequest", "RemoveMetaItem", "GameText",
+    "ModSlots", "ModSlotItems", "InvFind", "AddRequestInit", "AddRequestFill", "AddReasonOk", "AddRequestSubmit", "LockEnter", "LockLeave",
 };
 
 bool Matches(std::uintptr_t at, const char* pattern) {
@@ -474,6 +502,36 @@ void PedTaskCells(std::uint64_t model, std::uint64_t xy, std::uint32_t zBits, fl
     out[9] = static_cast<std::uint32_t>(-15793149);
     out[10] = 1;
     out[13] = token;
+}
+
+std::size_t WalkStatMap(std::uintptr_t table, std::uint32_t groups, ReadFn read, StatKeepFn keep, StatVisitFn visit,
+                        void* context) {
+    static std::uint8_t chunk[kStatGroupsPerRead * kStatGroupSize];  // the game's thread only
+    std::size_t reads = 0;
+    for (std::uint32_t first = 0; first < groups; first += kStatGroupsPerRead) {
+        const std::uint32_t count = std::min(kStatGroupsPerRead, groups - first);
+        ++reads;
+        const bool whole = read(table + first * kStatGroupSize, chunk, count * kStatGroupSize);
+        for (std::uint32_t n = 0; n < count; ++n) {
+            std::uint8_t* raw = chunk + n * kStatGroupSize;
+            if (!whole) {
+                ++reads;
+                if (!read(table + (first + n) * kStatGroupSize, raw, kStatGroupSize)) return reads;
+            }
+            for (int slot = 0; slot < 16; ++slot) {
+                if ((raw[slot] & 0x80) != 0) continue;
+                const std::uint8_t* at = raw + 0x10 + slot * 0x18;
+                StatEntry entry;
+                std::memcpy(&entry.base, at, 4);
+                std::memcpy(&entry.perm, at + 4, 4);
+                std::memcpy(&entry.prefix, at + 8, 4);
+                if (keep != nullptr && !keep(entry.base, entry.perm)) continue;
+                std::memcpy(&entry.stat, at + 0x10, sizeof(entry.stat));
+                if (!visit(entry, context)) return reads;
+            }
+        }
+    }
+    return reads;
 }
 
 }  // namespace vicex::gta6::direct

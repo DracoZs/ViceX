@@ -41,9 +41,11 @@ void DrawBrackets(Canvas& game, const Style& style, float x, float y, float widt
 void DrawLabel(Canvas& game, const Style& style, const std::string& text, float x, float y,
                float scale, brand::Rgba color, TextAlign align, float rightEdge);
 
-// Scanlines over an area plus a soft band of light that slowly travels down it.
+// Scanlines over an area plus a soft band of light that travels down it once,
+// `sinceMs` after the area appeared (negative: no band). Nothing loops, so a
+// still panel draws the same frame and costs nothing (see Overlay's PresentGate).
 void DrawScan(Canvas& game, const Style& style, float x, float y, float width, float height,
-              float alpha, double nowMs);
+              float alpha, double sinceMs);
 
 // 1 once a panel has settled; while it materializes (progress below 1) it
 // flickers between dim and full, like a projector warming up.

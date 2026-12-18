@@ -1,6 +1,9 @@
 #include "gta6/Overlay.h"
+#include "gta6/Log.h"
 
 #include <objidl.h>
+
+#include <emmintrin.h>
 
 #include <algorithm>
 #include <cmath>
@@ -201,6 +204,28 @@ int Overlay::LoadImageFile(const std::filesystem::path& file) {
         graphics.DrawImage(&source, 0, 0, static_cast<INT>(source.GetWidth()), static_cast<INT>(source.GetHeight()));
     }
     images_.push_back(std::move(image));
+    lights_.push_back(false);
+    return static_cast<int>(images_.size()) - 1;
+}
+
+int Overlay::MakeLight(int width, int height, float (*alpha)(float u, float v)) {
+    if (width <= 0 || height <= 0 || alpha == nullptr) return -1;
+    auto image = std::make_unique<gp::Bitmap>(width, height, PixelFormat32bppPARGB);
+    gp::BitmapData data{};
+    gp::Rect all(0, 0, width, height);
+    if (image->LockBits(&all, gp::ImageLockModeWrite, PixelFormat32bppPARGB, &data) != gp::Ok) return -1;
+    for (int y = 0; y < height; ++y) {
+        auto* row = reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(data.Scan0) + static_cast<std::ptrdiff_t>(y) * data.Stride);
+        for (int x = 0; x < width; ++x) {
+            const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(width);
+            const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(height);
+            const auto a = static_cast<std::uint32_t>(std::lround(std::clamp(alpha(u, v), 0.0f, 1.0f) * 255.0f));
+            row[x] = a * 0x01010101u;  // white, premultiplied
+        }
+    }
+    image->UnlockBits(&data);
+    images_.push_back(std::move(image));
+    lights_.push_back(true);
     return static_cast<int>(images_.size()) - 1;
 }
 
@@ -452,19 +477,24 @@ bool PngEncoder(CLSID& clsid) {
 
 }  // namespace
 
-bool Overlay::SavePng(const std::filesystem::path& file, brand::Rgba background) {
+bool Overlay::SavePng(const std::filesystem::path& file, brand::Rgba background, const std::filesystem::path& backdrop) {
     const int width = static_cast<int>(client_.right - client_.left);
     const int height = static_cast<int>(client_.bottom - client_.top);
     CLSID png{};
     if (width <= 0 || height <= 0 || !PngEncoder(png)) return false;
+    // The frame as the screen gets it (DrawSurface), then over the backdrop.
+    if (!EnsureSurface(width, height)) return false;
+    DrawSurface(0, 0, width, height);
     gp::Bitmap image(width, height, PixelFormat32bppPARGB);
     {
         gp::Graphics graphics(&image);
         graphics.Clear(ToColor(background));
-        graphics.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
-        graphics.SetInterpolationMode(gp::InterpolationModeHighQualityBilinear);
-        graphics.SetTextRenderingHint(gp::TextRenderingHintAntiAlias);
-        for (const auto& command : commands_) Render(graphics, command);
+        if (!backdrop.empty()) {
+            gp::Bitmap picture(backdrop.wstring().c_str());
+            if (picture.GetLastStatus() == gp::Ok) graphics.DrawImage(&picture, 0, 0, width, height);
+        }
+        gp::Bitmap frame(surfaceWidth_, surfaceHeight_, surfaceWidth_ * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits_));
+        graphics.DrawImage(&frame, gp::Rect(0, 0, width, height), 0, 0, width, height, gp::UnitPixel);
     }
     return image.Save(file.wstring().c_str(), &png, nullptr) == gp::Ok;
 }
@@ -472,6 +502,254 @@ bool Overlay::SavePng(const std::filesystem::path& file, brand::Rgba background)
 void Overlay::Hide() {
     if (shown_ && window_ != nullptr) ShowWindow(window_, SW_HIDE);
     shown_ = false;
+    gate_.Invalidate();
+}
+
+// Once a minute, while the overlay is in use: how many frames were drawn and
+// how many were the same as the one on screen and skipped.
+void Overlay::ReportFrames() {
+    const DWORD now = GetTickCount();
+    if (reportedAtMs_ == 0) reportedAtMs_ = now;
+    if (now - reportedAtMs_ < 60000) return;
+    reportedAtMs_ = now;
+    const std::uint64_t presented = gate_.Presented() - reportedPresented_;
+    const std::uint64_t skipped = gate_.Skipped() - reportedSkipped_;
+    reportedPresented_ = gate_.Presented();
+    reportedSkipped_ = gate_.Skipped();
+    if (presented + skipped == 0) return;
+    vicex::log::Write("Overlay: " + std::to_string(presented) + " frames drawn, " + std::to_string(skipped) +
+                      " unchanged frames skipped in the last minute");
+}
+
+long long Overlay::DrawForBench() {
+    const long clientWidth = client_.right - client_.left;
+    const long clientHeight = client_.bottom - client_.top;
+    if (commands_.empty() || clientWidth <= 0 || clientHeight <= 0) return 0;
+    const int left = std::clamp(static_cast<int>(std::floor(minX_)) - 2, 0, static_cast<int>(clientWidth));
+    const int top = std::clamp(static_cast<int>(std::floor(minY_)) - 2, 0, static_cast<int>(clientHeight));
+    const int right = std::clamp(static_cast<int>(std::ceil(maxX_)) + 2, 0, static_cast<int>(clientWidth));
+    const int bottom = std::clamp(static_cast<int>(std::ceil(maxY_)) + 2, 0, static_cast<int>(clientHeight));
+    if (right <= left || bottom <= top || !EnsureSurface(right - left, bottom - top)) return 0;
+    DrawSurface(left, top, right - left, bottom - top);
+    return static_cast<long long>(right - left) * (bottom - top);
+}
+
+namespace {
+
+// a * b / 255, rounded, for a and b up to 255.
+inline std::uint32_t Mul255(std::uint32_t v) { return (v + 1 + (v >> 8)) >> 8; }
+
+// A premultiplied pixel over another.
+inline std::uint32_t Over(std::uint32_t src, std::uint32_t dst) {
+    const std::uint32_t keep = 255 - (src >> 24);
+    if (keep == 0) return src;
+    const std::uint32_t rb = (dst & 0x00FF00FF) * keep;
+    const std::uint32_t ag = ((dst >> 8) & 0x00FF00FF) * keep;
+    const std::uint32_t rbOut = ((rb + 0x00010001 + ((rb >> 8) & 0x00FF00FF)) >> 8) & 0x00FF00FF;
+    const std::uint32_t agOut = (ag + 0x00010001 + ((ag >> 8) & 0x00FF00FF)) & 0xFF00FF00;
+    return src + (rbOut | agOut);
+}
+
+// A premultiplied pixel at `alpha` (0 to 255) of its strength.
+inline std::uint32_t Fade(std::uint32_t p, std::uint32_t alpha) {
+    const std::uint32_t rb = (p & 0x00FF00FF) * alpha;
+    const std::uint32_t ag = ((p >> 8) & 0x00FF00FF) * alpha;
+    return (((rb + 0x00010001 + ((rb >> 8) & 0x00FF00FF)) >> 8) & 0x00FF00FF) |
+           ((ag + 0x00010001 + ((ag >> 8) & 0x00FF00FF)) & 0xFF00FF00);
+}
+
+}  // namespace
+
+const Overlay::Sprite* Overlay::SpriteFor(int image, int width, int height, brand::Rgba tint) {
+    const std::uint32_t rgb = (static_cast<std::uint32_t>(tint.r) << 16) | (static_cast<std::uint32_t>(tint.g) << 8) | tint.b;
+    const auto key = std::make_tuple(image, width, height, rgb);
+    if (auto found = sprites_.find(key); found != sprites_.end()) return &found->second;
+    if (sprites_.size() >= 512) sprites_.clear();  // sizes that came and went in an animation
+    gp::Bitmap* source = images_[static_cast<std::size_t>(image)].get();
+    gp::Bitmap scaled(width, height, PixelFormat32bppPARGB);
+    {
+        gp::Graphics graphics(&scaled);
+        graphics.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
+        graphics.SetInterpolationMode(gp::InterpolationModeHighQualityBilinear);
+        // The game's tint: each channel of the image multiplied by the tint's
+        // (its strength is applied when the sprite is drawn).
+        gp::ColorMatrix matrix = {{
+            {tint.r / 255.0f, 0, 0, 0, 0},
+            {0, tint.g / 255.0f, 0, 0, 0},
+            {0, 0, tint.b / 255.0f, 0, 0},
+            {0, 0, 0, 1, 0},
+            {0, 0, 0, 0, 1},
+        }};
+        gp::ImageAttributes attributes;
+        attributes.SetColorMatrix(&matrix);
+        attributes.SetWrapMode(gp::WrapModeTileFlipXY);  // no dark fringe where an image is stretched
+        graphics.DrawImage(source, gp::RectF(0, 0, static_cast<gp::REAL>(width), static_cast<gp::REAL>(height)), 0, 0,
+                           static_cast<gp::REAL>(source->GetWidth()), static_cast<gp::REAL>(source->GetHeight()), gp::UnitPixel,
+                           &attributes);
+    }
+    Sprite sprite;
+    sprite.width = width;
+    sprite.height = height;
+    sprite.pixels.assign(static_cast<std::size_t>(width) * height, 0);
+    gp::BitmapData data{};
+    gp::Rect all(0, 0, width, height);
+    if (scaled.LockBits(&all, gp::ImageLockModeRead, PixelFormat32bppPARGB, &data) == gp::Ok) {
+        for (int row = 0; row < height; ++row) {
+            std::memcpy(sprite.pixels.data() + static_cast<std::size_t>(row) * width,
+                        static_cast<const std::uint8_t*>(data.Scan0) + static_cast<std::ptrdiff_t>(row) * data.Stride,
+                        static_cast<std::size_t>(width) * 4);
+        }
+        scaled.UnlockBits(&data);
+    }
+    return &sprites_.emplace(key, std::move(sprite)).first->second;
+}
+
+namespace {
+
+// Four pixels at a time, with the same arithmetic as Over and Fade above, so
+// the result is the same to the bit (the menu benchmark draws the same frames).
+// v * k / 255, rounded as Mul255, in 16-bit lanes (v * k is at most 65025).
+inline __m128i MulLanes(__m128i v, __m128i k) {
+    const __m128i one = _mm_set1_epi16(1);
+    const __m128i product = _mm_mullo_epi16(v, k);
+    return _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(product, one), _mm_srli_epi16(product, 8)), 8);
+}
+
+// Each pixel's alpha in all four of its lanes.
+inline __m128i AlphaLanes(__m128i lanes) {
+    return _mm_shufflehi_epi16(_mm_shufflelo_epi16(lanes, _MM_SHUFFLE(3, 3, 3, 3)), _MM_SHUFFLE(3, 3, 3, 3));
+}
+
+// Premultiplied src over dst, two pixels in 16-bit lanes each.
+inline __m128i OverLanes(__m128i src, __m128i dst) {
+    const __m128i keep = _mm_sub_epi16(_mm_set1_epi16(255), AlphaLanes(src));
+    return _mm_add_epi16(src, MulLanes(dst, keep));
+}
+
+// Blends four source pixels (already premultiplied and faded) over four of the row.
+inline void OverFour(const __m128i src, std::uint32_t* row) {
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i dst = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row));
+    const __m128i lo = OverLanes(_mm_unpacklo_epi8(src, zero), _mm_unpacklo_epi8(dst, zero));
+    const __m128i hi = OverLanes(_mm_unpackhi_epi8(src, zero), _mm_unpackhi_epi8(dst, zero));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(row), _mm_packus_epi16(lo, hi));
+}
+
+}  // namespace
+
+void Overlay::FillBox(const Command& command) {
+    const auto& c = command.color;
+    const std::uint32_t pixel = (static_cast<std::uint32_t>(c.a) << 24) | (Mul255(c.r * c.a) << 16) | (Mul255(c.g * c.a) << 8) |
+                                Mul255(c.b * c.a);
+    const int x0 = std::max(0, static_cast<int>(command.x) - targetLeft_);
+    const int y0 = std::max(0, static_cast<int>(command.y) - targetTop_);
+    const int x1 = std::min(targetWidth_, static_cast<int>(command.x + command.width) - targetLeft_);
+    const int y1 = std::min(targetHeight_, static_cast<int>(command.y + command.height) - targetTop_);
+    if (c.a == 0) return;
+    const __m128i four = _mm_set1_epi32(static_cast<int>(pixel));
+    for (int y = y0; y < y1; ++y) {
+        auto* row = reinterpret_cast<std::uint32_t*>(targetBits_ + static_cast<std::ptrdiff_t>(y) * targetStride_);
+        if (c.a == 255) {
+            std::fill(row + x0, row + std::max(x0, x1), pixel);
+            continue;
+        }
+        int x = x0;
+        for (; x + 4 <= x1; x += 4) OverFour(four, row + x);
+        for (; x < x1; ++x) row[x] = Over(pixel, row[x]);
+    }
+}
+
+void Overlay::BlitImage(const Command& command) {
+    const int left = static_cast<int>(std::lround(command.x));
+    const int top = static_cast<int>(std::lround(command.y));
+    const int width = static_cast<int>(std::lround(command.x + command.width)) - left;
+    const int height = static_cast<int>(std::lround(command.y + command.height)) - top;
+    if (width <= 0 || height <= 0 || command.color.a == 0) return;
+    const bool light = command.image >= 0 && static_cast<std::size_t>(command.image) < lights_.size() &&
+                       lights_[static_cast<std::size_t>(command.image)];
+    // A light is scaled once, white, and takes its color here.
+    const Sprite* sprite = SpriteFor(command.image, width, height, light ? brand::Rgba{255, 255, 255, 255} : command.color);
+    const auto& c = command.color;
+    const std::uint32_t alpha = c.a;
+    const std::uint32_t tint = (alpha << 24) | (Mul255(c.r * alpha) << 16) | (Mul255(c.g * alpha) << 8) | Mul255(c.b * alpha);
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i alphaLanes = _mm_set1_epi16(static_cast<short>(alpha));
+    const __m128i tintLanes = _mm_unpacklo_epi8(_mm_set1_epi32(static_cast<int>(tint)), zero);
+    const int x0 = std::max(0, left - targetLeft_), y0 = std::max(0, top - targetTop_);
+    const int x1 = std::min(targetWidth_, left + width - targetLeft_), y1 = std::min(targetHeight_, top + height - targetTop_);
+    for (int y = y0; y < y1; ++y) {
+        auto* row = reinterpret_cast<std::uint32_t*>(targetBits_ + static_cast<std::ptrdiff_t>(y) * targetStride_);
+        const std::uint32_t* src = sprite->pixels.data() + static_cast<std::size_t>(y + targetTop_ - top) * width - (left - targetLeft_);
+        int x = x0;
+        for (; x + 4 <= x1; x += 4) {
+            const __m128i p = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + x));
+            if (_mm_movemask_epi8(_mm_cmpeq_epi32(p, zero)) == 0xFFFF) continue;  // nothing there
+            __m128i lo = _mm_unpacklo_epi8(p, zero), hi = _mm_unpackhi_epi8(p, zero);
+            if (light) {
+                // White: each lane is the light's alpha, so the color times it.
+                lo = MulLanes(tintLanes, lo);
+                hi = MulLanes(tintLanes, hi);
+            } else if (alpha != 255) {
+                lo = MulLanes(lo, alphaLanes);
+                hi = MulLanes(hi, alphaLanes);
+            }
+            OverFour(_mm_packus_epi16(lo, hi), row + x);
+        }
+        for (; x < x1; ++x) {
+            std::uint32_t p = src[x];
+            if (p == 0) continue;
+            if (light) p = Fade(tint, p >> 24);
+            else if (alpha != 255) p = Fade(p, alpha);
+            row[x] = Over(p, row[x]);
+        }
+    }
+}
+
+void Overlay::DrawSurface(int left, int top, int width, int height) {
+    auto* rows = static_cast<std::uint8_t*>(bits_);
+    for (int row = 0; row < height; ++row) {
+        std::memset(rows + static_cast<std::size_t>(row) * surfaceWidth_ * 4, 0, static_cast<std::size_t>(width) * 4);
+    }
+    targetBits_ = rows;
+    targetStride_ = surfaceWidth_ * 4;
+    targetLeft_ = left;
+    targetTop_ = top;
+    targetWidth_ = width;
+    targetHeight_ = height;
+    gp::Bitmap surface(surfaceWidth_, surfaceHeight_, surfaceWidth_ * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits_));
+    gp::Graphics graphics(&surface);
+    graphics.SetClip(gp::Rect(0, 0, width, height));
+    graphics.TranslateTransform(static_cast<gp::REAL>(-left), static_cast<gp::REAL>(-top));
+    graphics.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
+    graphics.SetInterpolationMode(gp::InterpolationModeHighQualityBilinear);
+    graphics.SetCompositingQuality(gp::CompositingQualityHighSpeed);
+    graphics.SetTextRenderingHint(gp::TextRenderingHintAntiAlias);  // ClearType can't draw on a see-through surface
+    // GDI+ writes to the surface itself; what it has queued is flushed
+    // before a box or a sprite is blended onto the same pixels.
+    bool queued = false;
+    for (const auto& command : commands_) {
+        LARGE_INTEGER a{}, b{}, f{};
+        if (benchKinds_) QueryPerformanceCounter(&a);
+        if (command.kind == Command::Kind::Box || command.kind == Command::Kind::Image) {
+            if (queued) graphics.Flush(gp::FlushIntentionSync);
+            queued = false;
+            if (command.kind == Command::Kind::Box) FillBox(command);
+            else BlitImage(command);
+        } else {
+            Render(graphics, command);
+            queued = true;
+        }
+        if (benchKinds_) {
+            if (queued) graphics.Flush(gp::FlushIntentionSync);
+            queued = false;
+            QueryPerformanceCounter(&b);
+            QueryPerformanceFrequency(&f);
+            const int k = static_cast<int>(command.kind);
+            benchMs_[k] += 1000.0 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(f.QuadPart);
+            ++benchCount_[k];
+        }
+    }
+    graphics.Flush(gp::FlushIntentionSync);
 }
 
 void Overlay::Present(bool visible) {
@@ -495,30 +773,22 @@ void Overlay::Present(bool visible) {
         Hide();
         return;
     }
+    ReportFrames();
+    // The same drawing in the same place as the frame on screen: leave it there.
+    const FramePlace place{client_.left + left, client_.top + top, width, height};
+    if (shown_ && !gate_.ShouldPresent(commands_, place)) return;
 
-    auto* rows = static_cast<std::uint8_t*>(bits_);
-    for (int row = 0; row < height; ++row) {
-        std::memset(rows + static_cast<std::size_t>(row) * surfaceWidth_ * 4, 0, static_cast<std::size_t>(width) * 4);
-    }
-    {
-        gp::Bitmap surface(surfaceWidth_, surfaceHeight_, surfaceWidth_ * 4, PixelFormat32bppPARGB,
-                           static_cast<BYTE*>(bits_));
-        gp::Graphics graphics(&surface);
-        graphics.SetClip(gp::Rect(0, 0, width, height));
-        graphics.TranslateTransform(static_cast<gp::REAL>(-left), static_cast<gp::REAL>(-top));
-        graphics.SetPixelOffsetMode(gp::PixelOffsetModeHalf);
-        graphics.SetInterpolationMode(gp::InterpolationModeHighQualityBilinear);
-        graphics.SetCompositingQuality(gp::CompositingQualityHighSpeed);
-        graphics.SetTextRenderingHint(gp::TextRenderingHintAntiAlias);  // ClearType can't draw on a see-through surface
-        for (const auto& command : commands_) Render(graphics, command);
-        graphics.Flush(gp::FlushIntentionSync);
-    }
+    DrawSurface(left, top, width, height);
 
     POINT destination{client_.left + left, client_.top + top};
     SIZE size{width, height};
     POINT source{0, 0};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    UpdateLayeredWindow(window_, nullptr, &destination, &size, memoryDc_, &source, 0, &blend, ULW_ALPHA);
+    if (!UpdateLayeredWindow(window_, nullptr, &destination, &size, memoryDc_, &source, 0, &blend, ULW_ALPHA)) {
+        gate_.Invalidate();
+        return;
+    }
+    gate_.Presented(commands_, place);
     if (!shown_) {
         SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         shown_ = true;

@@ -9,14 +9,18 @@
 
 #include <windows.h>
 
+#include <cstdio>
 #include <filesystem>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <tuple>
 #include <string>
 #include <vector>
 
 #include "core/Brand.h"
 #include "core/IGame.h"
+#include "gta6/OverlayFrame.h"
 
 namespace Gdiplus {
 class Bitmap;
@@ -27,6 +31,8 @@ class StringFormat;
 }  // namespace Gdiplus
 
 namespace vicex::gta6 {
+
+std::string Narrow(const std::wstring& text);  // below
 
 class Overlay {
 public:
@@ -54,6 +60,11 @@ public:
     void Label(const std::string& text, float x, float y, float scale, brand::Rgba color, TextAlign align,
                float rightEdge);
     float Measure(const std::string& text, float scale);
+    // A light made here rather than read from a file: white, with the alpha
+    // `alpha(u, v)` gives (u, v from 0 to 1 across it). Drawn in any color at
+    // no extra cost: the color is applied as it is blended, so a light that
+    // follows an animated accent isn't scaled again for every color.
+    int MakeLight(int width, int height, float (*alpha)(float u, float v));
     // snap: line the edges up with whole pixels, for images that meet boxes.
     void Image(int handle, float x, float y, float width, float height, brand::Rgba tint, bool snap);
     // A line from (x0, y0) to (x1, y1), `thickness` pixels wide.
@@ -69,8 +80,52 @@ public:
     // For tests and previews: a client area of this size instead of a game
     // window. Track() then keeps it, and nothing is shown on screen.
     void UseFixedSize(int width, int height);
-    // Draws this frame's drawing over a plain background and saves it as PNG.
-    bool SavePng(const std::filesystem::path& file, brand::Rgba background);
+    // Draws this frame's drawing over a plain background, or over `backdrop`
+    // (a picture, stretched) when given, and saves it as PNG.
+    bool SavePng(const std::filesystem::path& file, brand::Rgba background, const std::filesystem::path& backdrop = {});
+    // For the menu benchmark (vicex-menu-shots --bench): draws this frame as
+    // Present would, without a window. Returns the pixels drawn (width x height).
+    long long DrawForBench();
+    std::size_t CommandCount() const { return commands_.size(); }
+    // Whether this frame differs from the last one asked about (Present would draw it).
+    bool ChangedForBench() {
+        const bool changed = commands_ != benchLast_;
+        benchDiff_.clear();
+        if (changed) {
+            std::size_t i = 0;
+            while (i < commands_.size() && i < benchLast_.size() && commands_[i] == benchLast_[i]) ++i;
+            if (i < commands_.size()) {
+                const Command& c = commands_[i];
+                benchDiff_ = "#" + std::to_string(i) + " kind " + std::to_string(static_cast<int>(c.kind)) + " at " +
+                             std::to_string(static_cast<int>(c.x)) + "," + std::to_string(static_cast<int>(c.y)) + " " +
+                             std::to_string(static_cast<int>(c.width)) + "x" + std::to_string(static_cast<int>(c.height)) +
+                             " alpha " + std::to_string(c.color.a) + " " + Narrow(c.text);
+                if (i < benchLast_.size()) {
+                    const Command& o = benchLast_[i];
+                    benchDiff_ += " (was at " + std::to_string(static_cast<int>(o.x)) + "," + std::to_string(static_cast<int>(o.y)) +
+                                  " alpha " + std::to_string(o.color.a) + ")";
+                }
+            }
+        }
+        benchLast_ = commands_;
+        return changed;
+    }
+    const std::string& DiffForBench() const { return benchDiff_; }
+    // Milliseconds spent per kind of command (Box, Text, Image, Line, Frame, Ellipse) and how many, since the last call.
+    std::string KindsForBench() {
+        std::string out;
+        const char* names[] = {"box", "text", "image", "line", "frame", "ellipse"};
+        for (int i = 0; i < 6; ++i) {
+            if (benchCount_[i] == 0) continue;
+            char line[64];
+            std::snprintf(line, sizeof line, "%s %d: %.2f ms  ", names[i], benchCount_[i], benchMs_[i]);
+            out += line;
+            benchCount_[i] = 0;
+            benchMs_[i] = 0;
+        }
+        return out;
+    }
+    bool benchKinds_ = false;
 
 private:
     struct Command {
@@ -81,11 +136,34 @@ private:
         float pixels = 0;  // text size
         int image = -1;
         float thickness = 1.0f;  // Line, Frame, Ellipse
+        bool operator==(const Command& other) const {
+            return kind == other.kind && x == other.x && y == other.y && width == other.width &&
+                   height == other.height && color == other.color && text == other.text &&
+                   pixels == other.pixels && image == other.image && thickness == other.thickness;
+        }
     };
 
     void CreateWindowIfNeeded();
     void Hide();
     bool EnsureSurface(int width, int height);
+    void DrawSurface(int left, int top, int width, int height);  // the frame's commands, onto the surface
+
+    // Boxes and images skip GDI+: an image is scaled and tinted once into a
+    // sprite (cached by image, size and color), and sprites and boxes are
+    // blended straight onto the surface. GDI+ scaling and tinting every image
+    // every frame was most of the menu's cost (vicex-menu-shots --bench).
+    struct Sprite {
+        int width = 0, height = 0;
+        std::vector<std::uint32_t> pixels;  // premultiplied BGRA, the surface's format
+    };
+    const Sprite* SpriteFor(int image, int width, int height, brand::Rgba tint);
+    void FillBox(const Command& command);
+    void BlitImage(const Command& command);
+    std::map<std::tuple<int, int, int, std::uint32_t>, Sprite> sprites_;
+    // Where DrawSurface draws: the surface, and the client area's part it holds.
+    std::uint8_t* targetBits_ = nullptr;
+    int targetStride_ = 0;
+    int targetLeft_ = 0, targetTop_ = 0, targetWidth_ = 0, targetHeight_ = 0;
     Gdiplus::Font* FontFor(float pixels);
     float TextPixels(float scale) const;
     void Grow(float x0, float y0, float x1, float y1);
@@ -100,6 +178,16 @@ private:
 
     // This frame
     std::vector<Command> commands_;
+    std::vector<Command> benchLast_;
+    std::string benchDiff_;
+    double benchMs_[6] = {};
+    int benchCount_[6] = {};
+    // The frame on screen, so an identical one isn't drawn again; and the
+    // counts vicex.log reports once a minute.
+    PresentGate<Command> gate_;
+    DWORD reportedAtMs_ = 0;
+    std::uint64_t reportedPresented_ = 0, reportedSkipped_ = 0;
+    void ReportFrames();
     float minX_ = 0, minY_ = 0, maxX_ = 0, maxY_ = 0;
 
     // The surface the frame is drawn on, then handed to Windows.
@@ -111,6 +199,7 @@ private:
     int surfaceHeight_ = 0;
 
     std::vector<std::unique_ptr<Gdiplus::Bitmap>> images_;
+    std::vector<bool> lights_;  // by image: made by MakeLight, colored as blended
     std::unique_ptr<Gdiplus::FontFamily> family_;
     std::map<int, std::unique_ptr<Gdiplus::Font>> fonts_;  // by tenths of a pixel
     std::unique_ptr<Gdiplus::StringFormat> format_;
