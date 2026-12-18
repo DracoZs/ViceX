@@ -192,9 +192,11 @@ function pack(version) {
   execFileSync(process.execPath, [join(root, "tools", "make-release-zip.mjs"), build, zipFile, "--product", "larp", "--version", version]);
   return zipFile;
 }
+// The test's own call to 5.1 mustn't get PowerShell 7's modules either, when CI runs this from it.
+const ownModules = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
 const zip310 = pack("3.1.0");
 const unpacked = join(work, "unpacked-3.1.0");
-execFileSync("powershell.exe", ["-NoProfile", "-Command", `Expand-Archive -LiteralPath '${zip310}' -DestinationPath '${unpacked}'`]);
+execFileSync("powershell.exe", ["-NoProfile", "-Command", `Expand-Archive -LiteralPath '${zip310}' -DestinationPath '${unpacked}'`], { env: ownModules });
 check("zip: install.bat, update.bat and INSTALL.txt at the top", ["install.bat", "update.bat", "INSTALL.txt"].every((f) => existsSync(join(unpacked, f))));
 check("zip: the mod under mods", existsSync(join(unpacked, "mods", "vicex.dll")) && existsSync(join(unpacked, "mods", "vicex", "SHA256SUMS.txt")));
 check("zip: version 3.1.0 in build.json", JSON.parse(read(join(unpacked, "mods", "vicex", "build.json"))).version === "3.1.0");
