@@ -3,6 +3,7 @@
 ## After 2.0.0
 
 - One repository: ViceX-Larp is now [ViceX](https://git.gtahub.st/Draco/ViceX), for VODKA, larp and darner. The old addresses still work. ViceX-darner is archived.
+- Fixed: `install.bat` and `update.bat` stopped with "Get-FileHash is not recognized" when they were started from PowerShell 7. Nothing was installed or changed then; double-clicking them always worked.
 
 ## ViceX 2.0.0 (2026-12-18)
 

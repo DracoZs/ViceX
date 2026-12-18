@@ -39,6 +39,8 @@ setlocal EnableExtensions DisableDelayedExpansion
 title ViceX installer
 set "VICEX_BAT=%~f0"
 set "VICEX_ARGS=%*"
+rem PowerShell 7 hands its own modules down, which 5.1 can't load: without this, 5.1 looks in its own folders.
+set "PSModulePath="
 where powershell.exe >nul 2>&1 || (echo  The ViceX installer needs Windows PowerShell, which Windows 10 and 11 have. & pause & exit /b 1)
 powershell.exe -NoProfile -Command "$t=[IO.File]::ReadAllText($env:VICEX_BAT); $i=$t.IndexOf('#'+'##VICEX-INSTALLER###'); if ($i -lt 0) { exit 9 }; . ([ScriptBlock]::Create($t.Substring($i)))"
 exit /b %ERRORLEVEL%

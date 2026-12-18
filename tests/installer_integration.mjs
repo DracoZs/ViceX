@@ -58,10 +58,13 @@ const home = join(work, "home");
 const local = join(work, "local");
 const games = join(work, "games");
 const feed = join(work, "releases.json");
+// Started from PowerShell 7, the .bat files inherit a PSModulePath whose first modules are PowerShell 7's, which
+// Windows PowerShell 5.1 loads with its own DLL, which has no Get-FileHash. Every run here gets one like it.
+const ps7Modules = join(work, "ps7-modules");
 function run(zip, args, input = "", bat = "install.bat") {
   const r = spawnSync("cmd.exe", ["/d", "/s", "/c", `""${join(zip, bat)}" ${args}"`], {
     env: { ...process.env, VICEX_INSTALLER_HOME: home, VICEX_TEST_LOCALAPPDATA: local, VICEX_TEST_SEARCH: games,
-           VICEX_UPDATE_FEED: feed },
+           VICEX_UPDATE_FEED: feed, PSModulePath: `${ps7Modules};${process.env.PSModulePath ?? ""}` },
     input,
     encoding: "utf8",
     windowsVerbatimArguments: true,
@@ -76,6 +79,15 @@ const backups = (game) => {
 };
 
 rmSync(work, { recursive: true, force: true });
+mkdirSync(join(ps7Modules, "Microsoft.PowerShell.Utility"), { recursive: true });
+// Every command of that module the two files use: one left out would be found in 5.1's own module, which loads it.
+const ps7Commands = [
+  "Get-FileHash", "ConvertFrom-Json", "Get-Date", "Invoke-WebRequest", "New-Object",
+  "Select-Object", "Sort-Object", "Start-Sleep", "Write-Host", "Write-Output"];
+writeFileSync(join(ps7Modules, "Microsoft.PowerShell.Utility", "Microsoft.PowerShell.Utility.psd1"),
+  "@{ ModuleVersion = '7.0.0.0'; GUID = '1da87e53-152b-403e-98dc-74d7b4d63d59'; PowerShellVersion = '3.0'; "
+  + `CompatiblePSEditions = @('Core'); CmdletsToExport = @(${ps7Commands.map((c) => `'${c}'`).join(", ")}); `
+  + "NestedModules = @('Microsoft.PowerShell.Commands.Utility.dll') }\n");
 const vodka = join(games, "vodka");
 const larp = join(games, "larp");
 const darnerExe = join(games, "darner");
