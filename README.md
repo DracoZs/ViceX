@@ -11,9 +11,9 @@ A story mode trainer for **GTA VI on PC**, as a mod for [darner](#what-are-darne
 
 ## Install
 
-**[Download ViceX 2.0.0](https://git.gtahub.st/Draco/ViceX/releases)** (GTA Hub)
+**[Download ViceX](https://github.com/DracoZs/ViceX/releases/latest)**
 
-You need GTA VI running through VODKA, larp or darner. ViceX is published on **[GTA Hub](https://gtahub.st/)**: that's the one official download, `ViceX-<version>.zip` from the `v…` releases of **[ViceX](https://git.gtahub.st/Draco/ViceX/releases)**, the same zip for VODKA, larp and darner. ViceX is a mod: the game build loads it from its `mods` folder when the game starts. Nothing to keep open.
+You need GTA VI running through VODKA, larp or darner. The official download is `ViceX-<version>.zip` from **[ViceX's releases](https://github.com/DracoZs/ViceX/releases)** here, also published on GTA Hub (Draco/ViceX), the same zip for VODKA, larp and darner. ViceX is a mod: the game build loads it from its `mods` folder when the game starts. Nothing to keep open.
 
 1. Extract the whole zip (right-click it, **Extract All**).
 2. Close the game, then double-click **`install.bat`** and choose your game build: **[1] VODKA**, **[2] larp** or **[3] darner**. It finds the build on this PC (a game that's running, folders ViceX was installed into, VODKA's own settings, the usual folders) and asks before it changes anything. If it can't find it, **[4]** lets you drag the file you start the game with onto the window.
@@ -36,7 +36,7 @@ ViceX is for story mode only. When the game was started by [VI:MP](https://vimp.
 
 ### Instalar (español)
 
-1. Descarga `ViceX-<versión>.zip` de [GTA Hub](https://gtahub.st/) (la única descarga oficial) y extrae todo el zip.
+1. Descarga `ViceX-<versión>.zip` de las [releases de ViceX](https://github.com/DracoZs/ViceX/releases) (la misma descarga oficial está en GTA Hub) y extrae todo el zip.
 2. Cierra el juego, haz doble clic en **`install.bat`** y elige tu build: **[1] VODKA**, **[2] larp** o **[3] darner**. La busca en el PC y pregunta antes de cambiar nada; con **[4]** arrastras a la ventana el archivo con el que abres el juego. Comprueba cada archivo, guarda lo que sustituye en `ViceX-backup` y conserva tus ajustes.
 3. Abre el juego como siempre y pulsa <kbd>F4</kbd>.
 
@@ -79,7 +79,7 @@ darner and larp are separate programs that run GTA VI's Xbox Series build (`game
 
 You need Windows x64, Visual Studio 2022 with the C++ workload, CMake 3.21 or newer, and Node.js 22 or newer for the downloads.
 
-ViceX's main repository is [Draco/ViceX](https://git.gtahub.st/Draco/ViceX) on GTA Hub, with the releases and the design notes. This one is its source on GitHub: no game files, no game data lists and no built files.
+This is ViceX on GitHub, for VODKA, larp and darner alike: its source, with no game files, no game data lists and no built files in the repository. The built mod is in the [releases](https://github.com/DracoZs/ViceX/releases). ViceX is developed and also published on GTA Hub, as Draco/ViceX.
 
 ```powershell
 cmake -B build -A x64

@@ -6,7 +6,7 @@
 
 ## 1. Get the files
 
-Download `ViceX-<version>.zip` and `SHA256SUMS.txt` from the release on GTA Hub ([ViceX releases](https://git.gtahub.st/Draco/ViceX/releases): one zip for VODKA, larp and darner). Releases up to 1.2.0 had `ViceX-payload-<version>.zip` instead, the same files without the installer.
+Download `ViceX-<version>.zip` and `SHA256SUMS.txt` from the release ([ViceX releases](https://github.com/DracoZs/ViceX/releases): one zip for VODKA, larp and darner). Releases up to 1.2.0 had `ViceX-payload-<version>.zip` instead, the same files without the installer.
 
 Check the zip if you want to be sure it's the published one: in PowerShell, `Get-FileHash .\ViceX-<version>.zip` must print the same SHA-256 as the line for it in `SHA256SUMS.txt`. Every file of its `mods` folder is listed in `mods\vicex\SHA256SUMS.txt` too.
 

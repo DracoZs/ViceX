@@ -50,7 +50,7 @@ darner loads every DLL at the top of `%LOCALAPPDATA%\darner\mods` with `LoadLibr
 
 ## The installer (`installer\`)
 
-Players get one download, `ViceX-<version>.zip`, and install ViceX as a mod: the game build loads it from its `mods` folder (VODKA: beside `vodka.exe`; larp: beside its `bin` folder; darner: `%LOCALAPPDATA%\darner\mods` or its `folders.txt` home). Nothing stays open and nothing is injected. The installer is two batch files, plain text players can read; each is a short `cmd` header that runs the PowerShell after a marker line in the same file with Windows PowerShell 5.1 (read and run as text, so no execution policy is changed). It replaced the ViceX launcher and its setup (`src/launcher`, `src/setup`, 2.x, about 14 000 lines), removed on 2026-12-17: see ADR-010 in [the design notes](https://git.gtahub.st/Draco/ViceX/src/branch/main/docs/v2/05-architecture-decisions.md).
+Players get one download, `ViceX-<version>.zip`, and install ViceX as a mod: the game build loads it from its `mods` folder (VODKA: beside `vodka.exe`; larp: beside its `bin` folder; darner: `%LOCALAPPDATA%\darner\mods` or its `folders.txt` home). Nothing stays open and nothing is injected. The installer is two batch files, plain text players can read; each is a short `cmd` header that runs the PowerShell after a marker line in the same file with Windows PowerShell 5.1 (read and run as text, so no execution policy is changed). It replaced the ViceX launcher and its setup (`src/launcher`, `src/setup`, 2.x, about 14 000 lines), removed on 2026-12-17: see ADR-010 in the design notes.
 
 | File | Role |
 |---|---|
@@ -64,7 +64,7 @@ Developers try builds without installing them: ViceX Dev (`tools/dev/ViceX-Dev.p
 
 ## The release (`tools/package.mjs`)
 
-ViceX is published on [GTA Hub](https://gtahub.st/). `tools/package.mjs` packs `release\v<version>\` with `ViceX-<version>.zip` and its `SHA256SUMS.txt`. `tools/make-release-zip.mjs` writes the zip: `install.bat`, `update.bat` and `INSTALL.txt` at the top, and under `mods\` the mod (`vicex.dll`, the `vicex` folder with the core, the menu images, the optional data and translations, TERMS, `build.json` with the product and version, and `SHA256SUMS.txt` for every file of `mods`). A settings.ini, log or `vicex.dev` left in the build folder never goes in. The version is `kVersion` in `src/core/Version.h`; nothing in the installer names one.
+ViceX is published on [GitHub](https://github.com/DracoZs/ViceX/releases) and GTA Hub, the same zip on both. `tools/package.mjs` packs `release\v<version>\` with `ViceX-<version>.zip` and its `SHA256SUMS.txt`. `tools/make-release-zip.mjs` writes the zip: `install.bat`, `update.bat` and `INSTALL.txt` at the top, and under `mods\` the mod (`vicex.dll`, the `vicex` folder with the core, the menu images, the optional data and translations, TERMS, `build.json` with the product and version, and `SHA256SUMS.txt` for every file of `mods`). A settings.ini, log or `vicex.dev` left in the build folder never goes in. The version is `kVersion` in `src/core/Version.h`; nothing in the installer names one.
 
 ## Tests
 
