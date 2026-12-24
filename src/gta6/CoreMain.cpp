@@ -16,6 +16,7 @@ using std::min;
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -81,6 +82,29 @@ vicex::PadState ReadKeyboard(DWORD openKey) {
     return keys;
 }
 
+// Which of the quick wheel's eight places a direction points at, 0 at the top
+// and on clockwise; -1 when it isn't pushed far enough.
+int WheelPlace(float x, float y) {
+    constexpr float kFar = 16000.0f;
+    if (x * x + y * y < kFar * kFar) return -1;
+    const float turn = std::atan2(x, y) / (3.14159265f / 4.0f);
+    return (static_cast<int>(std::lround(turn)) + 8) % 8;
+}
+
+// The arrows, the number pad's edges or 1 to 8.
+int KeyboardWheelPick() {
+    for (int i = 0; i < 8; ++i) {
+        if (KeyDown('1' + i)) return i;
+    }
+    static constexpr int kEdges[] = {VK_NUMPAD8, VK_NUMPAD9, VK_NUMPAD6, VK_NUMPAD3, VK_NUMPAD2, VK_NUMPAD1, VK_NUMPAD4, VK_NUMPAD7};
+    for (int i = 0; i < 8; ++i) {
+        if (KeyDown(kEdges[i])) return i;
+    }
+    const float x = static_cast<float>(KeyDown(VK_RIGHT)) - static_cast<float>(KeyDown(VK_LEFT));
+    const float y = static_cast<float>(KeyDown(VK_UP)) - static_cast<float>(KeyDown(VK_DOWN));
+    return WheelPlace(x * 32000.0f, y * 32000.0f);
+}
+
 // XInput, loaded when first needed so a PC without it still runs ViceX.
 class Gamepad {
 public:
@@ -99,7 +123,9 @@ public:
         }
         if (getState_ == nullptr) return pad;
         XINPUT_STATE state{};
+        now_ = {};
         if (getState_(0, &state) != ERROR_SUCCESS) return pad;
+        now_ = state.Gamepad;
         const WORD buttons = state.Gamepad.wButtons;
         pad.up = (buttons & XINPUT_GAMEPAD_DPAD_UP) != 0;
         pad.down = (buttons & XINPUT_GAMEPAD_DPAD_DOWN) != 0;
@@ -121,7 +147,48 @@ public:
         return pad;
     }
 
+    // What the last Read saw, for the quick wheel and the option buttons.
+    void Rest() { now_ = {}; shortcutHeld_.clear(); }
+    bool WheelHeld(vicex::Trainer::PadWheel combo) const {
+        using Wheel = vicex::Trainer::PadWheel;
+        const auto both = [this](WORD a, WORD b) { return (now_.wButtons & a) != 0 && (now_.wButtons & b) != 0; };
+        switch (combo) {
+            case Wheel::LbLeft: return both(XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_DPAD_LEFT);
+            case Wheel::RbLeft: return both(XINPUT_GAMEPAD_RIGHT_SHOULDER, XINPUT_GAMEPAD_DPAD_LEFT);
+            case Wheel::LsRs: return both(XINPUT_GAMEPAD_LEFT_THUMB, XINPUT_GAMEPAD_RIGHT_THUMB);
+            case Wheel::Off: break;
+        }
+        return false;
+    }
+    int WheelPick() const {
+        const int right = WheelPlace(now_.sThumbRX, now_.sThumbRY);
+        return right >= 0 ? right : WheelPlace(now_.sThumbLX, now_.sThumbLY);
+    }
+    // "Pad LB+A" once per press, empty when nothing new.
+    std::string ShortcutPressed() {
+        std::string held;
+        const bool lb = (now_.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) != 0, rb = (now_.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) != 0;
+        if (lb != rb) {
+            static constexpr std::pair<WORD, const char*> kButtons[] = {
+                {XINPUT_GAMEPAD_A, "A"},           {XINPUT_GAMEPAD_B, "B"},
+                {XINPUT_GAMEPAD_X, "X"},           {XINPUT_GAMEPAD_Y, "Y"},
+                {XINPUT_GAMEPAD_DPAD_UP, "up"},    {XINPUT_GAMEPAD_DPAD_DOWN, "down"},
+                {XINPUT_GAMEPAD_DPAD_LEFT, "left"}, {XINPUT_GAMEPAD_DPAD_RIGHT, "right"},
+                {XINPUT_GAMEPAD_LEFT_THUMB, "LS"}, {XINPUT_GAMEPAD_RIGHT_THUMB, "RS"}};
+            for (const auto& [button, name] : kButtons) {
+                if ((now_.wButtons & button) == 0) continue;
+                held = std::string(lb ? "Pad LB+" : "Pad RB+") + name;
+                break;
+            }
+        }
+        const bool pressed = !held.empty() && held != shortcutHeld_;
+        shortcutHeld_ = held;
+        return pressed ? held : std::string();
+    }
+
 private:
+    XINPUT_GAMEPAD now_{};
+    std::string shortcutHeld_;
     using GetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
     HMODULE library_ = nullptr;
     GetState getState_ = nullptr;
@@ -162,10 +229,11 @@ public:
     }
     std::vector<std::string> Pressed() {
         std::vector<std::string> pressed;
+        const char* with = KeyDown(VK_CONTROL) ? "Ctrl+" : KeyDown(VK_MENU) ? "Alt+" : KeyDown(VK_SHIFT) ? "Shift+" : "";
         for (Key& key : keys_) {
             const bool down = KeyDown(key.code);
             // What's already held when it starts looking isn't a press.
-            if (down && !key.held && looking_) pressed.push_back(key.name);
+            if (down && !key.held && looking_) pressed.push_back(with + key.name);
             key.held = down;
         }
         looking_ = true;
@@ -212,6 +280,28 @@ double NowMs() {
     return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
 }
 
+// For "the menu doesn't open" reports: when the menu opened and closed, and when
+// the game stopped being the window in front (no key counts then). The first
+// ones of a session are enough.
+class OpenLog {
+public:
+    void Note(bool found, bool inFront, bool open) {
+        if (found && inFront != inFront_) Say(inFront ? "The game's window is in front" : "Another window is in front: keys don't count for ViceX until the game's is");
+        if (found) inFront_ = inFront;
+        if (open != open_) Say(open ? "The menu opened" : "The menu closed");
+        open_ = open;
+    }
+
+private:
+    void Say(const char* what) {
+        if (left_ == 0) return;
+        log::Write(what);
+        if (--left_ == 0) log::Write("(no more lines about the menu opening this session)");
+    }
+    bool inFront_ = false, open_ = false;
+    int left_ = 200;
+};
+
 // ---------- The ViceX thread ----------
 
 void Run(std::filesystem::path dataFolder) {
@@ -244,7 +334,9 @@ void Run(std::filesystem::path dataFolder) {
         vicex::Trainer trainer(game);
         // Safe start: the last game ended early (a saved option may have
         // crashed it as it loaded), or the player asked with vicex\safe-mode.
-        switch (vicex::gta6::safe::Begin(dataFolder)) {
+        const auto start = vicex::gta6::safe::Begin(dataFolder);
+        game.BeginTrust(start == vicex::gta6::safe::Why::EndedEarly);
+        switch (start) {
             case vicex::gta6::safe::Why::EndedEarly:
                 log::Write("Safe start: the last game ended within 2 minutes of play, so every option is off this time; "
                            "settings.ini keeps yours until you change one");
@@ -264,7 +356,9 @@ void Run(std::filesystem::path dataFolder) {
         Gamepad gamepad;
         FavoriteShortcutKeys shortcuts;
         OptionKeys optionKeys;
+        bool promptHeld = false;
         bool announced = false;
+        OpenLog openLog;
 
         // For porting (docs/PORTING.md): vicex\probe.on turns the probe on.
         std::unique_ptr<vicex::gta6::Probe> probe;
@@ -289,6 +383,7 @@ void Run(std::filesystem::path dataFolder) {
                     watcher = std::make_unique<vicex::gta6::Watcher>(dataFolder, image);
                 }
             }
+            const double frameStart = NowMs();
             vicex::gta6::Overlay::PumpMessages();
             const bool found = game.Screen().Track();
             if (found && !announced) {
@@ -301,7 +396,29 @@ void Run(std::filesystem::path dataFolder) {
             const double now = NowMs();
             vicex::PadState held;
             if (inFront) held = Either(ReadKeyboard(VirtualKeyFor(trainer.OpenKeyName())), gamepad.Read(trainer.PadOpenCombo()));
+            else gamepad.Rest();
             const bool askingKey = trainer.WaitingForKey();
+            const std::string padShortcut = inFront ? gamepad.ShortcutPressed() : std::string();
+            if (askingKey && !padShortcut.empty()) {
+                // LB + B is a button for the option, not a way out.
+                trainer.PickKey(padShortcut, now);
+                input.Update(held, now);
+            }
+            // The quick wheel: nothing else listens while it's up.
+            const std::string wheelKey = trainer.WheelKeyName();
+            const bool wheel = inFront && !askingKey &&
+                               ((wheelKey != "Off" && KeyDown(static_cast<int>(VirtualKeyFor(wheelKey)))) ||
+                                gamepad.WheelHeld(trainer.PadWheelCombo()));
+            if (wheel || trainer.WheelOpen()) {
+                const int fromPad = gamepad.WheelPick();
+                trainer.Wheel(wheel, fromPad >= 0 ? fromPad : KeyboardWheelPick(), now);
+            }
+            const bool wheelUp = trainer.WheelOpen();
+            if (wheelUp) held = {};
+            const std::string promptKey = trainer.PromptKeyName();
+            const bool prompt = inFront && !askingKey && promptKey != "Off" && KeyDown(static_cast<int>(VirtualKeyFor(promptKey)));
+            if (prompt && !promptHeld && !wheelUp) trainer.UsePrompt(now);
+            promptHeld = prompt;
             for (const auto action : input.Update(held, now)) {
                 if (askingKey) {
                     // The next key is for an option, not for the menu.
@@ -317,12 +434,13 @@ void Run(std::filesystem::path dataFolder) {
                 }
             }
 
-            if (inFront) {
+            if (inFront && !wheelUp) {
                 if (const int favorite = shortcuts.Pressed(trainer.FavoriteShortcuts()); favorite != 0) {
                     trainer.UseFavorite(favorite, NowMs());
                 }
             }
-            if (!inFront || (!trainer.WaitingForKey() && trainer.Shortcuts().empty())) {
+            if (!padShortcut.empty() && !askingKey && !wheelUp) trainer.UseShortcut(padShortcut, NowMs());
+            if (!inFront || wheelUp || (!trainer.WaitingForKey() && trainer.Shortcuts().empty())) {
                 optionKeys.Rest();
             } else {
                 for (const std::string& key : optionKeys.Pressed()) {
@@ -334,6 +452,7 @@ void Run(std::filesystem::path dataFolder) {
                 }
             }
 
+            openLog.Note(found, inFront, trainer.GetMenu().IsOpen());
             trainer.Tick(NowMs());
             // In play long enough: the saved options didn't crash this game.
             if (!stable) {
@@ -349,6 +468,7 @@ void Run(std::filesystem::path dataFolder) {
             }
             if (probe) DrawProbeStatus(game.Screen(), probe->Status());
             game.Screen().Present(inFront);
+            game.NoteOwnFrame(static_cast<float>(NowMs() - frameStart));
 
             next += kFrame;
             const auto now2 = std::chrono::steady_clock::now();

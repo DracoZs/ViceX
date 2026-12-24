@@ -34,6 +34,8 @@ constexpr std::uint64_t kMoveEffect = 0x36B017C42C5B56A0;         // SET_PARTICL
 constexpr std::uint64_t kEndEffect = 0x863676D6BA6A670A;          // REMOVE_PARTICLE_FX(handle, false)
 constexpr std::uint64_t kFreeAiming = 0xB41E31626C906982;         // IS_PLAYER_FREE_AIMING(player)
 constexpr std::uint64_t kFight = 0xF8453B7B0E991B7B;              // TASK_COMBAT_PED(ped, target, 0, 0, 0, 0)
+constexpr std::uint64_t kHoldEvents = 0x9268240B607556B2;         // SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, on)
+constexpr std::uint64_t kCombatAttribute = 0xF86A1FE660886B8C;    // SET_PED_COMBAT_ATTRIBUTES(ped, which, on)
 constexpr std::uint64_t kWander = 0xD8B095E444631F88;             // TASK_WANDER_STANDARD(ped, 10f, 10)
 constexpr std::uint64_t kHandsUp = 0x865806EF0D154CE6;            // TASK_HANDS_UP(ped, ms, facing, -1, 0)
 constexpr std::uint64_t kFleeFrom = 0x9202831602BAE8A5;           // TASK_FLEE_PED(ped, from, 0, 0)
@@ -195,6 +197,7 @@ bool GameActions::CanToy(Toy toy) const {
         case Toy::Ignition: return HasNative(kEntityFire);
         case Toy::ChainExplosions: return all({native::kExplodeVehicle, native::kIsEntityDead});
         case Toy::Zombies: return all({kFight, kPopulationType});
+        case Toy::Riot: return all({kFight, kPopulationType, kHoldEvents, native::kIsPedInCombat, native::kIsPedDeadOrDying});
         default: return true;
     }
 }
@@ -219,6 +222,9 @@ bool GameActions::CanExtra(ExtraOp op) const {
         case ExtraOp::ObjectsNear:
         case ExtraOp::ObjectPickNear:
         case ExtraOp::ObjectRead: return CanExtra(ExtraOp::ObjectDo);
+        case ExtraOp::SceneRead:
+        case ExtraOp::SceneLoad:
+        case ExtraOp::SceneClear: return CanScenes();
         case ExtraOp::WeaponGive:
             return direct_.HasAll({direct::Fn::PedInventory, direct::Fn::AddWeapon, direct::Fn::AddWeaponAmmo});
         default: return true;
@@ -234,7 +240,7 @@ bool GameActions::EachFrame(unsigned long long frame) const {
     if (fitting_.at < fitting_.parts.size() || (loadoutAt_ != 0 && frame >= loadoutAt_) || weaponAt_ < weaponQueue_.size()) return true;
     return grip_.load() > 1.0f || runBoost_.load() > 1.0f || firstPerson_.load() || viewState_ != 0 || landing_.watching ||
            regen_.load() || noSpread_.load() || noRecoil_.load() || !spreadKept_.empty() || !recoilKept_.empty() ||
-           Recent(markAt_) || wearing_.item != 0 || scan_.on || brakeTimes_.load() != 0.0f || AccuracyChanged() || dressing_.on ||
+           Recent(markAt_) || wearing_.item != 0 || scan_.on || brakeTimes_.load() != 0.0f || CruiseAsked() || LifeDue(frame) || AccuracyChanged() || dressing_.on ||
            gunWork_.at < gunWork_.want.size() || gunWork_.redraw != 0 || naming_.on || training_.on;
 }
 
@@ -515,6 +521,15 @@ void GameActions::EndToy(Toy toy) {
             hole_ = {};
             break;
         case Toy::Zombies: each(zombies_, native::kClearPedTasks, 1); break;
+        case Toy::Riot:
+            for (const Rioter& r : rioters_) {
+                if (!Exists(r.ref)) continue;
+                const std::uint64_t calm[3] = {r.ref[0], r.ref[1], 0}, stop[4] = {r.ref[0], r.ref[1], 1, 0};
+                Native(kHoldEvents, calm, 3, nullptr);
+                Native(native::kClearPedTasks, stop, 4, nullptr);
+            }
+            rioters_.clear();
+            break;
         default: break;
     }
 }
@@ -555,6 +570,7 @@ void GameActions::StepToys(unsigned long long frame) {
     if (on(Toy::AntiGravity) && frame % 10 == 0) ToyAntiGravity(refs, me);
     if (on(Toy::Zombies) && frame % 30 == 0) ToyZombies(refs, me, frame);
     if (on(Toy::CarRain) && frame % 45 == 0) ToyCarRain(refs, me);
+    if (on(Toy::Riot) && frame % 60 == 0) ToyRiot(refs, me, frame);
 }
 
 void GameActions::ToyTelekinesis(Refs& refs, unsigned long long frame) {
@@ -860,6 +876,68 @@ void GameActions::ToyCarRain(Refs& refs, const float me[3]) {
     }
 }
 
+// The groups' feelings alone start no fight (2.0.0's Riot mode did only
+// that, and people walked on): each person on foot is told who to fight, and
+// told again when they stop. Their own reactions wait meanwhile, or they'd
+// drop it and run.
+void GameActions::ToyRiot(Refs& refs, const float me[3], unsigned long long frame) {
+    constexpr std::size_t kMost = 24;
+    if (scene_.load()) return;
+    rioters_.erase(std::remove_if(rioters_.begin(), rioters_.end(), [&](const Rioter& r) { return !Exists(r.ref); }), rioters_.end());
+    std::array<Around, 48> nearby{};
+    const int n = Near(me, false, 60.0f, nearby.data(), static_cast<int>(nearby.size()));
+    std::vector<const Around*> crowd;
+    for (int i = 0; i < n && crowd.size() < kMost; ++i) {
+        const Around& a = nearby[static_cast<std::size_t>(i)];
+        const std::uint64_t dying[3] = {a.ref[0], a.ref[1], 1};
+        if (!Spared(refs, a) && !StoryOwned(a.ref) && !Yes(native::kIsPedDeadOrDying, dying, 3)) crowd.push_back(&a);
+    }
+    const bool onYou = riotOnYou_.load();
+    if (crowd.empty() || (crowd.size() == 1 && !onYou)) return;
+    // Whoever walked away keeps on until the end; the list only grows so far.
+    if (rioters_.size() > 96) {
+        for (std::size_t i = 0; i < 32; ++i) {
+            const std::uint64_t calm[3] = {rioters_[i].ref[0], rioters_[i].ref[1], 0};
+            Native(kHoldEvents, calm, 3, nullptr);
+        }
+        rioters_.erase(rioters_.begin(), rioters_.begin() + 32);
+    }
+    for (std::size_t i = 0; i < crowd.size(); ++i) {
+        const Around& a = *crowd[i];
+        auto known = std::find_if(rioters_.begin(), rioters_.end(), [&](const Rioter& r) { return r.ref[1] == a.ref[1]; });
+        if (known == rioters_.end()) {
+            const std::uint64_t hold[3] = {a.ref[0], a.ref[1], 1};
+            Native(kHoldEvents, hold, 3, nullptr);
+            for (std::uint64_t which : {46ull, 5ull}) {  // fights whatever the odds, and whoever is armed
+                const std::uint64_t brave[4] = {a.ref[0], a.ref[1], which, 1};
+                Native(kCombatAttribute, brave, 4, nullptr);
+            }
+            if (Random(0.0f, 1.0f) < 0.3f) {
+                static const std::uint32_t kPistol = Joaat("LO_MISSION_DEFAULT_PISTOL"), kLoadOut = Joaat("LoadOut");
+                const std::uint64_t arm[4] = {a.ref[0], a.ref[1], kPistol, kLoadOut};
+                Native(native::kGiveWeaponCollectionToPed, arm, 4, nullptr);
+            }
+            rioters_.push_back({{a.ref[0], a.ref[1]}, {}, 0});
+            known = rioters_.end() - 1;
+        }
+        if (frame < known->due) continue;
+        known->due = frame + 180;
+        const std::uint64_t theirs[4] = {a.ref[0], a.ref[1], known->target[0], known->target[1]};
+        const std::uint64_t down[3] = {known->target[0], known->target[1], 1};
+        if (Exists(known->target) && !Yes(native::kIsPedDeadOrDying, down, 3) && Yes(native::kIsPedInCombat, theirs, 4)) continue;
+        const std::uint64_t* target = refs.me;
+        if (crowd.size() > 1 && !(onYou && Random(0.0f, 1.0f) < 0.25f)) {
+            // Someone else of the crowd, never themselves.
+            const auto step = 1 + static_cast<std::size_t>(Random(0.0f, static_cast<float>(crowd.size() - 1) - 0.01f));
+            target = crowd[(i + step) % crowd.size()]->ref;
+        }
+        known->target[0] = target[0];
+        known->target[1] = target[1];
+        const std::uint64_t fight[8] = {a.ref[0], a.ref[1], target[0], target[1], 0, 0, 0, 0};
+        Native(kFight, fight, 8, nullptr);
+    }
+}
+
 // ---------- The free camera ----------
 
 void GameActions::StepCamera(unsigned long long frame, bool on) {
@@ -1112,6 +1190,7 @@ void GameActions::DoObjectAct(ObjectAct act) {
     const auto freeze = [&](bool on) {
         const std::uint64_t args[3] = {object_[0], object_[1], on ? 1u : 0u};
         Native(native::kFreezeEntityPosition, args, 3, nullptr);
+        if (PutObject* mine = ObjectPut(object_)) mine->still = on;
     };
     switch (act) {
         case ObjectAct::Bring: {
@@ -1123,12 +1202,16 @@ void GameActions::DoObjectAct(ObjectAct act) {
         case ObjectAct::Up:
         case ObjectAct::Down:
             freeze(true);  // else it falls back
-            return put(at[0], at[1], at[2] + (act == ObjectAct::Up ? 0.5f : -0.5f));
+            return put(at[0], at[1], at[2] + (act == ObjectAct::Up ? objectStep_.load() : -objectStep_.load()));
+        case ObjectAct::Away:
+        case ObjectAct::Closer:
+        case ObjectAct::ToLeft:
+        case ObjectAct::ToRight: return NudgeObject(act);
         case ObjectAct::Left:
         case ObjectAct::Right: {
             std::uint64_t heading[4] = {};
             if (!Native(native::kGetEntityHeading, object_, 2, heading)) return;
-            float to = FloatOf(heading[0]) + (act == ObjectAct::Left ? 15.0f : -15.0f);
+            float to = FloatOf(heading[0]) + (act == ObjectAct::Left ? objectTurn_.load() : -objectTurn_.load());
             if (to >= 360.0f) to -= 360.0f;
             if (to < 0.0f) to += 360.0f;
             const std::uint64_t args[3] = {object_[0], object_[1], Bits(to)};
@@ -1156,9 +1239,8 @@ void GameActions::DoObjectAct(ObjectAct act) {
             if ((LastCarRef(refs) && refs.last[1] == object_[1]) || (CarRef(refs) && refs.car[1] == object_[1])) {
                 return Note("Object: that's your vehicle, so it stays");
             }
-            alignas(16) std::uint64_t gone[2] = {object_[0], object_[1]};
-            const std::uint64_t ref[1] = {reinterpret_cast<std::uint64_t>(gone)};
-            Native(kDeleteEntity, ref, 1, nullptr);
+            ForgetObject(object_);
+            DeleteObject(object_);
             object_[0] = object_[1] = 0;
             return;
         }
@@ -1649,6 +1731,9 @@ void GameActions::DoExtra(ExtraOp op, std::uint64_t word, std::uint32_t second) 
             answer.model = ModelOf(object_);
             return tell();
         case ExtraOp::Names: return StartNames();
+        case ExtraOp::SceneRead: return DoSceneRead();
+        case ExtraOp::SceneLoad: return DoSceneLoad();
+        case ExtraOp::SceneClear: return DoSceneClear();
     }
 }
 

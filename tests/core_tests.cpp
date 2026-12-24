@@ -5,6 +5,9 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -19,7 +22,10 @@
 #include "core/Settings.h"
 #include "core/Trainer.h"
 #include "gta6/OverlayFrame.h"
+#include "gta6/CrashReport.h"
+#include "gta6/FpsCost.h"
 #include "gta6/SafeStart.h"
+#include "gta6/SaveGuard.h"
 #include "gta6/Relationship.h"
 #include "gta6/Temperament.h"
 
@@ -209,6 +215,35 @@ public:
     void SetPlayerInvincible(bool on) override { Set("Invincible", on); }
     bool inPlay = true;  // false: a save is loading
     bool InPlay() override { return inPlay; }
+    Moment moment;
+    Moment Now() override {
+        ++calls["Now"];
+        return moment;
+    }
+    std::vector<std::pair<std::string, std::string>> addOnFiles;
+    std::string clipboard;
+    std::vector<std::string> traces;
+    void Trace(const std::string& what) override { traces.push_back(what); }
+    std::vector<std::pair<std::string, std::string>> ReadAddOns() override { return addOnFiles; }
+    bool WriteAddOnFile(const std::string& name, const std::string& text) override {
+        addOnFiles.emplace_back(name, text);
+        return true;
+    }
+    bool CopyText(const std::string& text) override {
+        clipboard = text;
+        return true;
+    }
+    bool PasteText(std::string& text) override {
+        text = clipboard;
+        return !text.empty();
+    }
+    bool KeepsInSave(const std::string& key) override { return key == "Player/Add cash"; }
+    std::vector<std::string> pictures, picturesDrawn;
+    bool HasPicture(const std::string& name) override { return std::find(pictures.begin(), pictures.end(), name) != pictures.end(); }
+    bool DrawPicture(const std::string& name, float, float, float, float, float) override {
+        picturesDrawn.push_back(name);
+        return true;
+    }
     bool inScene = false;  // true: a cutscene
     bool InScene() override { return inScene; }
     int WantedLevel() override { return wantedLevel; }
@@ -393,11 +428,11 @@ private:
 
 // Main menu rows and page ids, in the order Trainer::BuildMenu adds them.
 enum MainRow {
-    kFavoritesRow, kRecentRow, kPlayerRow, kVehiclesRow, kWeaponsRow, kWorldRow, kTeleportRow, kPartnerRow,
+    kFavoritesRow, kRecentRow, kActiveRow, kPlayerRow, kVehiclesRow, kWeaponsRow, kWorldRow, kTeleportRow, kPartnerRow,
     kDisplayRow, kSettingsRow, kSearchRow
 };
 constexpr int kMain = 0, kPlayer = 1, kVehicles = 2, kWorld = 4, kTeleport = 5, kSpawner = 8, kSearch = 9,
-              kHologram = 10, kFavorites = 12, kRecent = 13, kProfiles = 14;
+              kHologram = 10, kFavorites = 12, kRecent = 13, kActive = 14, kProfiles = 15;
 // Rows of Settings.
 enum SettingsRow {
     kLanguageRow, kAccentModeRow, kFixedColorRow, kChaseRow, kMenuPositionRow, kMenuSizeRow, kMenuStyleRow, kAnimatedLogoRow, kReduceMotionRow, kOpenKeyRow,
@@ -442,7 +477,7 @@ struct Fixture {
     void GoKey(const std::string& key) {
         const Menu& m = menu();
         const auto dynamic = [&](int p) {
-            return p == kFavorites || p == kRecent || p == kSearch;
+            return p == kFavorites || p == kRecent || p == kActive || p == kSearch;
         };
         int page = -1, index = -1;
         for (int p = 0; p < m.PageCount() && page < 0; ++p) {
@@ -507,8 +542,8 @@ void OpensAndCloses() {
     CHECK(f.game.Drew("Main menu"));  // the page's name, as the heading
     CHECK(f.game.Drew("Display"));
     CHECK(f.game.Drew("Search"));
-    CHECK(f.game.Drew("1 / 11"));
-    CHECK(f.game.icons[Icon::Chevron] == 10);  // one per submenu
+    CHECK(f.game.Drew("1 / 12"));
+    CHECK(f.game.icons[Icon::Chevron] == 11);  // one per submenu
     CHECK(f.game.icons[Icon::Search] == 1);
     CHECK(f.game.icons[Icon::Mark] == 1);       // Obsidian: the mark in the header, no tile
     CHECK(f.game.icons[Icon::Scanlines] == 0);  // no hologram effects
@@ -568,7 +603,7 @@ void AccentFollowsCategoryAndChase() {
     CHECK(f.menu().TargetAccent(f.now) == brand::kFavorites);
     f.Press(Action::Down);
     CHECK(f.menu().TargetAccent(f.now) == brand::kRecent);
-    f.Press(Action::Down);
+    f.Press(Action::Down, 2);  // On now, then Player
     CHECK(f.menu().TargetAccent(f.now) == brand::kPlayer);
     f.Press(Action::Down);
     CHECK(f.menu().TargetAccent(f.now) == brand::kVehicles);
@@ -806,7 +841,7 @@ void MissingImagesFallBack() {
 
 void LongPagesScroll() {
     Fixture f;
-    f.Go(kSettingsRow);  // 16 rows, more than fit
+    f.Go(kSettingsRow);  // 20 rows, more than fit
     f.Frame(500);
     CHECK(f.game.Drew("Language"));
     CHECK(!f.game.Drew("About ViceX"));  // below the fold
@@ -814,7 +849,7 @@ void LongPagesScroll() {
     f.Frame(500);
     CHECK(f.game.Drew("About ViceX"));
     CHECK(!f.game.Drew("Language"));
-    CHECK(f.game.Drew("17 / 17"));
+    CHECK(f.game.Drew("20 / 20"));
 }
 
 // ---------- Search ----------
@@ -1226,8 +1261,8 @@ void PlayerFeatures() {
 void SpawnerSpawnsFromCategories() {
     Fixture f;
     f.Go(kVehiclesRow);
-    f.Press(Action::Select);   // Spawner: Spawn with max performance, Spawn inside, then a row per kind
-    f.Press(Action::Down, 2);  // Cars
+    f.Press(Action::Select);   // Spawner: Spawn with max performance, Spawn inside, Random vehicle, then a row per kind
+    f.Press(Action::Down, 3);  // Cars
     f.Press(Action::Select);
     f.Frame();
     CHECK(f.game.Drew("Car A") && f.game.Drew("Car B"));
@@ -1239,9 +1274,9 @@ void SpawnerSpawnsFromCategories() {
     CHECK(f.game.Drew("Car B spawned"));
 
     f.Press(Action::Back);     // the Spawner
-    f.Press(Action::Up, 2);    // Spawn with max performance
+    f.Press(Action::Up, 3);    // Spawn with max performance
     f.Press(Action::Select);
-    f.Press(Action::Down, 3);  // Bikes
+    f.Press(Action::Down, 4);  // Bikes
     f.Press(Action::Select);
     f.Press(Action::Select);   // Bike A
     CHECK(f.game.spawned.back() == "bike_a");
@@ -1250,9 +1285,23 @@ void SpawnerSpawnsFromCategories() {
     // Spawn inside: on by default, given to the game at start and when it changes.
     CHECK(f.game.spawnInside);
     f.Press(Action::Back);
-    f.Press(Action::Up, 2);    // Spawn inside
+    f.Press(Action::Up, 3);    // Spawn inside
     f.Press(Action::Select);
     CHECK(!f.game.spawnInside);
+}
+
+void RandomVehicleIsOneOfTheLists() {
+    Fixture f;
+    f.GoKey("Spawner/Random vehicle");
+    std::set<std::string> came;
+    for (int i = 0; i < 60; ++i) {
+        f.Press(Action::Select);
+        came.insert(f.game.spawned.back());
+    }
+    CHECK(came == (std::set<std::string>{"car_a", "car_b", "bike_a"}));
+    f.game.inPlay = false;
+    f.Press(Action::Select);
+    CHECK(f.game.spawned.size() == 60);  // not while loading
 }
 
 void SpawnerSplitsBigKindsByName() {
@@ -1261,7 +1310,7 @@ void SpawnerSplitsBigKindsByName() {
     g_manyCars = false;
     big.Go(kVehiclesRow);
     big.Press(Action::Select);
-    big.Press(Action::Down, 2);  // Cars: 45 models, in two rows by name
+    big.Press(Action::Down, 3);  // Cars: 45 models, in two rows by name
     big.Press(Action::Select);
     big.Frame();
     CHECK(big.game.Drew("A to Q") && big.game.Drew("R to Z"));
@@ -1277,7 +1326,7 @@ void SpawnerGroupsKindsUnderTheirTop() {
     g_kinds = false;
     f.Go(kVehiclesRow);
     f.Press(Action::Select);
-    f.Press(Action::Down, 2);  // Cars: its two kinds, 3 models
+    f.Press(Action::Down, 3);  // Cars: its two kinds, 3 models
     f.Frame();
     CHECK(f.game.Drew("3 models"));
     f.Press(Action::Select);
@@ -1407,6 +1456,35 @@ void GameSpeedAppliesEveryFrame() {
     CHECK(f.game.Calls("TimeScale") == normalCalls);  // normal speed isn't re-applied every frame
 }
 
+void SlowWhileTheMenuIsOpen() {
+    Fixture f;
+    f.GoKey("World/Slow while the menu is open");
+    CHECK(f.game.Calls("TimeScale") == 0);
+    f.Press(Action::Select);
+    f.Frame();
+    CHECK(f.game.timeScale == 0.1f);
+    f.Press(Action::ToggleMenu);  // closed: back to normal, once
+    f.Frame();
+    CHECK(f.game.timeScale == 1.0f);
+    const int calls = f.game.Calls("TimeScale");
+    f.Frame();
+    CHECK(f.game.Calls("TimeScale") == calls);
+    // Over the game speed you picked, and back to it.
+    f.GoKey("World/Game speed");
+    f.Press(Action::Right);  // Slow
+    f.Frame();
+    CHECK(f.game.timeScale == 0.1f);
+    f.Press(Action::ToggleMenu);
+    f.Frame();
+    CHECK(f.game.timeScale == 0.6f);
+    // Not in a cutscene.
+    f.Press(Action::ToggleMenu);
+    f.game.inScene = true;
+    f.Frame();
+    CHECK(f.game.timeScale == 0.6f);
+    CHECK(f.game.storage.empty() || f.game.storage.find("world.slow_menu=true") != std::string::npos);
+}
+
 // Added in 0.9.0: fly mode, vehicle extras, teleport gun, riot mode, last vehicle.
 void FlyAndFunExtras() {
     Fixture f;
@@ -1507,6 +1585,36 @@ void SavesAndLoadsLocations() {
     f.Press(Action::Right);  // slot 2
     f.Press(Action::Select);
     CHECK(f.game.position.x == 1.0f && f.game.position.y == 2.0f && f.game.position.z == 3.0f);
+}
+
+void LocationsHaveNames() {
+    Fixture f;
+    f.GoKey("Teleport/Name location");
+    f.game.typedText = " Home = beach ";
+    f.Press(Action::Select);  // nothing saved there: nothing to name
+    f.Frame();
+    CHECK(f.game.Drew("Nothing saved in slot 1 yet") && f.game.Calls("RequestText") == 0);
+    f.GoKey("Teleport/Save location");
+    f.Press(Action::Left);    // the last of the ten
+    f.Press(Action::Select);
+    f.GoKey("Teleport/Name location");
+    f.Press(Action::Left);
+    f.Press(Action::Select);
+    f.Frame(100);
+    CHECK(f.game.Drew("Slot 10 is now Home beach"));
+    f.Frame(1100);
+    CHECK(f.game.storage.find("teleport.slot10.name=Home beach") != std::string::npos);
+
+    Fixture again(f.game.storage);
+    again.GoKey("Teleport/Go to location");
+    CHECK(again.menu().SelectedItem()->options.size() == 10);
+    CHECK(again.menu().SelectedItem()->options.at(9) == "Slot 10: Home beach");
+    CHECK(again.menu().SelectedItem()->options.at(0) == "Slot 1");
+    again.game.typedText = "";
+    again.GoKey("Teleport/Name location");
+    again.Press(Action::Left);
+    again.Press(Action::Select);
+    CHECK(again.menu().SelectedItem()->options.at(9) == "Slot 10");
 }
 
 // ---------- Display ----------
@@ -2127,11 +2235,11 @@ void AnnouncesForScreenReaders() {
     Fixture f;
     f.Press(Action::ToggleMenu);
     f.Frame();
-    CHECK(f.game.AnnouncedContaining("ViceX menu, Main menu. Favorites, submenu, 1 of 11"));
-    f.Press(Action::Down, 2);  // Player
+    CHECK(f.game.AnnouncedContaining("ViceX menu, Main menu. Favorites, submenu, 1 of 12"));
+    f.Press(Action::Down, kPlayerRow);
     f.Press(Action::Select);
     f.Frame();
-    CHECK(f.game.AnnouncedContaining("Player. God mode, off, 1 of 8. You can't be hurt or killed"));
+    CHECK(f.game.AnnouncedContaining("Player. God mode, off, 1 of 9. You can't be hurt or killed"));
     f.Press(Action::Select);
     f.Frame();
     CHECK(f.game.AnnouncedContaining("God mode: on"));  // its notification, read once
@@ -2582,6 +2690,63 @@ void LoadsTranslationFiles() {
     lang::Set(0);
 }
 
+// The languages that come as files (lang/*.txt): each whole, with the menu's
+// texts as they are now, and none longer than its line can hold in two.
+void ShippedLanguageFilesAreWhole() {
+    const std::filesystem::path folder = std::filesystem::exists("../lang") ? "../lang" : "lang";
+    const auto notes = lang::LoadFolder(folder);
+    CHECK(notes.size() == 6);  // one line a language, and none about a line skipped
+    CHECK(lang::Count() == lang::kLanguageCount + 6);
+    for (const char* code : {"it", "ja", "ko", "pl", "pt", "tr"}) {
+        const int language = lang::Find(code);
+        CHECK(language >= lang::kLanguageCount);
+        CHECK(std::string(lang::Code(language)) == code);
+        CHECK(lang::EntryCount(language) == lang::EntryCount(static_cast<int>(lang::Language::German)));
+    }
+    CHECK(lang::Find("xx") == -1);
+
+    // The choice is kept by its code: another file added moves the numbers.
+    Fixture f("menu.language=99\nmenu.language_code=ko\n");
+    f.Frame();
+    CHECK(lang::Current() == lang::Find("ko"));
+    CHECK(lang::Tr("God mode") == "무적 모드");
+    f.Press(Action::ToggleMenu);
+    f.Frame(1500);
+    CHECK(f.game.storage.find("menu.language_code=ko") != std::string::npos);
+    const std::string saved = f.game.storage;
+    lang::ClearLoaded();
+    lang::LoadFile("aa", "language: Aa\nGod mode = Aa\n");
+    lang::LoadFile("ko", "language: Korean\nGod mode = K\n");
+    Fixture moved(saved);
+    moved.Frame();
+    CHECK(lang::Tr("God mode") == "K");
+    lang::ClearLoaded();
+    Fixture gone(saved);  // its file is gone: English
+    gone.Frame();
+    CHECK(lang::Current() == 0);
+
+    // Korean breaks at its spaces, and no Japanese line starts with a full stop.
+    lang::LoadFolder(folder);
+    for (const char* code : {"ja", "ko"}) {
+        Fixture g(std::string("menu.language=99\nmenu.language_code=") + code + "\n");
+        g.GoKey("Player/Fly mode");
+        g.Frame(500);
+        const std::string fly = lang::Tr("Fly where the camera looks, through walls. Jump rises, Duck sinks, Sprint is faster");
+        std::size_t pieces = 0;
+        for (std::string label : g.game.labels) {
+            if (label.size() > 3 && label.compare(label.size() - 3, 3, "...") == 0) label.resize(label.size() - 3);  // cut
+            const auto at = fly.find(label);
+            if (label.size() < 7 || at == std::string::npos) continue;
+            ++pieces;
+            CHECK(label.compare(0, 3, "。") != 0 && label.compare(0, 3, "、") != 0);
+            if (code == std::string("ko") && at > 0) CHECK(fly[at - 1] == ' ');
+        }
+        CHECK(pieces >= 2);
+    }
+    lang::ClearLoaded();
+    lang::Set(0);
+}
+
 void TranslatesText() {
     lang::Set(static_cast<int>(lang::Language::French));
     CHECK(lang::Tr("God mode") == "Mode dieu");
@@ -2819,7 +2984,543 @@ void SafeStartFiles() {
     std::filesystem::remove_all(folder, error);
 }
 
+// ---------- Copies of the saves (SaveGuard) ----------
+
+std::filesystem::path ScratchFolder(const char* what) {
+    const auto folder = std::filesystem::temp_directory_path() /
+                        (std::string(what) + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::error_code error;
+    std::filesystem::remove_all(folder, error);
+    std::filesystem::create_directories(folder);
+    return folder;
+}
+
+void PutFile(const std::filesystem::path& file, const std::string& text) {
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+}
+
+std::string GetFile(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+void FindsEachHostsSaves() {
+    namespace s = gta6::saves;
+    const auto root = ScratchFolder("vicex-saves-");
+    std::map<std::wstring, std::wstring> set{{L"APPDATA", (root / "roaming").wstring()}, {L"LOCALAPPDATA", (root / "local").wstring()}};
+    const s::Env env = [&](const wchar_t* name) { const auto it = set.find(name); return it == set.end() ? std::wstring() : it->second; };
+    const auto make = [&](const std::filesystem::path& data) {
+        const auto saves = data / "7952987A" / "saves";
+        std::filesystem::create_directories(saves);
+        return saves;
+    };
+    CHECK(s::HostOf("C:\\x\\VODKA.exe") == "vodka" && s::HostOf("larp.exe") == "larp" && s::HostOf("darner.exe") == "darner");
+    CHECK(s::HostOf("game.exe") == "other");
+    CHECK(s::FindSaves(root / "v" / "vodka.exe", env).empty());  // none yet
+    const auto vodka = make(root / "roaming" / "app.skuza.vodka" / "data");
+    const auto darner = make(root / "local" / "darner" / "data");
+    const auto larp = make(root / "larp" / "data");
+    CHECK(s::FindSaves(root / "v" / "vodka.exe", env) == vodka);
+    CHECK(s::FindSaves(root / "d" / "darner.exe", env) == darner);
+    CHECK(s::FindSaves(root / "larp" / "bin" / "larp.exe", env) == larp);
+    // What the host was told wins: a data folder of the player's own.
+    const auto own = make(root / "mine");
+    set[L"LARP_DATA_DIR"] = (root / "mine").wstring();
+    CHECK(s::FindSaves(root / "v" / "vodka.exe", env) == own);
+    CHECK(s::FindSaves(root / "d" / "darner.exe", env) == darner);  // not darner's
+    set[L"DARNER_HOME"] = (root / "home").wstring();
+    CHECK(s::FindSaves(root / "d" / "darner.exe", env) == darner);  // that home has none
+    const auto home = make(root / "home" / "data");
+    CHECK(s::FindSaves(root / "d" / "darner.exe", env) == home);
+    CHECK(s::CopiesFolder("vodka", env) == root / "local" / "ViceX" / "save-copies" / "vodka");
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+}
+
+void CopiesTheSaves() {
+    namespace s = gta6::saves;
+    const auto root = ScratchFolder("vicex-copies-");
+    const auto saves = root / "saves", copies = root / "copies";
+    const std::time_t noon = 1797000000;
+    CHECK(s::Copy(saves, copies, s::Why::Start, noon).how == s::Made::How::NoSaves);
+    const auto slot = saves / "0009" / "SARC0015~1";
+    PutFile(slot / "v3" / "0", "autosave three");
+    PutFile(slot / "v3" / "manifest", "m3");
+    PutFile(slot / "v4.new" / "0", "half wri");  // the game is writing this one
+    PutFile(saves / "0009" / "Player~2" / "v1" / "0", std::string(5000, 'p'));
+
+    const auto first = s::Copy(saves, copies, s::Why::Start, noon);
+    CHECK(first.how == s::Made::How::Copied && first.files == 3 && first.bytes == 14 + 2 + 5000);
+    const auto kept = copies / first.name;
+    CHECK(GetFile(kept / "saves" / "0009" / "SARC0015~1" / "v3" / "0") == "autosave three");
+    CHECK(!std::filesystem::exists(kept / "saves" / "0009" / "SARC0015~1" / "v4.new"));
+    const std::string note = GetFile(kept / s::kNoteFile);
+    CHECK(note.find("from=" + saves.u8string()) != std::string::npos && note.find("why=start") != std::string::npos);
+    CHECK(GetFile(slot / "v3" / "0") == "autosave three");  // the saves themselves are untouched
+
+    // The same saves aren't copied again on their own, but are when you ask.
+    CHECK(s::Copy(saves, copies, s::Why::BeforeChange, noon + 60).how == s::Made::How::Same);
+    CHECK(s::Copy(saves, copies, s::Why::Asked, noon + 60).how == s::Made::How::Copied);
+    // The game saved: a new copy.
+    std::filesystem::remove_all(slot / "v3");
+    PutFile(slot / "v4" / "0", "autosave four");
+    const auto second = s::Copy(saves, copies, s::Why::BeforeChange, noon + 120);
+    CHECK(second.how == s::Made::How::Copied);
+    const auto all = s::Copies(copies);
+    CHECK(all.size() == 3 && all.front() == second.name && all.back() == first.name);
+    // Two in the same second don't share a folder.
+    CHECK(s::Copy(saves, copies, s::Why::Asked, noon + 60).name != all[1]);
+    // One cut short isn't a copy.
+    std::filesystem::create_directories(copies / "2030-01-01_000000-start.part" / "saves");
+    std::filesystem::create_directories(copies / "2030-01-01_000001-start" / "saves");
+    CHECK(s::Copies(copies).size() == 4);
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+}
+
+void OldCopiesGo() {
+    namespace s = gta6::saves;
+    // Newest first: 8 of today, then one or two a day.
+    std::vector<std::string> names;
+    for (int hour = 18; hour > 10; --hour) names.push_back("2026-12-22_" + std::to_string(hour) + "0000-before-change");
+    for (int day = 21; day > 11; --day) {
+        names.push_back("2026-12-" + std::to_string(day) + "_200000-start");
+        names.push_back("2026-12-" + std::to_string(day) + "_100000-start");
+        names.push_back("2026-12-" + std::to_string(day) + "_090000-yours");
+    }
+    names.push_back("someone-elses-folder");
+    const auto old = s::TooOld(names);
+    const auto gone = [&](const std::string& name) { return std::find(old.begin(), old.end(), name) != old.end(); };
+    CHECK(!gone("2026-12-22_130000-before-change"));  // the newest six
+    CHECK(gone("2026-12-22_120000-before-change") && gone("2026-12-22_110000-before-change"));
+    CHECK(!gone("2026-12-21_200000-start") && gone("2026-12-21_100000-start"));  // a day's newest
+    CHECK(!gone("2026-12-16_200000-start") && gone("2026-12-15_200000-start"));  // seven days
+    for (const auto& name : old) CHECK(name.find("-yours") == std::string::npos && name != "someone-elses-folder");
+    CHECK(s::TooOld({names.begin(), names.begin() + 6}).empty());
+}
+
+// ---------- The last crash (CrashReport) ----------
+
+const char* const kCrashesLog =
+    "unix time 1000, process 77\r\n"
+    "vodka: unhandled exception 0xc0000005 at nvwgf2umx.dll+0x1f5412 (read 0x207: nothing mapped there)\r\n"
+    "  rax 0xff rbx 0x1\r\n  #0  nvwgf2umx.dll+0x1f5412\r\n  #1  vodka.exe+0x2d29be\r\n  #2  vodka-image-b99f.dll+0x28e9ae7\r\n\r\n"
+    "unix time 2000, process 88, darner v2026.12.05.01\n"
+    "darner: unhandled exception 0xc0000005 at darner-image-b99f.dll+0x10 (write 0x0: nothing mapped there)\n"
+    "  #0  darner-image-b99f.dll+0x10\n  #1  core-88-1.dll+0x99\n  title said: something\n  #2  KERNEL32.DLL+0x2dda7\n\n";
+
+void ReadsWhatTheHostRecorded() {
+    namespace c = gta6::crash;
+    c::Record record;
+    CHECK(!c::FindRecord(kCrashesLog, 99, 0, record) && !c::FindRecord("", 77, 0, record) && !c::FindRecord(kCrashesLog, 0, 0, record));
+    CHECK(!c::FindRecord(kCrashesLog, 77, 1500, record));  // an older game that had the same number
+    CHECK(c::FindRecord(kCrashesLog, 77, 900, record));
+    CHECK(record.at == 1000 && record.frames.size() == 3 && record.what.rfind("unhandled exception 0xc0000005 at nvwgf2umx.dll", 0) == 0);
+    auto verdict = c::Judge(record, {});
+    CHECK(verdict.where == c::Where::Graphics && verdict.module == "nvwgf2umx.dll" && !verdict.viceXUnder);
+    CHECK(c::FindRecord(kCrashesLog, 88, 1990, record) && record.frames.size() == 3);
+    verdict = c::Judge(record, {});
+    CHECK(verdict.where == c::Where::Game && verdict.viceXUnder);
+
+    const auto judge = [](std::vector<std::string> frames, std::vector<std::string> mods = {}) {
+        c::Record r;
+        r.what = "unhandled exception 0xc0000005 at " + frames.front() + " (read 0x0)";
+        r.frames = std::move(frames);
+        return c::Judge(r, mods);
+    };
+    CHECK(judge({"core-88-1.dll+0x1", "vodka-image-b.dll+0x1"}).where == c::Where::ViceX);
+    CHECK(judge({"FightClub.asi+0x1", "core-88-1.dll+0x1"}, {"fightclub.asi"}).where == c::Where::OtherMod);
+    // Windows's own code: whoever called it.
+    CHECK(judge({"ntdll.dll+0x1", "KERNELBASE.dll+0x1", "ViceHook.dll+0x5", "vodka-image-b.dll+0x1"}, {"ViceHook.dll"}).module == "vicehook.dll");
+    CHECK(judge({"ntdll.dll+0x1", "KERNEL32.DLL+0x1"}).where == c::Where::Windows);
+    CHECK(judge({"larp.exe+0x1"}).where == c::Where::Host);
+    CHECK(judge({"something.dll+0x1"}).where == c::Where::Unknown);
+    CHECK(c::Judge({}, {}).where == c::Where::Unknown);
+}
+
+void TellsTheLastCrash() {
+    namespace c = gta6::crash;
+    const auto root = ScratchFolder("vicex-crash-");
+    c::Session now;
+    now.process = 88;
+    now.started = 1990;
+    now.vicex = "9.9.9";
+    now.host = "darner";
+    c::Report last;
+    {
+        c::Keeper keeper;
+        CHECK(!keeper.Begin(root, root / "crashes.log", now, false, last));  // the first game
+        keeper.Mods({"FightClub.asi"});
+        for (int i = 0; i < 20; ++i) keeper.Used("Player/Option " + std::to_string(i));
+        keeper.Used("Sandbox/Tornado on");
+        keeper.Playing(180);
+    }
+    PutFile(root / "settings.ini", "# x\r\nplayer.god_mode=true\r\nplayer.fly_mode=false\r\nmenu.animated_logo=true\r\nhologram.flicker=true\r\n");
+    PutFile(root / "crashes.log", kCrashesLog);
+    now.process = 91;
+    now.started = 3000;
+    {
+        c::Keeper keeper;
+        CHECK(keeper.Begin(root, root / "crashes.log", now, false, last));
+    }
+    CHECK(last.recorded && last.session.vicex == "9.9.9" && last.session.playing == 180 && last.session.used.size() == 12);
+    CHECK(last.session.used.back() == "Sandbox/Tornado on" && last.session.mods == std::vector<std::string>{"FightClub.asi"});
+    CHECK(last.session.on == std::vector<std::string>{"player.god_mode"});
+    CHECK(last.Notice().find("The last game crashed") == 0);
+    const std::string report = GetFile(root / c::kReportFile);
+    CHECK(report == last.Text() && report.find("Sandbox/Tornado on") != std::string::npos && report.find("3 min") != std::string::npos);
+    CHECK(report.find("darner-image-b99f.dll+0x10") != std::string::npos && report.find(":\\") == std::string::npos);
+    // That game left no record: a normal end says nothing, an early one says only that.
+    now.process = 95;
+    {
+        c::Keeper keeper;
+        CHECK(!keeper.Begin(root, root / "crashes.log", now, false, last));
+    }
+    now.process = 96;
+    {
+        c::Keeper keeper;
+        CHECK(keeper.Begin(root, root / "crashes.log", now, true, last));
+    }
+    CHECK(!last.recorded && last.Notice().find("ended early") != std::string::npos && last.Notice().find("game crashed") == std::string::npos);
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+}
+
+void FixesEverythingAtOnce() {
+    Fixture f;
+    Menu& menu = const_cast<Menu&>(f.menu());
+    f.game.wantedLevel = 3;
+    f.game.inVehicle = true;
+    CHECK(menu.UseOption("Player/Fix everything", 0.0));
+    CHECK(f.game.wantedLevel == 0 && f.game.Calls("Repair") == 1 && f.game.Calls("Flip") == 1);
+}
+
+void ListsWhatIsOn() {
+    Fixture f;
+    Menu& menu = const_cast<Menu&>(f.menu());
+    CHECK(menu.Active().empty());  // no preference is counted: some of those are on from the start
+    CHECK(menu.UseOption("Player/God mode", 0.0) && menu.UseOption("Player/Super jump", 0.0));
+    const auto on = menu.Active();
+    CHECK(on.size() == 2 && on[0] == "Player/God mode" && on[1] == "Player/Super jump");
+    const auto open = [&] {
+        f.Press(Action::ToggleMenu);
+        for (int guard = 0; guard < 40 && (menu.SelectedItem() == nullptr || menu.SelectedItem()->label != "On now"); ++guard) f.Press(Action::Down);
+        f.Press(Action::Select);
+    };
+    const auto rows = [&] { return menu.GetPage(menu.CurrentPageId()).items; };
+    open();
+    CHECK(rows().size() == 3 && rows()[0].label == "Turn everything off" && rows()[1].label == "God mode");
+    f.Press(Action::Select);
+    CHECK(menu.Active().empty());
+    f.Press(Action::Back);
+    f.Press(Action::Select);
+    CHECK(rows().size() == 2 && rows()[1].label == "Nothing is on");
+}
+
+void CountsFramesLost() {
+    using gta6::FpsLost;
+    const auto near = [](float a, float b) { return a > b - 0.01f && a < b + 0.01f; };
+    CHECK(near(FpsLost(100, 1000, 100), 11.11f));  // 9 ms of game and 1 of ViceX: 111 FPS without it
+    CHECK(near(FpsLost(60, 11, 60), 0.04f));
+    CHECK(near(FpsLost(60, 100, 30), 0.18f));  // work done every other frame weighs half
+    CHECK(FpsLost(-1, 100, 60) == 0 && FpsLost(60, -1, 60) == 0 && FpsLost(60, 100, 0) == 0);
+    CHECK(FpsLost(60, 1e9f, 60) < 541);  // never endless
+}
+
+void NotesShowWithTheOption() {
+    for (const MenuLook look : {MenuLook::Obsidian, MenuLook::Hologram, MenuLook::Aurora, MenuLook::Sidebar}) {
+        FakeGame game;
+        Menu menu;
+        menu.look = look;
+        const int main = menu.AddPage("Main menu", brand::kAccent);
+        bool on = false;
+        menu.AddToggle(main, "Tornado", &on).help = "A tornado";
+        menu.note = [](const std::string& key, bool isOn) { return key == "Main menu/Tornado" && isOn ? std::string("Costs 1 FPS") : std::string(); };
+        menu.HandleAction(Action::ToggleMenu, 0.0);
+        const auto shows = [&](const char* text) {
+            game.labels.clear();
+            menu.Draw(game, 5000.0);
+            return std::any_of(game.labels.begin(), game.labels.end(), [&](const std::string& l) { return l.find(text) != std::string::npos; });
+        };
+        CHECK(!shows("Costs 1 FPS"));
+        on = true;
+        CHECK(shows("Costs 1 FPS"));
+        CHECK(shows("A tornado"));
+    }
+}
+
+// ---------- Keys, the quick wheel, prompts, rules, add-ons and pictures ----------
+
+constexpr const char* kSeen = "menu.open_hint_shown=1\nmenu.style=0\nmenu.style_sidebar=1\n";
+
+void KeysWithModifiersAndButtons() {
+    CHECK(Trainer::IsShortcutName("F6") && Trainer::IsShortcutName("Ctrl+F6") && Trainer::IsShortcutName("Shift+Num 3"));
+    CHECK(Trainer::IsShortcutName("Pad LB+A") && !Trainer::IsShortcutName("Pad A") && !Trainer::IsShortcutName("Ctrl+Alt+F6"));
+    CHECK(!Trainer::IsShortcutName("Ctrl+") && !Trainer::IsShortcutName("") && !Trainer::IsShortcutName("Pad LB+Pad"));
+    Fixture f(std::string(kSeen) + "menu.shortcuts=F6=Player/Fast run|Ctrl+F6=Player/God mode|Pad LB+A=Player/Invisible\n");
+    CHECK(f.trainer.Shortcuts().size() == 3);
+    f.trainer.UseShortcut("Ctrl+F6", 10.0);
+    f.Frame();
+    CHECK(f.game.Flag("Invincible") && !f.game.Flag("FastRun"));
+    f.trainer.UseShortcut("Shift+F6", 20.0);  // running: nobody has that one, so it's F6's
+    f.Frame();
+    CHECK(f.game.Flag("FastRun"));
+    f.trainer.UseShortcut("Pad LB+A", 30.0);
+    f.Frame();
+    CHECK(f.game.Flag("Invisible"));
+    f.trainer.UseShortcut("Pad RB+A", 40.0);
+    f.Frame();
+    CHECK(f.game.Flag("Invisible"));
+    // The keys that open the menu stay the menu's.
+    f.Go(kPlayerRow);
+    f.Press(Action::Shortcut);
+    f.trainer.PickKey("Ctrl+" + f.trainer.OpenKeyName(), 50.0);
+    f.trainer.PickKey("Pad RB+right", 60.0);
+    CHECK(f.trainer.WaitingForKey());
+    f.trainer.PickKey("Alt+F8", 70.0);
+    CHECK(!f.trainer.WaitingForKey() && f.trainer.Shortcuts().back().key == "Alt+F8");
+}
+
+void OnePageListsEveryKey() {
+    Fixture f(std::string(kSeen) + "menu.shortcuts=F6=Player/Fast run|Pad LB+A=Player/God mode\n");
+    f.GoKey("Settings/Prompt key");
+    f.Frame(500);
+    f.Frame(500);
+    CHECK(f.game.Drew("F6: Fast run") && f.game.Drew("Pad LB+A: God mode"));
+    CHECK(f.game.Drew("F3: quick wheel, while you hold it") && f.game.Drew("F2: does what a prompt says"));
+    f.Press(Action::Down, 4);  // past the menu's, the wheel's and the prompt's
+    f.Press(Action::Select);
+    CHECK(f.trainer.Shortcuts().size() == 1 && f.trainer.Shortcuts()[0].key == "Pad LB+A");
+    f.Frame();
+    f.Frame(300);
+    CHECK(!f.game.Drew("F6: Fast run") && f.game.Drew("Pad LB+A: God mode"));
+}
+
+void QuickWheelUsesFavorites() {
+    Fixture f(std::string(kSeen) + "menu.favorites=Player/God mode|Player/Fast run\n");
+    CHECK(f.trainer.WheelKeyName() == "F3" && f.trainer.PadWheelCombo() == Trainer::PadWheel::Off);
+    f.trainer.Wheel(true, -1, 10.0);
+    CHECK(f.trainer.WheelOpen());
+    f.Frame();
+    CHECK(f.game.Drew("God mode") && f.game.Drew("Fast run") && f.game.Drew("Arrows or the stick pick; let go to use it"));
+    f.trainer.Wheel(true, 1, 20.0);
+    f.trainer.Wheel(true, 5, 30.0);   // an empty place: the pick stays
+    f.trainer.Wheel(true, -1, 40.0);  // the arrow is let go first
+    CHECK(!f.game.Flag("FastRun"));
+    f.trainer.Wheel(false, -1, 50.0);
+    f.Frame();
+    CHECK(!f.trainer.WheelOpen() && f.game.Flag("FastRun") && !f.game.Flag("Invincible"));
+    f.trainer.Wheel(true, -1, 60.0);  // nothing picked, nothing used
+    f.trainer.Wheel(false, -1, 70.0);
+    f.Frame();
+    CHECK(f.game.Flag("FastRun") && !f.game.Flag("Invincible"));
+    f.Press(Action::ToggleMenu);
+    f.trainer.Wheel(true, 0, 80.0);  // not over the menu
+    CHECK(!f.trainer.WheelOpen());
+    // A key given to an option is that option's.
+    Fixture g(std::string(kSeen) + "menu.shortcuts=F3=Player/God mode\n");
+    CHECK(g.trainer.WheelKeyName() == "Off" && g.trainer.PromptKeyName() == "F2");
+}
+
+void PromptsWhenOneKeyHelps() {
+    Fixture f;
+    f.game.moment.known = true;
+    f.game.moment.inVehicle = f.game.moment.onRoof = true;
+    f.game.inVehicle = true;
+    f.Frame(600);
+    CHECK(!f.game.Drew("Put your vehicle upright"));  // one look isn't enough
+    f.Frame(600);
+    CHECK(f.game.Drew("Put your vehicle upright") && f.game.Drew("F2"));
+    f.trainer.UsePrompt(f.now);
+    CHECK(f.game.Calls("Flip") == 1);
+    f.game.moment.onRoof = false;
+    f.Frame(600);
+    f.Frame(600);
+    CHECK(!f.game.Drew("Put your vehicle upright"));
+    f.trainer.UsePrompt(f.now);  // nothing on screen, nothing done
+    CHECK(f.game.Calls("Flip") == 1);
+    // It goes away by itself, and comes back when the chase gets worse.
+    f.game.moment.wanted = 1;
+    f.Frame(600);
+    f.Frame(600);
+    CHECK(f.game.Drew("Lose the police"));
+    for (int i = 0; i < 14; ++i) f.Frame(600);
+    CHECK(!f.game.Drew("Lose the police"));
+    f.game.moment.wanted = 3;
+    f.Frame(600);
+    CHECK(f.game.Drew("Lose the police"));
+    // Low health comes before the police; the menu hides it.
+    f.game.moment.health = 0.1f;
+    f.Frame(600);
+    f.Frame(600);
+    CHECK(f.game.Drew("Heal yourself"));
+    f.Press(Action::ToggleMenu);
+    f.Frame(300);
+    CHECK(!f.game.Drew("Heal yourself"));
+    // Off, and with no rules: the game isn't even asked.
+    Fixture off(std::string(kSeen) + "display.prompts=0\n");
+    for (int i = 0; i < 5; ++i) off.Frame(600);
+    CHECK(off.game.Calls("Now") == 0);
+}
+
+void RulesDoAndUndo() {
+    Fixture f(std::string(kSeen) + "display.prompts=0\nrule.1=in a vehicle > Player/God mode = on\nrule.2=wanted > Player/Fast run = on > keep\n"
+              "rule.3=back alive > Player/Heal and armor\nrule.4=nonsense > Player/God mode = on\nrule.5=night > Settings/Menu size = Large\n");
+    f.Frame(600);
+    CHECK(!f.game.Flag("Invincible"));  // nothing known yet
+    f.game.moment.known = true;
+    f.Frame(600);
+    CHECK(!f.game.Flag("Invincible") && f.game.Calls("Heal") == 0);
+    f.game.moment.inVehicle = true;
+    f.game.moment.wanted = 2;
+    f.Frame(600);
+    f.Frame();
+    CHECK(f.game.Flag("Invincible") && f.game.Flag("FastRun"));
+    f.game.moment.inVehicle = false;
+    f.game.moment.wanted = 0;
+    f.Frame(600);
+    f.Frame();
+    CHECK(!f.game.Flag("Invincible") && f.game.Flag("FastRun"));  // the second one keeps it
+    // In and out quickly: it rests first.
+    f.game.moment.inVehicle = true;
+    f.Frame(600);
+    CHECK(!f.game.Flag("Invincible"));
+    f.Frame(3000);
+    f.Frame();
+    CHECK(f.game.Flag("Invincible"));
+    f.game.moment.dead = true;
+    f.Frame(600);
+    CHECK(f.game.Calls("Heal") == 0);
+    f.game.moment.dead = false;
+    f.Frame(600);
+    CHECK(f.game.Calls("Heal") == 1);
+    f.Frame(1100);
+    CHECK(f.game.storage.find("rule.1=in a vehicle > Player/God mode = on") != std::string::npos);
+    CHECK(f.game.storage.find("rule.2=wanted > Player/Fast run = on > keep") != std::string::npos);
+    CHECK(f.game.storage.find("rule.4") == std::string::npos && f.game.storage.find("rule.5") == std::string::npos);
+}
+
+void RulesAreMadeInTheMenu() {
+    Fixture f(std::string(kSeen) + "display.prompts=0\nmenu.favorites=Player/God mode|Player/Heal and armor\n");
+    f.game.moment.known = true;
+    f.GoKey("Rules/When");
+    f.Press(Action::Right);  // "You're in a vehicle"
+    f.Press(Action::Down);
+    f.Press(Action::Right);  // the first favorite
+    f.Frame();
+    CHECK(f.game.Drew("God mode") && f.game.Drew("On"));
+    f.game.moment.inVehicle = true;
+    f.Frame(4000);
+    f.Frame(600);
+    CHECK(f.game.Flag("Invincible"));
+    f.Frame(1100);
+    CHECK(f.game.storage.find("rule.1=in a vehicle > Player/God mode = on\n") != std::string::npos);
+    f.GoKey("Rules/Copy my rules as text");
+    f.Press(Action::Select);
+    CHECK(f.game.clipboard.find("when in a vehicle > Player/God mode = on\n") != std::string::npos);
+    f.GoKey("Rules/Clear this rule");
+    f.Press(Action::Select);
+    f.Frame(1100);
+    CHECK(f.game.storage.find("rule.1") == std::string::npos);
+}
+
+void ReadsAddOnFiles() {
+    const AddOn a = ParseAddOn("\xEF\xBB\xBF# mine\r\nName: Calm drive\r\nabout: For a slow evening\r\nby: Someone\r\n"
+                               "Player/God mode = on\r\nwait 1.5\r\nPlayer/Heal and armor\r\nwhen night > Player/Fast run = on\r\n"
+                               "Settings/Menu size = Large\r\nrubbish\r\nwait x\r\nwhen never > Player/God mode = on\r\n", "file");
+    CHECK(a.name == "Calm drive" && a.about == "For a slow evening" && a.by == "Someone");
+    CHECK(a.steps.size() == 4 && a.problems.size() == 4);
+    CHECK(a.steps[0].key == "Player/God mode" && a.steps[0].value == "on" && a.steps[1].waitMs == 1500.0);
+    CHECK(a.steps[2].value.empty() && a.steps[3].rule.when == When::Night);
+    // Written and read again: the same.
+    const AddOn b = ParseAddOn(WriteAddOn(a), "x");
+    CHECK(b.name == a.name && b.steps.size() == 4 && b.problems.empty() && b.steps[1].waitMs == 1500.0 && b.steps[3].rule == a.steps[3].rule);
+    CHECK(ParseAddOn("", "The file").name == "The file" && ParseAddOn("", "").name == "Add-on");
+    std::string many;
+    for (int i = 0; i < 500; ++i) many += "Player/God mode = on\n";
+    CHECK(ParseAddOn(many, "x").steps.size() == kMostAddOnSteps);
+    CHECK(ParseAddOn(std::string(100000, 'x'), "x").steps.empty());
+    CHECK(ParseAddOn("wait 1e9\n", "x").steps[0].waitMs == 60000.0 && ParseAddOn("wait nan\n", "x").steps.empty());
+    for (int w = 0; w < kWhenCount; ++w) CHECK(WhenFromName(WhenName(static_cast<When>(w))) == static_cast<When>(w));
+    CHECK(!AddOnMayUse("Save copies/Copy now") && !AddOnMayUse("Tools/Crosshair") && AddOnMayUse("World/Time"));
+}
+
+void AddOnsSetAndUndo() {
+    Fixture f(std::string(kSeen) + "display.prompts=0\n");
+    f.game.addOnFiles = {{"calm", "name: Calm\nPlayer/God mode = on\nPlayer/Nothing like it = on\nwhen wanted > Player/Fast run = on\n"},
+                         {"rich", "name: Rich\nPlayer/Add cash = $1,000\n"},
+                         {"empty", "name: Empty\n"}};
+    f.GoKey("Add-ons/Read the folder again");
+    f.Press(Action::Select);
+    f.GoKey("Add-ons/Calm");
+    f.Press(Action::Select);
+    for (int i = 0; i < 8; ++i) f.Frame(100);
+    CHECK(f.game.Flag("Invincible"));
+    CHECK(f.game.DrewStartingWith("Calm: done, but 1"));
+    f.Frame(1100);
+    CHECK(f.game.storage.find("rule.1=wanted > Player/Fast run = on") != std::string::npos);
+    f.GoKey("Add-ons/Undo the last one");
+    f.Press(Action::Select);
+    CHECK(!f.game.Flag("Invincible"));
+    // One that changes the save asks first.
+    f.GoKey("Add-ons/Rich");
+    f.Press(Action::Select);
+    for (int i = 0; i < 5; ++i) f.Frame(100);
+    CHECK(f.game.cash == 0 && f.game.DrewStartingWith("This one changes your save"));
+    f.Press(Action::Select);
+    for (int i = 0; i < 5; ++i) f.Frame(100);
+    CHECK(f.game.cash == 1000);
+    // From what's on now, and from text someone shared.
+    f.GoKey("Player/God mode");
+    f.Press(Action::Select);
+    f.game.typedText = "My set";
+    f.GoKey("Add-ons/Make one from what's on now");
+    f.Press(Action::Select);
+    CHECK(f.game.addOnFiles.back().first == "my-set" && f.game.addOnFiles.back().second.find("Player/God mode = on\n") != std::string::npos);
+    f.game.clipboard = "name: Shared\nPlayer/Fast run = on\nnot a line\n";
+    f.GoKey("Add-ons/Add from the clipboard");
+    f.Press(Action::Select);
+    CHECK(f.game.addOnFiles.back().first == "shared" && f.game.addOnFiles.back().second.find("not a line") == std::string::npos);
+    CHECK(!f.game.Flag("FastRun"));  // kept, not used
+    f.GoKey("Add-ons/Shared");
+    f.game.clipboard = "hello";
+    f.GoKey("Add-ons/Add from the clipboard");
+    const std::size_t files = f.game.addOnFiles.size();
+    f.Press(Action::Select);
+    CHECK(f.game.addOnFiles.size() == files);
+}
+
+void PicturesShowWithTheOption() {
+    Fixture f;
+    f.game.pictures = {"vehicle-car_b"};
+    f.GoKey("Cars/Car A");
+    f.Frame();
+    CHECK(f.game.picturesDrawn.empty());  // none taken yet
+    f.GoKey("Cars/Car B");
+    f.Frame();
+    CHECK(f.game.picturesDrawn.size() == 1 && f.game.picturesDrawn[0] == "vehicle-car_b");
+}
+
 int main() {
+    Run(KeysWithModifiersAndButtons);
+    Run(OnePageListsEveryKey);
+    Run(QuickWheelUsesFavorites);
+    Run(PromptsWhenOneKeyHelps);
+    Run(RulesDoAndUndo);
+    Run(RulesAreMadeInTheMenu);
+    Run(ReadsAddOnFiles);
+    Run(AddOnsSetAndUndo);
+    Run(PicturesShowWithTheOption);
+    Run(FindsEachHostsSaves);
+    Run(CopiesTheSaves);
+    Run(OldCopiesGo);
+    Run(ReadsWhatTheHostRecorded);
+    Run(TellsTheLastCrash);
+    Run(FixesEverythingAtOnce);
+    Run(ListsWhatIsOn);
+    Run(CountsFramesLost);
+    Run(NotesShowWithTheOption);
     Run(SafeStartTurnsSavedOptionsOff);
     Run(SafeStartFiles);
     Run(ActionsWaitWhileLoading);
@@ -2864,6 +3565,9 @@ int main() {
     Run(WeaponFeatures);
     Run(WorldFeatures);
     Run(GameSpeedAppliesEveryFrame);
+    Run(SlowWhileTheMenuIsOpen);
+    Run(RandomVehicleIsOneOfTheLists);
+    Run(LocationsHaveNames);
     Run(FlyAndFunExtras);
     Run(TeleportFeatures);
     Run(SavesAndLoadsLocations);
@@ -2900,6 +3604,7 @@ int main() {
     Run(ReadsCriminalProfileLevels);
     Run(SetsRelationshipLevels);
     Run(LoadsTranslationFiles);
+    Run(ShippedLanguageFilesAreWhole);
     Run(LanguageSetting);
     Run(TracesWhatIsUsedFirst);
     Run(AnimationsSettle);

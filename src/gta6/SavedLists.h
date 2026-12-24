@@ -4,11 +4,15 @@
 // hexadecimal. A loadout's model is 0 and its parts are weapons. Also
 // loadout-parts.txt (weapon, slot, part in turn), my-outfits.txt (pieces of
 // clothing) and camera-places.txt (model 1, then x, y, z as float bits).
+// names.txt has the names the player gave them: "vehicle.3=Race car".
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <string>
 #include <vector>
+
+#include "core/Names.h"
 
 namespace vicex::gta6 {
 
@@ -59,6 +63,30 @@ inline std::vector<SavedSet> ReadSavedSets(const std::string& text, std::size_t 
         sets[place - 1] = std::move(set);
     }
     return sets;
+}
+
+using PlaceNames = std::map<std::string, std::string>;
+
+inline std::string WriteNames(const PlaceNames& names) {
+    std::string text;
+    for (const auto& [place, name] : names) text += place + "=" + name + "\n";
+    return text;
+}
+
+// A line without a place or a name is left out.
+inline PlaceNames ReadNames(const std::string& text) {
+    PlaceNames names;
+    for (std::size_t from = 0; from < text.size() && names.size() < 256;) {
+        std::size_t end = text.find('\n', from);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = text.substr(from, end - from);
+        from = end + 1;
+        const std::size_t equals = line.find('=');
+        if (equals == std::string::npos || equals == 0) continue;
+        std::string name = CleanName(line.substr(equals + 1));
+        if (!name.empty()) names[line.substr(0, equals)] = std::move(name);
+    }
+    return names;
 }
 
 }  // namespace vicex::gta6

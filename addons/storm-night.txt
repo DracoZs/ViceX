@@ -1,0 +1,11 @@
+# ViceX add-on: text only, no code. docs/ADDONS.md says how to make your own.
+name: Storm night
+about: Midnight with thunder, empty streets and the clock stopped
+by: ViceX
+
+World/Time of day = Midnight (0:00)
+World/Weather = Thunder
+World/Pedestrian density = None
+World/Traffic density = Low
+wait 1
+World/Freeze time = on

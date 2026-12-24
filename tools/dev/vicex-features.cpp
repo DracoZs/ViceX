@@ -2,6 +2,10 @@
 // language, from the menu itself (docs/v2, REQ-DOC-002).
 //
 //   vicex-features.exe <data folder> <out folder>
+//   vicex-features.exe <data folder> --check-addons <folder>
+//
+// The second one checks that every line of the add-ons in a folder is an
+// option of this menu with a value it has.
 //
 // The data folder is a payload's vicex\ folder (the menu images and data
 // lists; missing ones only leave choices empty). It builds the real menu, the
@@ -15,13 +19,16 @@
 
 #include <gdiplus.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <string>
 
+#include "core/AddOns.h"
 #include "core/Lang.h"
 #include "core/Menu.h"
 #include "core/Trainer.h"
@@ -98,16 +105,54 @@ void WritePage(std::ofstream& out, const vicex::Menu& menu, int page, int depth,
     }
 }
 
+bool GoodStep(const vicex::Menu& menu, const std::string& key, const std::string& value) {
+    const vicex::MenuItem* item = menu.FindItem(key);
+    if (item == nullptr || item->type == vicex::ItemType::Submenu) {
+        std::printf("  no such option: %s\n", key.c_str());
+        return false;
+    }
+    if (item->type == vicex::ItemType::Action) return value.empty();
+    if (item->type == vicex::ItemType::Toggle) return value == "on" || value == "off";
+    if (std::find(item->options.begin(), item->options.end(), value) != item->options.end()) return true;
+    std::printf("  %s has no \"%s\", only:", key.c_str(), value.c_str());
+    for (const std::string& option : item->options) std::printf(" \"%s\"", option.c_str());
+    std::printf("\n");
+    return false;
+}
+
+int CheckAddOns(const vicex::Menu& menu, const std::filesystem::path& folder) {
+    int bad = 0, files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+        if (entry.path().extension() != L".txt") continue;
+        std::ifstream in(entry.path(), std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const vicex::AddOn addOn = vicex::ParseAddOn(text, "?");
+        int wrong = static_cast<int>(addOn.problems.size()) + (addOn.steps.empty() ? 1 : 0);
+        for (const std::string& problem : addOn.problems) std::printf("  %s\n", problem.c_str());
+        for (const vicex::AddOnStep& step : addOn.steps) {
+            using Kind = vicex::AddOnStep::Kind;
+            if (step.kind == Kind::Set && !GoodStep(menu, step.key, step.value)) ++wrong;
+            if (step.kind == Kind::Rule && !GoodStep(menu, step.rule.key, step.rule.value)) ++wrong;
+        }
+        std::printf("%s: %zu lines, %d wrong\n", addOn.name.c_str(), addOn.steps.size(), wrong);
+        bad += wrong;
+        ++files;
+    }
+    return bad == 0 && files > 0 ? 0 : 1;
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) {
-        std::printf("usage: vicex-features.exe <data folder> <out folder>\n");
+        std::printf("usage: vicex-features.exe <data folder> <out folder> | --check-addons <folder>\n");
         return 2;
     }
     const std::filesystem::path data = argv[1], out = argv[2];
     std::error_code error;
-    std::filesystem::create_directories(out, error);
+    const bool check = out == L"--check-addons";
+    if (check && argc < 4) return 2;
+    if (!check) std::filesystem::create_directories(out, error);
 
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR gdiplus = 0;
@@ -119,7 +164,8 @@ int wmain(int argc, wchar_t** argv) {
         game.ListEverything();
         vicex::Trainer trainer(game);
         const vicex::Menu& menu = trainer.GetMenu();
-        for (int language = 0; language < vicex::lang::kLanguageCount; ++language) {
+        if (check) result = CheckAddOns(menu, argv[3]);
+        for (int language = 0; !check && language < vicex::lang::kLanguageCount; ++language) {
             vicex::lang::Set(language);
             const Words& words = kWords[language];
             const std::string name = std::string("FEATURES") + (*words.code ? std::string(".") + words.code : "") + ".md";

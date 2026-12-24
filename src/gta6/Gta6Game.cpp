@@ -28,12 +28,13 @@ namespace {
 bool MenuOnly(const std::string& key) {
     static const std::set<std::string> kKeys{
         "Main menu/Favorites", "Main menu/Recent",  "Main menu/Search", "Main menu/Settings",
-        "Main menu/Display",   "Display/Help line", "Display/FPS counter",
+        "Main menu/Display",   "Display/Help line", "Display/FPS counter", "Display/Prompts",
     };
     if (kKeys.count(key) != 0) return true;
     // Chase colors follow the wanted level, which isn't read from GTA VI yet.
     if (key == "Settings/Chase colors when wanted") return false;
-    return key.rfind("Settings/", 0) == 0 || key.rfind("Hologram/", 0) == 0 || key.rfind("Profiles/", 0) == 0;
+    return key.rfind("Settings/", 0) == 0 || key.rfind("Hologram/", 0) == 0 || key.rfind("Profiles/", 0) == 0 ||
+           key.rfind("Rules/", 0) == 0 || key.rfind("Add-ons/", 0) == 0;
 }
 
 // Game options that work in GTA VI, by "Page/Label" key (docs/PORTING.md).
@@ -365,6 +366,7 @@ const NativeOption kNativeOptions[] = {
     {"Weapons/Give all weapons", {nat::kGiveWeaponCollectionToPed}, false},
     {"Main menu/World", {nat::kSetTimeScale}, false},
     {"World/Game speed", {nat::kSetTimeScale}, false},
+    {"World/Slow while the menu is open", {nat::kSetTimeScale}, false},
     {"World/No traffic",
      {nat::kVehicleDensityThisFrame, nat::kRandomVehicleDensityThisFrame, nat::kParkedVehicleDensityThisFrame}, false},
     {"World/No pedestrians", {nat::kPedDensityThisFrame, nat::kScenarioPedDensityThisFrame}, false},
@@ -646,8 +648,59 @@ enum HeldId : int {
     kHeldRepairTank, kHeldKeepEngine, kHeldCarGravity, kHeldNoTrains, kHeldNoBoats, kHeldFlee, kHeldPartnerGod,
     kHeldNoShake, kHeldFilter, kHeldBlackout, kHeldSeatbelt, kHeldNoDispatch, kHeldDrunk, kHeldNitrous,
     kHeldRevealMap, kHeldRadarZoom, kHeldPoliceIgnoreIndex, kHeldEveryoneIgnoresIndex,
-    kHeldRagdollImpact, kHeldRagdollBlock, kHeldEnginePower, kHeldTopSpeed,
+    kHeldRagdollImpact, kHeldRagdollBlock, kHeldEnginePower, kHeldTopSpeed, kHeldRunIndoors,
 };
+
+// The option each of those is for, to tell what it costs (Gta6GameTrust.cpp).
+const char* OptionOf(int held) {
+    switch (held) {
+        case kHeldRagdoll: case kHeldRagdollImpact: case kHeldRagdollBlock: return "Player/Never ragdoll";
+        case kHeldInvisible: return "Player/Invisible";
+        case kHeldStamina: return "Player/Unlimited stamina";
+        case kHeldFastRun: return "Player/Fast run";
+        case kHeldBreath: return "Player/Unlimited breath";
+        case kHeldCarGod: case kHeldCarDamage: return "Vehicles/Invincible vehicle";
+        case kHeldTires: return "Vehicles/Bulletproof tires";
+        case kHeldBike: return "Vehicles/Stay on bike";
+        case kHeldAmmo: return "Weapons/Infinite ammo";
+        case kHeldTimeScale: return "World/Game speed";
+        case kHeldTraffic: case kHeldRandomTraffic: case kHeldParked: return "World/No traffic";
+        case kHeldPeds: case kHeldScenarioPeds: return "World/No pedestrians";
+        case kHeldPoliceIgnore: case kHeldPoliceIgnoreIndex: return "Police/Police ignore you";
+        case kHeldEveryoneIgnores: case kHeldEveryoneIgnoresIndex: return "NPCs/Everyone ignores you";
+        case kHeldNoCops: return "Police/No random police";
+        case kHeldTrafficDensity: case kHeldRandomDensity: case kHeldParkedDensity: return "World/Traffic density";
+        case kHeldPedDensity: case kHeldScenarioDensity: return "World/Pedestrian density";
+        case kHeldSpecial0: case kHeldSpecial1: return "Player/Unlimited special ability";
+        case kHeldFreeze: return "Player/Freeze yourself";
+        case kHeldNoGravity: return "Player/No gravity";
+        case kHeldNoCollision: return "Player/No collision";
+        case kHeldRunSpeed: return "Player/Run speed";
+        case kHeldOpacity: return "Player/Opacity";
+        case kHeldCarStrong: case kHeldCarVisible: case kHeldCarLights: case kHeldCarEngineFire: case kHeldCarTankFire:
+            return "Vehicles/No vehicle damage";
+        case kHeldRepairEngine: case kHeldRepairBody: case kHeldRepairTank: return "Vehicles/Auto repair";
+        case kHeldKeepEngine: return "Vehicles/Keep engine running";
+        case kHeldCarGravity: return "Vehicles/No vehicle gravity";
+        case kHeldNoTrains: return "World/No trains";
+        case kHeldNoBoats: return "World/No boats";
+        case kHeldFlee: return "NPCs/Everyone flees";
+        case kHeldPartnerGod: return "Partner/Other character invincible";
+        case kHeldNoShake: return "Camera and HUD/No camera shake";
+        case kHeldFilter: return "Camera and HUD/Screen filter strength";
+        case kHeldBlackout: return "World/Blackout";
+        case kHeldSeatbelt: return "Vehicles/Seatbelt";
+        case kHeldNoDispatch: return "Police/No police dispatched";
+        case kHeldDrunk: return "Camera and HUD/Drunk effect";
+        case kHeldNitrous: return "Vehicles/Unlimited nitrous";
+        case kHeldRevealMap: return "Camera and HUD/Reveal the map";
+        case kHeldRadarZoom: return "Camera and HUD/Minimap zoom";
+        case kHeldEnginePower: return "Vehicles/Engine power";
+        case kHeldTopSpeed: return "Vehicles/Top speed boost";
+        case kHeldRunIndoors: return "Player/Run indoors";
+        default: return "";  // the proofs are five options in one call
+    }
+}
 
 using A = GameActions;
 
@@ -748,7 +801,7 @@ Gta6Game::Gta6Game(const std::filesystem::path& dataFolder, const std::atomic<bo
         "ui-word-vice.png", "ui-word-x-under.png", "ui-word-x-over.png", "ui-glow.png",
         "ui-sec-favorites.png", "ui-sec-recent.png", "ui-sec-player.png", "ui-sec-vehicles.png",
         "ui-sec-weapons.png", "ui-sec-world.png", "ui-sec-teleport.png", "ui-sec-partner.png",
-        "ui-sec-display.png", "ui-sec-settings.png",
+        "ui-sec-display.png", "ui-sec-settings.png", "ui-sec-active.png",
     };
     for (std::size_t i = 0; i < kIconFiles.size(); ++i) {
         if (kIconFiles[i] != nullptr) icons_[i] = load(kIconFiles[i]);
@@ -858,13 +911,17 @@ bool Gta6Game::Supports(const std::string& optionKey) {
         "Display/Camera and HUD",  "Display/ESP",
         "World/Sandbox",           "World/One person",      "World/Objects",
         "Player/Animations",       "Player/Training",       "Player/Items",          "Vehicles/Parts",
-        "Vehicles/Saved vehicles", "Teleport/Places",
+        "Vehicles/Saved vehicles", "Teleport/Places",       "World/Challenges",
+        "Tools/Save copies",       "Tools/Pictures",        "World/Scenes",          "Tools/Rules",
+        "Tools/Add-ons",
     };
     if (optionKey.rfind("Main menu/", 0) == 0 || kSubmenuRows.count(optionKey) != 0) return true;
     if (kDrawnOptions.count(optionKey) != 0) return true;
     if (optionKey == "Tools/Command console") return actions_.Hooked();
     if (optionKey.rfind("Wardrobe/", 0) == 0) return actions_.CanWardrobe();
     bool extra = false;
+    if (const bool can = SupportsTrust(optionKey, extra); extra) return can;
+    if (const bool can = SupportsKits(optionKey, extra); extra) return can;
     if (const bool can = SupportsExtra(optionKey, extra); extra) return can;
     if (optionKey == "Teleport/To coordinates" && player_.Located()) return true;
     if (optionKey == "Teleport/Undo last teleport") return actions_.CanTeleport() || player_.Located();
@@ -1324,6 +1381,7 @@ std::vector<VehicleCategory> Gta6Game::VehicleCatalog() { return catalog_; }
 bool Gta6Game::SpawnVehicle(const std::string& modelId) {
     if (!actions_.CanSpawn()) return false;
     actions_.Spawn(ModelKey(modelId), spawnInside_);
+    VehicleAsked(modelId);
     return true;
 }
 
@@ -1342,6 +1400,7 @@ void Gta6Game::Hold(int id, std::uint64_t hash, Args args, int every, std::uint6
     if (same) return;
     actions_.Keep(id, hash, wanted, every);
     held.on = true;
+    held.by = OptionOf(id);
     held.args = wanted;
     held.offHash = offHash;
     held.off = std::vector<GameActions::Arg>(off);
@@ -1614,6 +1673,12 @@ void Gta6Game::SetInfiniteAmmo(bool on) {
 }
 
 void Gta6Game::SetTimeScale(float scale) {
+    // Yours, from the menu: Chaos mode's slow motion leaves it alone.
+    if (std::fabs(scale - 1.0f) >= 0.01f) timeScaleAt_ = GetTickCount64();
+    HoldTimeScale(scale);
+}
+
+void Gta6Game::HoldTimeScale(float scale) {
     if (std::fabs(scale - 1.0f) < 0.01f) return Release(kHeldTimeScale);
     Hold(kHeldTimeScale, nat::kSetTimeScale, {A::Float(scale)}, 30, nat::kSetTimeScale, {A::Float(1.0f)});
 }
@@ -1656,6 +1721,8 @@ std::vector<GamePage> Gta6Game::GamePages() {
         {"Tools", brand::kFavorites, Icon::SectionSettings, "", "ViceX"},
     };
     AddExtraPages(pages);
+    AddTrustPages(pages);
+    AddKitPages(pages);
     return pages;
 }
 
@@ -1964,6 +2031,8 @@ std::vector<GameOption> Gta6Game::GameOptions() {
         action("Tools", "Command console", "Runs one command of actions.txt's; results go to vicex.log"),
     };
     AddExtraOptions(options);
+    AddTrustOptions(options);
+    AddKitOptions(options);
     return options;
 }
 
@@ -2018,6 +2087,18 @@ bool Gta6Game::BrakeHeld() {
     if ((GetAsyncKeyState('S') & 0x8000) != 0) return true;
     XINPUT_GAMEPAD pad{};
     return ReadPad(pad) && pad.bLeftTrigger > 64;
+}
+
+void Gta6Game::PedalsHeld(bool& gas, bool& brake) {
+    gas = brake = false;
+    if (!GameInFront()) return;
+    const auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
+    gas = down('W');
+    brake = down('S') || down(VK_SPACE);
+    XINPUT_GAMEPAD pad{};
+    if (!ReadPad(pad)) return;
+    gas = gas || pad.bRightTrigger > 40;
+    brake = brake || pad.bLeftTrigger > 40;
 }
 
 bool Gta6Game::Asked(const std::string& key) const {
@@ -2240,6 +2321,8 @@ void Gta6Game::SetGameOption(const std::string& key, bool on) {
 
 std::string Gta6Game::UseGameOption(const std::string& key, int value) {
     picks_[key] = value;
+    if (std::string notice; UseTrust(key, value, notice)) return notice;
+    if (std::string notice; UseKits(key, value, notice)) return notice;
     if (std::string notice; UseExtra(key, value, notice)) return notice;
     if (key == "Police/Max wanted level") {
         const int stars = 5 - std::clamp(value, 0, 5);
@@ -3246,6 +3329,12 @@ void Gta6Game::DrawMonitors() {
             std::snprintf(text, sizeof(text), lang::Tr("Memory committed: %.2f GB").c_str(), static_cast<double>(memory.PrivateUsage) / 1073741824.0);
             lines.emplace_back(text);
         }
+        if (const float micros = actions_.WorkMicros(); micros >= 0.0f) {
+            std::snprintf(text, sizeof(text), lang::Tr("ViceX in the game: %.2f ms a frame (%.1f FPS)").c_str(), micros / 1000.0f, FpsLost(micros));
+            lines.emplace_back(text);
+        }
+        std::snprintf(text, sizeof(text), lang::Tr("ViceX on its own thread: %.1f ms").c_str(), ownFrameMs_);
+        lines.emplace_back(text);
         panel(0.16f, lines);
     }
     if (Asked("Camera and HUD/Player monitor")) {
@@ -3317,6 +3406,8 @@ void Gta6Game::SetRiotMode(bool on) {
 // Riot mode's groups against you too, while both are on; neutral again after.
 void Gta6Game::KeepRiotOnYou() {
     const bool on = riot_ && Asked("World/Riot includes you");
+    // What makes them fight; the groups only decide who joins in.
+    if (riot_) actions_.KeepRiot(on);
     if (on == riotOnYou_) return;
     riotOnYou_ = on;
     std::vector<std::uint32_t> groups{kCopGroup, kCriminalGroup, kMilitaryGroup};
@@ -3337,6 +3428,13 @@ void Gta6Game::SetSeatbelt(bool on) {
     // Config flag 32: the ped can go through the windscreen in a crash.
     Hold(kHeldSeatbelt, nat::kSetPedConfigFlag, {A::Me(), A::Num(32), A::Num(0)}, 60, nat::kSetPedConfigFlag,
          {A::Me(), A::Num(32), A::Num(1)});
+}
+
+void Gta6Game::KeepRunIndoors(bool on) {
+    if (!on) return Release(kHeldRunIndoors);
+    // Config flag 535: the ped moves as it does outside, whatever the room says.
+    Hold(kHeldRunIndoors, nat::kSetPedConfigFlag, {A::Me(), A::Num(535), A::Num(1)}, 60, nat::kSetPedConfigFlag,
+         {A::Me(), A::Num(535), A::Num(0)});
 }
 
 void Gta6Game::RemoveAllWeapons() {
@@ -3786,7 +3884,10 @@ void Gta6Game::DrawProfile() {
 
 // ---------- Screen ----------
 
-void Gta6Game::Trace(const std::string& what) { log::Write(what); }
+void Gta6Game::Trace(const std::string& what) {
+    log::Write(what);
+    TraceTrust(what);
+}
 
 void Gta6Game::TrackPlay() {
     if (!actions_.SeesPlayer()) {
@@ -3835,7 +3936,7 @@ void Gta6Game::BeginFrame() {
                                  "Person: they", "Person: aim", "Person: picked", "Person: the story", "Person: nobody came", "Person: the game",
                                  "Object: ", "Play as: ", "Items: ", "Parts: ", "Saved vehicle: ", "Free camera: ",
                                  "Ground slam: ", "Ejector seat: ", "Animation: ", "Swap character: ", "Training: wait",
-                                 "Training: the", "Training: set", "Training: not", "Saved weapons: the"}) {
+                                 "Training: the", "Training: set", "Training: not", "Saved weapons: the", "Back where you fell"}) {
             if (line.rfind(told, 0) == 0) notices_.push_back(line);
         }
     }
@@ -3859,6 +3960,9 @@ void Gta6Game::BeginFrame() {
         KeepRiotOnYou();
         FlushRelations();
     }
+    StepFun();
+    StepTrust();
+    StepPictures();
     ReleaseLapsed();
     RunCommandFile();
     // Under the menu, which is drawn after.
@@ -3867,6 +3971,7 @@ void Gta6Game::BeginFrame() {
         overlay_.Box(0.0f, 0.9f, 1.0f, 0.1f, {0, 0, 0, 255});
     }
     clean_ = Asked("Camera and HUD/Clean screen") && GetTickCount64() - menuOpenAt_ > 250;
+    clean_ = clean_ || hidden_;  // while a picture is taken
     if (clean_) return;
     DrawEsp();
     DrawEspArrows();
@@ -3874,6 +3979,7 @@ void Gta6Game::BeginFrame() {
     DrawWaypointMark();
     DrawMonitors();
     DrawProfile();
+    DrawFun();
 }
 
 float Gta6Game::AspectRatio() { return overlay_.AspectRatio(); }

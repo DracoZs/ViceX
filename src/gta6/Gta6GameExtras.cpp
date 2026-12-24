@@ -202,7 +202,7 @@ constexpr const char* kPersonActs[] = {
 };
 static_assert(std::size(kPersonActs) == static_cast<std::size_t>(A::PersonAct::Count));
 constexpr const char* kObjectActs[] = {
-    "Bring it here", "Up", "Down", "Turn left", "Turn right", "Freeze it", "Let it move", "Throw it", "Make another like it",
+    "Bring it here", "Up", "Down", "Away from you", "Closer to you", "To your left", "To your right", "Turn left", "Turn right", "Freeze it", "Let it move", "Throw it", "Make another like it",
     "Attach it to your vehicle", "Attach it to the last one picked", "Let it go", "Delete it",
 };
 static_assert(std::size(kObjectActs) == static_cast<std::size_t>(A::ObjectAct::Count));
@@ -409,6 +409,7 @@ void Gta6Game::AddExtraPages(std::vector<GamePage>& pages) {
     pages.push_back({"Parts", brand::kVehicles, Icon::SectionVehicles, "Vehicles"});
     pages.push_back({"Saved vehicles", brand::kVehicles, Icon::SectionVehicles, "Vehicles"});
     pages.push_back({"Places", brand::kTeleport, Icon::SectionTeleport, "Teleport"});
+    AddFunPages(pages);
 }
 
 void Gta6Game::AddExtraOptions(std::vector<GameOption>& options) {
@@ -468,6 +469,7 @@ void Gta6Game::AddExtraOptions(std::vector<GameOption>& options) {
            {"You", "The person you picked"}, true);
     choice("Wardrobe", "Outfit place", "The ten places to keep an outfit in: the options below work on the one picked",
            Numbers(kOutfitPlaces), true);
+    options.back().picture = "outfit-{}";
     action("Wardrobe", "Wear the saved outfit", "Puts on, piece by piece, the outfit kept in the place picked above");
     action("Wardrobe", "Save this outfit", "Keeps every catalog piece worn now in the place picked above");
     action("Wardrobe", "Clear this outfit", "Forgets the outfit kept in the place picked above");
@@ -486,6 +488,7 @@ void Gta6Game::AddExtraOptions(std::vector<GameOption>& options) {
     for (std::size_t i = 0; i < kGarage; ++i) garage.push_back(std::to_string(i + 1));
     for (std::size_t i = 0; i < kLoadouts; ++i) loadouts.push_back(std::to_string(i + 1));
     choice("Saved vehicles", "Garage place", "The ten places to keep a vehicle in: the options below work on the one picked", garage, true);
+    options.back().picture = "garage-{}";
     action("Saved vehicles", "Spawn the saved vehicle", "The vehicle kept in the place picked above, with its parts and its colors");
     action("Saved vehicles", "Save this vehicle", "Keeps the model and the parts of the vehicle you're in, in the place picked above");
     action("Saved vehicles", "Clear this place", "Forgets the vehicle kept in the place picked above");
@@ -537,9 +540,11 @@ void Gta6Game::AddExtraOptions(std::vector<GameOption>& options) {
     choice("Weapons", "Loadout place", "The five places to keep your weapons in: the two options below work on the one picked", loadouts, true);
     action("Weapons", "Give loadout", "The weapons kept in the place picked above, with their parts, in place of the ones you carry");
     action("Weapons", "Save loadout", "Keeps the weapons you carry, with their parts, in the place picked above");
+    AddFunOptions(options);
 }
 
 bool Gta6Game::SupportsExtra(const std::string& key, bool& known) {
+    if (const bool can = SupportsFun(key, known); known) return can;
     known = true;
     const auto page = [&](const char* name) { return key.rfind(name, 0) == 0; };
     if (page("Sandbox/")) {
@@ -587,6 +592,7 @@ bool Gta6Game::SupportsExtra(const std::string& key, bool& known) {
 
 // A toggle of these pages: asked for again every frame while it's on, and over by itself once it isn't.
 bool Gta6Game::SetExtra(const std::string& key, bool on) {
+    if (SetFun(key, on)) return true;
     if (key == "Camera and HUD/Free camera") {
         if (!on) return true;
         float forward = 0.0f, right = 0.0f, up = 0.0f;
@@ -632,7 +638,10 @@ void Gta6Game::ReadSaved() {
     loadoutParts_ = ReadSavedSets(ReadTextFile("loadout-parts.txt"), kLoadouts);
     looks_ = ReadSavedSets(ReadTextFile("my-outfits.txt"), kOutfitPlaces);
     cameras_ = ReadSavedSets(ReadTextFile("camera-places.txt"), kCameraPlaces);
+    placeNames_ = ReadNames(ReadTextFile("names.txt"));
     ShowSaved();
+    ReadScenes();
+    ReadPictures();
 }
 
 void Gta6Game::ShowSaved() {
@@ -644,17 +653,24 @@ void Gta6Game::ShowSaved() {
             char hex[24];
             std::snprintf(hex, sizeof(hex), "%016llX", static_cast<unsigned long long>(garage_[i].model));
             what = name != modelNames_.end() ? name->second : std::string(hex);
+            if (const std::string given = PlaceName("vehicle", i); !given.empty()) what = given + " (" + what + ")";
         }
         cars.push_back(std::to_string(i + 1) + ": " + what);
     }
     for (std::size_t i = 0; i < loadouts_.size(); ++i) {
         const std::size_t n = loadouts_[i].parts.size();
-        weapons.push_back(std::to_string(i + 1) + ": " + (n == 0 ? lang::Tr("empty") : lang::Tr("weapons") + " " + std::to_string(n)));
+        const std::string given = PlaceName("loadout", i);
+        weapons.push_back(std::to_string(i + 1) + ": " + (n == 0            ? lang::Tr("empty")
+                                                          : !given.empty() ? given
+                                                                           : lang::Tr("weapons") + " " + std::to_string(n)));
     }
     Labels outfits, cameras;
     for (std::size_t i = 0; i < looks_.size(); ++i) {
         const std::size_t n = looks_[i].parts.size();
-        outfits.push_back(std::to_string(i + 1) + ": " + (n == 0 ? lang::Tr("empty") : lang::Tr("pieces") + " " + std::to_string(n)));
+        const std::string given = PlaceName("outfit", i);
+        outfits.push_back(std::to_string(i + 1) + ": " + (n == 0            ? lang::Tr("empty")
+                                                          : !given.empty() ? given
+                                                                           : lang::Tr("pieces") + " " + std::to_string(n)));
     }
     for (std::size_t i = 0; i < cameras_.size(); ++i) {
         cameras.push_back(std::to_string(i + 1) + ": " + lang::Tr(cameras_[i].parts.size() == 3 ? "saved" : "empty"));
@@ -666,20 +682,7 @@ void Gta6Game::ShowSaved() {
 }
 
 bool Gta6Game::WriteSaved(const char* name, const std::vector<SavedSet>& sets) {
-    // A temporary file first, so a crash mid-save can't leave half of it.
-    const auto target = dataFolder_ / name, temporary = dataFolder_ / (std::string(name) + ".tmp");
-    std::error_code error;
-    {
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        out << WriteSavedSets(sets);
-        if (!out) {
-            log::Write(std::string("Couldn't write ") + name);
-            return false;
-        }
-    }
-    std::filesystem::rename(temporary, target, error);
-    if (error) log::Write(std::string("Couldn't replace ") + name + ": " + error.message());
-    return !error;
+    return WriteText(name, WriteSavedSets(sets));
 }
 
 // ---------- Places ----------
@@ -788,8 +791,13 @@ void Gta6Game::TakeAnswers() {
                     notices_.push_back("Get in a vehicle first");
                     break;
                 }
+                // Another model isn't the one the name was for.
+                if (garage_[static_cast<std::size_t>(savingCar_)].model != answer.model) {
+                    SetPlaceName("vehicle", static_cast<std::size_t>(savingCar_), {});
+                }
                 garage_[static_cast<std::size_t>(savingCar_)] = {answer.model, answer.fitted};
                 notices_.push_back(WriteSaved("saved-vehicles.txt", garage_) ? "Saved vehicle: kept" : "Couldn't write it: see vicex.log");
+                PictureOfPlace("garage", static_cast<std::size_t>(savingCar_));
                 ShowSaved();
                 break;
             case Op::LoadoutRead:
@@ -810,6 +818,7 @@ void Gta6Game::TakeAnswers() {
                 }
                 looks_[static_cast<std::size_t>(savingLook_)] = {0, answer.fitted};
                 notices_.push_back(WriteSaved("my-outfits.txt", looks_) ? "Outfit: kept" : "Couldn't write it: see vicex.log");
+                PictureOfPlace("outfit", static_cast<std::size_t>(savingLook_));
                 ShowSaved();
                 break;
             case Op::CameraRead: {
@@ -839,6 +848,7 @@ void Gta6Game::TakeAnswers() {
                 changedChoices_.push_back({"Objects/Objects near you", std::move(labels)});
                 break;
             }
+            case Op::SceneRead: KeepScene(answer.scene); break;
             case Op::Names:
                 if (answer.ok) names_ = std::move(answer.list);
                 break;
@@ -902,6 +912,7 @@ std::string Gta6Game::UseFound(const Found& found) {
 }
 
 bool Gta6Game::UseExtra(const std::string& key, int value, std::string& notice) {
+    if (UseFun(key, value, notice)) return true;
     const auto at = [&](std::size_t count) { return static_cast<std::size_t>(std::clamp<int>(value, 0, static_cast<int>(count) - 1)); };
     const auto typedModel = [&](const char* title, std::uint64_t& model) {
         std::string name;
@@ -1000,6 +1011,8 @@ bool Gta6Game::UseExtra(const std::string& key, int value, std::string& notice) 
         const std::size_t place = pickedPlace("Wardrobe/Outfit place", kOutfitPlaces);
         if (place < looks_.size() && !looks_[place].Empty()) {
             looks_[place] = {};
+            SetPlaceName("outfit", place, {});
+            ForgetPicture("outfit-" + std::to_string(place + 1));
             WriteSaved("my-outfits.txt", looks_);
             ShowSaved();
             notice = "Place cleared";
@@ -1085,6 +1098,8 @@ bool Gta6Game::UseExtra(const std::string& key, int value, std::string& notice) 
         const std::size_t place = pickedPlace("Saved vehicles/Garage place", kGarage);
         if (place < garage_.size() && !garage_[place].Empty()) {
             garage_[place] = {};
+            SetPlaceName("vehicle", place, {});
+            ForgetPicture("garage-" + std::to_string(place + 1));
             WriteSaved("saved-vehicles.txt", garage_);
             ShowSaved();
             notice = "Place cleared";

@@ -113,10 +113,17 @@ check("vodka: remembered", installs().includes(`vodka|${vmods}|1.0.0`), installs
 check("vodka: no backup the first time", backups(vodka).length === 0);
 
 writeFileSync(join(vmods, "vicex", "settings.ini"), "menu.style=3\n");
+// What the player made with ViceX, beside its own files.
+const made = [["addons", "mine.txt"], ["pictures", "garage-1.jpg"], ["scene-2.txt"], ["names.txt"]];
+for (const file of made) {
+  mkdirSync(dirname(join(vmods, "vicex", ...file)), { recursive: true });
+  writeFileSync(join(vmods, "vicex", ...file), "the player's");
+}
 r = run(v2, `"${join(vodka, "vodka.exe")}" /y /nopause`);
 check("update by the exe's path: exit 0", r.code === 0, r.out);
 check("update: new files", read(join(vmods, "vicex", "vicex_core.dll")) === "core 2.0.0");
 check("update: options kept", read(join(vmods, "vicex", "settings.ini")) === "menu.style=3\n");
+check("update: own add-ons, pictures, scenes and names kept", made.every((f) => existsSync(join(vmods, "vicex", ...f)) && read(join(vmods, "vicex", ...f)) === "the player's"));
 check("update: a file 2.0.0 hasn't is taken out", !existsSync(join(vmods, "vicex", "old-only.txt")));
 check("update: old version saved", backups(vodka).length === 1 && read(join(vodka, "ViceX-backup", backups(vodka)[0], "vicex", "vicex_core.dll")) === "core 1.0.0");
 check("update: remembered once", installs().split(/\r?\n/).filter((l) => l.startsWith("vodka|")).length === 1 && installs().includes("|2.0.0"), installs());
@@ -197,7 +204,7 @@ const ownModules = Object.fromEntries(Object.entries(process.env).filter(([name]
 const zip310 = pack("3.1.0");
 const unpacked = join(work, "unpacked-3.1.0");
 execFileSync("powershell.exe", ["-NoProfile", "-Command", `Expand-Archive -LiteralPath '${zip310}' -DestinationPath '${unpacked}'`], { env: ownModules });
-check("zip: install.bat, update.bat and INSTALL.txt at the top", ["install.bat", "update.bat", "INSTALL.txt"].every((f) => existsSync(join(unpacked, f))));
+check("zip: install.bat, update.bat, restore-save.bat and INSTALL.txt at the top", ["install.bat", "update.bat", "restore-save.bat", "INSTALL.txt"].every((f) => existsSync(join(unpacked, f))));
 check("zip: the mod under mods", existsSync(join(unpacked, "mods", "vicex.dll")) && existsSync(join(unpacked, "mods", "vicex", "SHA256SUMS.txt")));
 check("zip: version 3.1.0 in build.json", JSON.parse(read(join(unpacked, "mods", "vicex", "build.json"))).version === "3.1.0");
 {
@@ -207,7 +214,9 @@ check("zip: version 3.1.0 in build.json", JSON.parse(read(join(unpacked, "mods",
   check("zip: TERMS.txt has the license and the third-party notices", ["LICENSE", "THIRD-PARTY.txt"].every((f) => terms.includes(plain(join(repo, f)))));
 }
 check("zip: no player files", !existsSync(join(unpacked, "mods", "vicex", "settings.ini")));
-check("zip: install.bat is CRLF", read(join(unpacked, "install.bat")).includes("\r\n"));
+check("zip: the ready-made add-ons", existsSync(join(unpacked, "mods", "vicex", "addons", "safety-net.txt")));
+check("zip: restore-save.bat beside the mod too", existsSync(join(unpacked, "mods", "vicex", "restore-save.bat")));
+check("zip: every .bat is CRLF throughout", ["install.bat", "update.bat", "restore-save.bat"].every((f) => !/[^\r]\n/.test(read(join(unpacked, f)))));
 
 console.log("update.bat");
 const banner = (name) => read(join(root, "installer", name)).match(/# ---- The banner[^]*?\n# Until a key is pressed[^]*?\n}\r?\n/)?.[0];

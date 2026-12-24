@@ -109,6 +109,7 @@ public:
         std::printf("  %-8s tick %.2f ms/frame, %3d of %d frames changed, draw %.2f ms each (max %.2f), %zu commands, %lld px\n",
                     what, tick / frames, changed, frames, changed ? draw / changed : 0.0, drawMax, commands, pixels);
     }
+    double Now() const { return now_; }
     void Home() {
         const vicex::Menu& menu = trainer_.GetMenu();
         if (!menu.IsOpen()) Do(vicex::Action::ToggleMenu);
@@ -211,6 +212,7 @@ int wmain(int argc, wchar_t** argv) {
         return 2;
     }
     const fs::path data = argv[1], out = argv[2];
+    for (const auto& note : vicex::lang::LoadFolder(data / "lang")) std::printf("%s\n", note.c_str());
     const int width = argc >= 5 ? _wtoi(argv[3]) : 1920;
     const int height = argc >= 5 ? _wtoi(argv[4]) : 1080;
     std::error_code error;
@@ -241,12 +243,31 @@ int wmain(int argc, wchar_t** argv) {
         {"7-choice", {Walk("Settings"), Press(Action::Select)}},
         {"8-movement", {Walk("Player"), Press(Action::Select), Walk("Movement"), Press(Action::Select),
                         Press(Action::Down), Press(Action::Select)}},
+        {"9-stays-in-save", {Walk("Player"), Press(Action::Select), Walk("Money"), Press(Action::Select), Walk("Add cash")}},
+        {"10-save-copies", {Walk("Tools"), Press(Action::Select), Walk("Save copies"), Press(Action::Select), Walk("Copy my saves now")}},
+        {"12-on-now", {Walk("Player"), Press(Action::Select), Walk("God mode"), Press(Action::Select), Press(Action::Back),
+                       Walk("On now"), Press(Action::Select), Press(Action::Down)}},
+        {"11-tools", {Walk("Tools"), Press(Action::Select), Walk("Last crash")}},
+        {"13-rules", {Walk("Tools"), Press(Action::Select), Walk("Rules"), Press(Action::Select), Walk("When"), Press(Action::Right)}},
+        {"14-add-ons", {Walk("Tools"), Press(Action::Select), Walk("Add-ons"), Press(Action::Select), Walk("Safety net")}},
+        {"15-keys", {Walk("Settings"), Press(Action::Select), Walk("Keys"), Press(Action::Select), Press(Action::Down)}},
+        {"16-picture", {Walk("Vehicles"), Press(Action::Select), Walk("Saved vehicles"), Press(Action::Select), Walk("Garage place")}},
     };
 
     int result = 0;
     {
         const std::atomic<bool> stop{false};
-        vicex::gta6::Gta6Game game(data, stop);
+        // Your vehicle on its roof, for the prompt's picture.
+        struct Rolled final : vicex::gta6::Gta6Game {
+            using Gta6Game::Gta6Game;
+            bool rolled = false;
+            bool InPlay() override { return rolled || Gta6Game::InPlay(); }
+            vicex::Moment Now() override {
+                vicex::Moment now;
+                now.known = now.inVehicle = now.onRoof = rolled;
+                return now;
+            }
+        } game(data, stop);
         game.ListEverything();
         game.Screen().UseFixedSize(width, height);
         vicex::Trainer trainer(game);
@@ -267,6 +288,19 @@ int wmain(int argc, wchar_t** argv) {
                 result = 1;
             }
         }
+        // Over the game, with the menu closed.
+        run.Home();
+        run.Do(Action::ToggleMenu);
+        run.Frames(4000);
+        trainer.Wheel(true, 1, run.Now());
+        run.Frames(300);
+        game.Screen().SavePng(out / "17-wheel.png", {18, 22, 38, 255}, backdrop);
+        trainer.Wheel(true, -1, run.Now());
+        trainer.Wheel(false, -1, run.Now());
+        run.Frames(4000);
+        game.rolled = true;
+        run.Frames(1500);
+        game.Screen().SavePng(out / "18-prompt.png", {18, 22, 38, 255}, backdrop);
     }
     Gdiplus::GdiplusShutdown(gdiplus);
     return result;

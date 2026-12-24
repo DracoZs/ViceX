@@ -8,7 +8,10 @@
 // copy in %TEMP%, passes the mods folder to ws_start, and, with vicex.dev,
 // stops and restarts the core when a new build replaces it. And that ViceX
 // stays idle in VI:MP's multiplayer: started by it (a copy of this test with
-// VIMP_SERVER set), or joined by its client after ViceX started.
+// VIMP_SERVER set), or joined by an old client of it after ViceX started; and
+// that it runs in a story game where VI:MP's client is loaded but offline. And
+// that it stops when a co-op session starts in the game: one darner writes to
+// its log, or one with Menyoo's named thread.
 #include <windows.h>
 
 #include <cstdio>
@@ -56,10 +59,12 @@ std::vector<std::wstring> WaitForCalls(const std::wstring& calls, std::size_t co
     }
 }
 
+// Windows gives process numbers out again: the time keeps an old run's calls.txt out of this one.
 std::wstring TempFolder() {
     wchar_t temp[MAX_PATH + 1];
     GetTempPathW(MAX_PATH + 1, temp);
-    return std::wstring(temp) + L"vicex-loader-test-" + std::to_wstring(GetCurrentProcessId());
+    return std::wstring(temp) + L"vicex-loader-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+           std::to_wstring(GetTickCount64());
 }
 
 // A game VI:MP started: this process has VIMP_SERVER set.
@@ -83,6 +88,94 @@ int InVimp(const std::wstring& vicex, const std::wstring& core) {
     return 0;
 }
 
+// A story game with VI:MP installed: its client is in mods, offline. With `server`, the game VI:MP restarts to join one.
+int WithOfflineClient(const std::wstring& vicex, const std::wstring& core, bool server) {
+    const std::wstring mods = TempFolder(), folder = mods + L"\\vicex", client = mods + L"\\vimp.asi";
+    CreateDirectoryW(mods.c_str(), nullptr);
+    CreateDirectoryW(folder.c_str(), nullptr);
+    CopyFileW(vicex.c_str(), (mods + L"\\vicex.dll").c_str(), FALSE);
+    CopyFileW(core.c_str(), (folder + L"\\vicex_core.dll").c_str(), FALSE);
+    CopyFileW(core.c_str(), client.c_str(), FALSE);
+    {
+        // The mark across the loader's 64 KB blocks, the hardest place to see it.
+        std::ofstream file(client, std::ios::binary | std::ios::app);
+        file.seekp(0, std::ios::end);
+        const std::size_t size = static_cast<std::size_t>(file.tellp());
+        file << std::string((1 << 16) - size % (1 << 16) + (1 << 16) - 7, 'x') << "lobby: no server given (test)";
+    }
+    Check(LoadLibraryW(client.c_str()) != nullptr, "a stand-in of VI:MP's client with offline mode loads first");
+    Check(LoadLibraryW((mods + L"\\vicex.dll").c_str()) != nullptr, "then vicex.dll loads");
+    const std::wstring calls = folder + L"\\calls.txt";
+    if (server) {
+        Sleep(1500);
+        Check(GetFileAttributesW(calls.c_str()) == INVALID_FILE_ATTRIBUTES, "on a server the core is never started");
+    } else {
+        Check(WaitForCalls(calls, 1, 5000).size() == 1, "with VI:MP offline the core starts");
+        Sleep(1500);
+        Check(WaitForCalls(calls, 2, 300).size() == 1, "and keeps running");
+        const std::string log = ReadText(folder + L"\\vicex.log");
+        const auto said = log.find("is loaded, offline: this is a story game");
+        Check(said != std::string::npos && log.find("is loaded, offline", said + 1) == std::string::npos, "vicex.log says so once");
+    }
+    std::fflush(stdout);
+    TerminateProcess(GetCurrentProcess(), g_failures == 0 ? 0 : 1);
+    return 0;
+}
+
+// A story game where a co-op session starts later: darner writes it to this process's log, or Menyoo's thread appears.
+int WithSession(const std::wstring& vicex, const std::wstring& core, bool byLog) {
+    const std::wstring home = TempFolder(), mods = home + L"\\mods", folder = mods + L"\\vicex", logs = home + L"\\logs";
+    for (const auto& each : {home, mods, folder, logs}) CreateDirectoryW(each.c_str(), nullptr);
+    CopyFileW(vicex.c_str(), (mods + L"\\vicex.dll").c_str(), FALSE);
+    CopyFileW(core.c_str(), (folder + L"\\vicex_core.dll").c_str(), FALSE);
+    const std::wstring id = std::to_wstring(GetCurrentProcessId());
+    // Another game's log, with a session on: none of ViceX's business.
+    std::ofstream(logs + L"\\darner-play-20260101-000000-1" + id + L".log") << "INFO online: Menyoo DX12's multiplayer attached\n";
+    std::ofstream log(logs + L"\\darner-play-20260101-000000-" + id + L".log", std::ios::binary);
+    log << std::string(200000, 'x') << "\nINFO online: a story game\n" << std::flush;
+    Check(LoadLibraryW((mods + L"\\vicex.dll").c_str()) != nullptr, "in darner, vicex.dll loads");
+    const std::wstring calls = folder + L"\\calls.txt";
+    Check(WaitForCalls(calls, 1, 5000).size() == 1, "the core starts in a story game");
+    Check(WaitForCalls(calls, 2, 2600).size() == 1, "and keeps running with no session");
+    if (byLog) {
+        // The line cut in two by the loader's reads.
+        log << "INFO online: Menyoo DX12's multip" << std::flush;
+        Sleep(2300);
+        log << "layer attached\n" << std::flush;
+    } else {
+        const HANDLE thread = CreateThread(nullptr, 0, [](LPVOID) -> DWORD { Sleep(INFINITE); return 0; }, nullptr, 0, nullptr);
+        SetThreadDescription(thread, L"menyoo-coop-keepalive");
+    }
+    const auto lines = WaitForCalls(calls, 2, 6000);
+    Check(lines.size() == 2 && lines[1] == L"stop", byLog ? "the core stops when darner's log shows a session"
+                                                           : "the core stops when Menyoo's co-op thread appears");
+    Sleep(300);
+    const std::string said = ReadText(folder + L"\\vicex.log");
+    Check(said.find(byLog ? "darner's multiplayer (F1 > Online) is on" : "a co-op session (Menyoo) is on") != std::string::npos,
+          "vicex.log says why");
+    std::fflush(stdout);
+    TerminateProcess(GetCurrentProcess(), g_failures == 0 ? 0 : 1);
+    return 0;
+}
+
+// Runs this test again in a process of its own, with `mode` as its last argument.
+bool RunSelf(wchar_t** argv, const wchar_t* mode) {
+    wchar_t self[MAX_PATH + 1] = {};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    std::wstring command = L"\"" + std::wstring(self) + L"\" \"" + argv[1] + L"\" \"" + argv[2] + L"\" " + mode;
+    STARTUPINFOW start{};
+    start.cb = sizeof(start);
+    PROCESS_INFORMATION child{};
+    std::fflush(stdout);
+    DWORD code = 1;
+    if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &start, &child)) {
+        if (WaitForSingleObject(child.hProcess, 20000) == WAIT_OBJECT_0) GetExitCodeProcess(child.hProcess, &code);
+        CloseHandle(child.hProcess);
+        CloseHandle(child.hThread);
+    }
+    return code == 0;
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -91,6 +184,10 @@ int wmain(int argc, wchar_t** argv) {
         return 2;
     }
     if (argc > 3 && std::wstring(argv[3]) == L"--vimp") return InVimp(argv[1], argv[2]);
+    if (argc > 3 && std::wstring(argv[3]) == L"--vimp-offline") return WithOfflineClient(argv[1], argv[2], false);
+    if (argc > 3 && std::wstring(argv[3]) == L"--vimp-joined") return WithOfflineClient(argv[1], argv[2], true);
+    if (argc > 3 && std::wstring(argv[3]) == L"--session-log") return WithSession(argv[1], argv[2], true);
+    if (argc > 3 && std::wstring(argv[3]) == L"--session-thread") return WithSession(argv[1], argv[2], false);
     const std::wstring mods = TempFolder();
     const std::wstring folder = mods + L"\\vicex";
     CreateDirectoryW(mods.c_str(), nullptr);
@@ -157,30 +254,22 @@ int wmain(int argc, wchar_t** argv) {
     Check(log.find("loader: core stopped and unloaded") != std::string::npos, "vicex.log says the core was unloaded");
     Check(log.find("loader: core #2 started") != std::string::npos, "vicex.log says core #2 started");
 
-    // VI:MP's client arrives after ViceX (a stand-in: any module of that name): the core is stopped.
+    // An old client of VI:MP arrives after ViceX (a stand-in: any module of that name): the core is stopped.
     const std::wstring client = mods + L"\\vimp.asi";
     Check(CopyFileW(argv[2], client.c_str(), FALSE) != 0 && LoadLibraryW(client.c_str()) != nullptr, "a stand-in vimp.asi loads");
     lines = WaitForCalls(calls, 4, 5000);
-    Check(lines.size() == 4 && lines[3] == L"stop", "the core stops when VI:MP's client is loaded");
-    Check(ReadText(folder + L"\\vicex.log").find("VI:MP's client (vimp.asi) is loaded in this game") != std::string::npos,
+    Check(lines.size() == 4 && lines[3] == L"stop", "the core stops when an old VI:MP client is loaded");
+    Check(ReadText(folder + L"\\vicex.log").find("an old VI:MP client (vimp.asi, before 0.3.5) is loaded in this game") != std::string::npos,
           "vicex.log says VI:MP's client is there");
 
-    // And a game VI:MP starts itself, in a process of its own.
+    Check(RunSelf(argv, L"--session-log"), "ViceX stops when darner's multiplayer starts");
+    Check(RunSelf(argv, L"--session-thread"), "ViceX stops when a Menyoo co-op session starts");
+
+    // A story game with VI:MP installed, the same after joining a server, and a game VI:MP starts itself.
+    Check(RunSelf(argv, L"--vimp-offline"), "ViceX runs in a story game where VI:MP is loaded offline");
     SetEnvironmentVariableW(L"VIMP_SERVER", L"127.0.0.1:7788");
-    wchar_t self[MAX_PATH + 1] = {};
-    GetModuleFileNameW(nullptr, self, MAX_PATH);
-    std::wstring command = L"\"" + std::wstring(self) + L"\" \"" + argv[1] + L"\" \"" + argv[2] + L"\" --vimp";
-    STARTUPINFOW start{};
-    start.cb = sizeof(start);
-    PROCESS_INFORMATION child{};
-    std::fflush(stdout);
-    DWORD code = 1;
-    if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &start, &child)) {
-        if (WaitForSingleObject(child.hProcess, 20000) == WAIT_OBJECT_0) GetExitCodeProcess(child.hProcess, &code);
-        CloseHandle(child.hProcess);
-        CloseHandle(child.hThread);
-    }
-    Check(code == 0, "ViceX stays idle in a game VI:MP started");
+    Check(RunSelf(argv, L"--vimp-joined"), "ViceX stays idle when that client joined a server");
+    Check(RunSelf(argv, L"--vimp"), "ViceX stays idle in a game VI:MP started");
 
     // Like darner, never unload the loader: its thread keeps watching until the process ends.
     std::printf("%s\n", g_failures == 0 ? "darner loader: all checks passed" : "darner loader: FAILED");

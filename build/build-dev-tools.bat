@@ -12,7 +12,7 @@ rem vicex-features.exe: the feature list (docs\FEATURES*.md) from the real menu.
 rem core's objs that rebuild-release.bat compiled into obj\ (run that first; build-all does).
 cl %FLAGS% /Fo"%~dp0dobj\vicex-features.obj" "%SRC%\tools\dev\vicex-features.cpp" || exit /b 1
 set "CORE="
-for %%f in (Holo Lang LangData Menu Overlays PadInput Settings Trainer DarnerPadHold GameActions GameActionsDirect GameActionsExtras GameActionsMore GameTraining GameWeaponParts GameDirect GameClock GameMemory GamePlayer Gta6Game Gta6GameExtras Log MenuKeyBlock MenuSounds Overlay Probe TextPrompt ViceHookBridge Watch XInputPadHold) do call set "CORE=%%CORE%% "%~dp0obj\%%f.obj""
+for %%f in (AddOns Holo Lang LangData Menu Overlays PadInput Settings Trainer TrainerExtras CrashReport DarnerPadHold GameActions GameActionsDirect GameActionsExtras GameActionsMore GameActionsScenes GameTraining GameWeaponParts GameDirect GameClock GameMemory GamePlayer Gta6Game Gta6GameExtras Gta6GameFun Gta6GameKits Gta6GameTrust Log MenuKeyBlock MenuSounds Overlay Probe SaveGuard TextPrompt ViceHookBridge Watch XInputPadHold) do call set "CORE=%%CORE%% "%~dp0obj\%%f.obj""
 link /nologo /OUT:"%~dp0vicex-features.exe" "%~dp0dobj\vicex-features.obj" %CORE% gdiplus.lib gdi32.lib user32.lib winmm.lib || exit /b 1
 rem vicex-menu-shots.exe: pictures of the in-game menu, drawn by the game's renderer without the game.
 cl %FLAGS% /Fo"%~dp0dobj\vicex-menu-shots.obj" "%SRC%\tools\dev\vicex-menu-shots.cpp" || exit /b 1

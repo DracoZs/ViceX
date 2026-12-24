@@ -1,8 +1,12 @@
 // Writes the menu's built-in translations (src/core/lang/rows-*.inc) as the
 // files ViceX reads from vicex\lang: fr.txt, es.txt, ru.txt, zh.txt, de.txt,
-// and template.txt (every English text, for a new language).
+// and template.txt (every English text, for a new language). The languages
+// that are only files (lang/*.txt: pt, it, pl, tr, ja, ko) go along, checked
+// against the menu's texts as they are now: a text the menu no longer has, or
+// a translation with other holes, stops it; one still missing is left blank
+// (it stays in English) and counted.
 //   node tools/export-lang.mjs <folder>
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -54,4 +58,32 @@ const write = (name, title, language, pick) => {
 };
 languages.forEach((lang, i) => write(`${lang.code}.txt`, lang.name, lang.name, (t) => t[i + 1]));
 write("template.txt", "template for a new language (copy it as <code>.txt, like it.txt)", "Your language's name", () => "");
+
+const english = new Set(lines.filter((l) => l.texts).map((l) => l.texts[0]));
+const holes = (text) => (text.match(/\{\}|%[-+0-9.]*[a-zA-Z%]/g) ?? []).sort().join(" ");
+const filesDir = join(root, "lang");
+for (const file of existsSync(filesDir) ? readdirSync(filesDir).filter((f) => f.endsWith(".txt")).sort() : []) {
+  const translated = new Map();
+  let language = "";
+  for (const line of readFileSync(join(filesDir, file), "utf8").replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    if (line.startsWith("language:")) language = line.slice("language:".length).trim();
+    else if (line.trim() && !line.startsWith("#")) {
+      // A text can hold " = " only if the menu has it that way: the longest match wins.
+      let cut = -1;
+      for (let at = line.indexOf(" ="); at >= 0; at = line.indexOf(" =", at + 1)) {
+        if (english.has(line.slice(0, at))) cut = at;
+      }
+      if (cut < 0) throw new Error(`lang/${file}: the menu has no such text: ${line}`);
+      const from = line.slice(0, cut);
+      const to = line.slice(cut + 2).trim();
+      if (translated.has(from)) throw new Error(`lang/${file}: twice: ${from}`);
+      if (to && holes(from) !== holes(to)) throw new Error(`lang/${file}: other holes: ${line}`);
+      translated.set(from, to);
+    }
+  }
+  if (!language) throw new Error(`lang/${file}: no "language:" line`);
+  write(file, language, language, (t) => translated.get(t[0]) ?? "");
+  const missing = [...english].filter((t) => !translated.get(t)).length;
+  console.log(`${file}: ${language}, ${missing ? `${missing} texts still in English` : "whole"}`);
+}
 console.log(`${lines.filter((l) => l.texts).length} texts, written to ${out}`);

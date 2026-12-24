@@ -1,7 +1,7 @@
 // Packages ViceX's GTA Hub release in release/, ready to upload as it is:
 //
 //   release/v<version>/
-//     ViceX-<version>.zip     install.bat, update.bat, INSTALL.txt and the mod under mods\ (make-release-zip.mjs)
+//     ViceX-<version>.zip     install.bat, update.bat, restore-save.bat, INSTALL.txt and the mod under mods\ (make-release-zip.mjs)
 //     SHA256SUMS.txt          the zip's checksum, which update.bat checks the download against
 //
 //   node tools/package.mjs [mod build dir] [--product <key>]

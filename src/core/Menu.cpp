@@ -4,12 +4,14 @@
 #include <cctype>
 #include <cmath>
 #include <iterator>
+#include <set>
 #include <utility>
 
 #include "core/Holo.h"
 #include "core/Lang.h"
 #include "core/LogoGeometry.h"
 #include "core/ScaledCanvas.h"
+#include "core/Shapes.h"
 
 namespace vicex {
 
@@ -69,9 +71,21 @@ std::size_t CharLength(unsigned char lead) {
     return 1;
 }
 
-// Chinese, Japanese and Korean characters, and their full-width punctuation:
-// those scripts don't put spaces between words, so a line can break after any of them.
-bool IsWideChar(unsigned char lead) { return lead >= 0xE3 && lead <= 0xEF; }
+// Chinese and Japanese characters, and their full-width punctuation: those
+// scripts don't put spaces between words, so a line can break after any of
+// them. Korean (0xEA to 0xED here) has spaces, and breaks at them.
+bool IsWideChar(unsigned char lead) { return lead >= 0xE3 && lead <= 0xEF && !(lead >= 0xEA && lead <= 0xED); }
+
+// Marks that never start a line, and those that never end one.
+bool StaysWithLast(const std::string& c) {
+    static const std::string marks = "\u3001\u3002\u300D\u300F\u3011\uFF09\uFF0C\uFF01\uFF1F\uFF1A\uFF1B\u30FC\u3005\u30FB"
+                                     "\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u30A1\u30A3\u30A5\u30A7\u30A9\u30C3\u30E3\u30E5\u30E7";
+    if (c.size() == 1) return std::string(").,:;!?%").find(c) != std::string::npos;
+    return c.size() == 3 && marks.find(c) != std::string::npos;
+}
+bool StaysWithNext(const std::string& c) {
+    return c == "(" || c == "\u300C" || c == "\u300E" || c == "\u3010" || c == "\uFF08";
+}
 
 // The pieces a line can break between: words split at spaces, and each wide
 // character on its own. spaceBefore says whether a space joins it to the last.
@@ -84,8 +98,20 @@ std::vector<WrapWord> SplitWords(const std::string& text) {
     std::vector<WrapWord> words;
     WrapWord current;
     bool space = false;
+    bool openMark = false;  // the last piece ends with an opening mark: the next joins it
+    const auto add = [&](WrapWord word) {
+        const std::string first = word.text.substr(0, CharLength(static_cast<unsigned char>(word.text[0])));
+        const bool join = !words.empty() && !word.spaceBefore && (openMark || StaysWithLast(first));
+        const std::size_t end = word.text.size();
+        openMark = StaysWithNext(word.text.substr(end >= 3 && word.text[end - 1] != '(' ? end - 3 : end - 1));
+        if (join) {
+            words.back().text += word.text;
+        } else {
+            words.push_back(std::move(word));
+        }
+    };
     const auto flush = [&] {
-        if (!current.text.empty()) words.push_back(std::move(current));
+        if (!current.text.empty()) add(std::move(current));
         current = {};
     };
     for (std::size_t i = 0; i < text.size();) {
@@ -96,7 +122,7 @@ std::vector<WrapWord> SplitWords(const std::string& text) {
             space = true;
         } else if (IsWideChar(lead)) {
             flush();
-            words.push_back({text.substr(i, length), space});
+            add({text.substr(i, length), space});
             space = false;
         } else {
             if (current.text.empty()) {
@@ -456,26 +482,6 @@ int Kind(const MenuItem& item) {
 
 }  // namespace sb
 
-// A rounded box: three rectangles and four quarter discs that never overlap,
-// so it stays even when see-through. r is in screen heights.
-void DrawRoundedBox(Canvas& game, float x, float y, float w, float h, float r, Rgba color, float aspect,
-                    bool roundTop = true, bool roundBottom = true) {
-    const float rx = r / aspect;
-    const float top = roundTop ? r : 0.0f;
-    const float bottom = roundBottom ? r : 0.0f;
-    game.DrawBox(x + rx, y, w - 2.0f * rx, h, color);
-    game.DrawBox(x, y + top, rx, h - top - bottom, color);
-    game.DrawBox(x + w - rx, y + top, rx, h - top - bottom, color);
-    if (roundTop) {
-        game.DrawIcon(Icon::CornerTopLeft, x, y, rx, r, color);
-        game.DrawIcon(Icon::CornerTopRight, x + w - rx, y, rx, r, color);
-    }
-    if (roundBottom) {
-        game.DrawIcon(Icon::CornerBottomLeft, x, y + h - r, rx, r, color);
-        game.DrawIcon(Icon::CornerBottomRight, x + w - rx, y + h - r, rx, r, color);
-    }
-}
-
 // A hairline that is brightest in the middle and fades out towards both ends:
 // a few centered layers, each one shorter, so it has no seams when see-through.
 void DrawFadedLine(Canvas& game, float x, float y, float w, float h, Rgba color, float alpha) {
@@ -669,6 +675,28 @@ MenuItem& Menu::AddChoice(int page, const std::string& label, std::vector<std::s
     return AddItem(page, std::move(item));
 }
 
+std::string Menu::NoteOf(const MenuItem& item) const {
+    if (!note || item.key.empty() || item.type == ItemType::Submenu) return {};
+    const bool on = (item.type == ItemType::Toggle && item.value != nullptr && *item.value) ||
+                    (item.type == ItemType::Choice && item.index != nullptr && *item.index > 0);
+    return note(item.key, on);
+}
+
+std::string Menu::HelpOf(const MenuItem& item) const {
+    const std::string help = lang::Tr(item.help.empty() ? DefaultHelp(item) : item.help);
+    const std::string more = NoteOf(item);
+    if (more.empty()) return help;
+    return help.empty() ? more : more + ". " + help;
+}
+
+void Menu::SetPicture(const std::string& key, const std::string& picture) {
+    for (auto& page : pages_) {
+        for (auto& item : page.items) {
+            if (item.key == key) item.picture = picture;
+        }
+    }
+}
+
 bool Menu::SetHelp(const std::string& key, const std::string& help) {
     for (auto& page : pages_) {
         for (auto& item : page.items) {
@@ -739,7 +767,7 @@ int Menu::RemoveUnsupported(const std::function<bool(const std::string& key)>& s
 }
 
 bool Menu::IsDynamicPage(int page) const {
-    return page == searchPage_ || page == favoritesPage_ || page == recentPage_;
+    return page == searchPage_ || page == favoritesPage_ || page == recentPage_ || page == activePage_;
 }
 
 const MenuItem* Menu::FindItem(const std::string& key) const {
@@ -875,7 +903,66 @@ bool Menu::IsFavorite(const std::string& key) const {
     return !key.empty() && std::find(favorites_.begin(), favorites_.end(), key) != favorites_.end();
 }
 
+void Menu::EnableActivePage(int page, const std::function<bool(const std::string& key)>& skip) {
+    activePage_ = page;
+    watched_.clear();
+    std::set<std::string> seen;
+    for (std::size_t p = 0; p < pages_.size(); ++p) {
+        if (IsDynamicPage(static_cast<int>(p))) continue;
+        for (const MenuItem& item : pages_[p].items) {
+            const bool toggle = item.type == ItemType::Toggle && item.value != nullptr;
+            const bool choice = item.type == ItemType::Choice && item.index != nullptr && !item.options.empty() && item.options.front() == "Off";
+            if ((!toggle && !choice) || item.key.empty() || !item.searchable || skip(item.key) || !seen.insert(item.key).second) continue;
+            watched_.push_back({item.key, toggle ? item.value : nullptr, toggle ? nullptr : item.index});
+        }
+    }
+}
+
+std::vector<std::string> Menu::Active() const {
+    std::vector<std::string> keys;
+    for (const Watched& each : watched_) {
+        if (each.On()) keys.push_back(each.key);
+    }
+    return keys;
+}
+
+int Menu::TurnAllOff() {
+    int count = 0;
+    for (const std::string& key : Active()) {
+        const MenuItem* found = FindItem(key);
+        if (found == nullptr) continue;
+        const MenuItem item = *found;  // a copy: a callback may rebuild its page
+        ++count;
+        if (item.type == ItemType::Toggle) {
+            *item.value = false;
+            if (item.onToggle) item.onToggle(false);
+            continue;
+        }
+        *item.index = 0;
+        // As if the player had moved it to "Off", and picked it where that's what applies it.
+        if (item.onChange) item.onChange(0);
+        else if (item.onSelect) item.onSelect();
+    }
+    return count;
+}
+
 void Menu::RebuildQuickPage(int page) {
+    if (page >= 0 && page == activePage_ && page < static_cast<int>(pages_.size())) {
+        Page& target = pages_[static_cast<std::size_t>(page)];
+        // The first row is the action that turns them all off (Trainer): it stays.
+        target.items.resize(std::min<std::size_t>(target.items.size(), 1));
+        for (const std::string& key : Active()) {
+            if (const MenuItem* item = FindItem(key); item != nullptr) target.items.push_back(*item);
+        }
+        if (target.items.size() < 2) {
+            MenuItem empty;
+            empty.label = "Nothing is on";
+            empty.help = "Options that are on show up here, with what they cost";
+            empty.searchable = false;
+            target.items.push_back(std::move(empty));
+        }
+        return;
+    }
     if (page < 0 || page >= static_cast<int>(pages_.size()) ||
         (page != favoritesPage_ && page != recentPage_)) return;
     Page& target = pages_[static_cast<std::size_t>(page)];
@@ -949,6 +1036,75 @@ bool Menu::UseOption(const std::string& key, double nowMs) {
             return false;
     }
     return false;
+}
+
+Menu::SetTo Menu::SetOption(const std::string& key, const std::string& value, double nowMs) {
+    const MenuItem* found = FindItem(key);
+    if (found == nullptr || found->type == ItemType::Submenu) return SetTo::NoOption;
+    const MenuItem item = *found;  // a copy: a callback may rebuild its page
+    const std::string wanted = Lower(value);
+    switch (item.type) {
+        case ItemType::Action:
+            if (!item.onSelect) return SetTo::NoOption;
+            if (trace) trace(key);
+            item.onSelect();
+            return SetTo::Done;
+        case ItemType::Toggle: {
+            if (item.value == nullptr) return SetTo::NoOption;
+            if (wanted != "on" && wanted != "off" && !wanted.empty()) return SetTo::NoValue;
+            const bool on = wanted != "off";
+            if (*item.value == on) return SetTo::Done;
+            if (trace) trace(key + (on ? " on" : " off"));
+            *item.value = on;
+            if (item.onToggle) {
+                item.onToggle(on);
+            } else {
+                Notify(item.label + (on ? ": on" : ": off"), nowMs);
+            }
+            return SetTo::Done;
+        }
+        case ItemType::Choice: {
+            if (item.index == nullptr) return SetTo::NoOption;
+            for (std::size_t i = 0; i < item.options.size(); ++i) {
+                if (Lower(item.options[i]) != wanted) continue;
+                if (trace) trace(key + " = " + item.options[i]);
+                *item.index = static_cast<int>(i);
+                if (item.onChange) item.onChange(static_cast<int>(i));
+                else if (item.onSelect) item.onSelect();
+                return SetTo::Done;
+            }
+            return SetTo::NoValue;
+        }
+        case ItemType::Submenu: break;
+    }
+    return SetTo::NoOption;
+}
+
+std::string Menu::ValueOf(const std::string& key) const {
+    const MenuItem* item = FindItem(key);
+    if (item == nullptr) return {};
+    if (item->type == ItemType::Toggle && item->value != nullptr) return *item->value ? "on" : "off";
+    if (item->type == ItemType::Choice && item->index != nullptr && *item->index >= 0 &&
+        *item->index < static_cast<int>(item->options.size())) {
+        return item->options[static_cast<std::size_t>(*item->index)];
+    }
+    return {};
+}
+
+bool Menu::PutsBack(const std::string& key) const {
+    const MenuItem* item = FindItem(key);
+    if (item == nullptr) return false;
+    return item->type == ItemType::Toggle || (item->type == ItemType::Choice && item->onChange != nullptr);
+}
+
+void Menu::TrimPage(int page, std::size_t rows) {
+    auto& items = pages_.at(static_cast<std::size_t>(page)).items;
+    if (items.size() > rows) items.erase(items.begin() + static_cast<std::ptrdiff_t>(rows), items.end());
+    for (Level& level : stack_) {
+        if (level.page != page) continue;
+        level.selected = std::clamp(level.selected, 0, std::max(0, static_cast<int>(items.size()) - 1));
+        if (&level == &stack_.back()) highlight_.Snap(static_cast<float>(level.selected));
+    }
 }
 
 void Menu::ToggleFavorite(double nowMs) {
@@ -1263,6 +1419,13 @@ void Menu::Draw(IGame& game, double nowMs) {
                  : look == MenuLook::Obsidian ? DrawObsidian(canvas, nowMs, aspect)
                                               : DrawHologram(canvas, nowMs, aspect);
     }
+    if (open_ && IsVisible()) {
+        const float width = look == MenuLook::Sidebar    ? sb::kWidth
+                            : look == MenuLook::Aurora   ? au::kWidth
+                            : look == MenuLook::Obsidian ? ob::kWidth
+                                                         : kWidth;
+        DrawItemPicture(game, width * scale * xScale);
+    }
     DrawToast(canvas, nowMs, bottom, aspect);
 
     // Screen readers: everything that changed this frame, in one message.
@@ -1452,7 +1615,7 @@ float Menu::DrawHologram(Canvas& game, double nowMs, float aspect) {
         game.DrawBox(x + kPadX, helpTop, kWidth - 2.0f * kPadX, holo::kLine,
                      Fade(style.tint, alpha * 0.18f));
         if (const MenuItem* item = SelectedItem()) {
-            const std::string help = lang::Tr(item->help.empty() ? DefaultHelp(*item) : item->help);
+            const std::string help = HelpOf(*item);
             const float textWidth = kWidth - 2.0f * kPadX - 0.004f;
             const auto lines = WrapText(game, help, kHelpScale, textWidth, kHelpLines);
             for (std::size_t l = 0; l < lines.size(); ++l) {
@@ -1671,7 +1834,7 @@ float Menu::DrawObsidian(Canvas& game, double nowMs, float aspect) {
                      Fade(ob::kSeparator, alpha));
         const float lineY = y + ob::kFooterPad * 1.2f;
         if (const MenuItem* item = SelectedItem()) {
-            const std::string help = lang::Tr(item->help.empty() ? DefaultHelp(*item) : item->help);
+            const std::string help = HelpOf(*item);
             const auto lines = WrapText(game, help, ob::kHelpScale, ob::kWidth - 2.0f * ob::kPadX, kHelpLines);
             for (std::size_t l = 0; l < lines.size(); ++l) {
                 game.DrawLabel(lines[l], x + ob::kPadX, lineY + static_cast<float>(l) * ob::kHelpLineHeight, ob::kHelpScale,
@@ -1703,6 +1866,9 @@ int Menu::TargetCount(const MenuItem& item) const {
     if (item.type != ItemType::Submenu || item.target < 0 || item.target >= PageCount()) return -1;
     if (item.target == favoritesPage_) return static_cast<int>(favorites_.size());
     if (item.target == recentPage_) return static_cast<int>(recent_.size());
+    if (item.target == activePage_) {
+        return static_cast<int>(std::count_if(watched_.begin(), watched_.end(), [](const Watched& each) { return each.On(); }));
+    }
     if (item.target == searchPage_) return -1;
     return static_cast<int>(GetPage(item.target).items.size());
 }
@@ -1945,7 +2111,7 @@ float Menu::DrawAurora(Canvas& game, double nowMs, float aspect) {
         game.DrawBox(x + au::kPadX, y + au::kFooterPad * 0.5f, w - 2.0f * au::kPadX, holo::kLine, Fade(au::kSeparator, alpha));
         const float lineY = y + au::kFooterPad * 1.1f;
         if (const MenuItem* item = SelectedItem()) {
-            const std::string help = lang::Tr(item->help.empty() ? DefaultHelp(*item) : item->help);
+            const std::string help = HelpOf(*item);
             const auto lines = WrapText(game, help, au::kHelpScale, w - 2.0f * au::kPadX, kHelpLines);
             for (std::size_t l = 0; l < lines.size(); ++l) {
                 game.DrawLabel(lines[l], x + au::kPadX, lineY + static_cast<float>(l) * au::kHelpLineHeight, au::kHelpScale,
@@ -1997,7 +2163,7 @@ float Menu::DrawSidebar(Canvas& game, double nowMs, float aspect) {
         sidebarPreview_ = -1;
     } else if (sectionOpens) {
         listPage = section->target;
-        if (sidebarPreview_ != listPage && (listPage == favoritesPage_ || listPage == recentPage_)) RebuildQuickPage(listPage);
+        if (sidebarPreview_ != listPage && (listPage == favoritesPage_ || listPage == recentPage_ || listPage == activePage_)) RebuildQuickPage(listPage);
         sidebarPreview_ = listPage;
     }
     const Rgba sectionColor = sectionOpens ? GetPage(section->target).accent : brand::kAccent;
@@ -2371,15 +2537,26 @@ float Menu::DrawSidebar(Canvas& game, double nowMs, float aspect) {
             const int options = TargetCount(*about);
             if (options >= 0) state = lang::Tr(std::to_string(options) + (options == 1 ? " option" : " options"));
         }
+        // What it costs or leaves in the save, beside its state.
+        const std::string more = NoteOf(*about);
         const float textX = tileX + tileW + 0.0078f;
         const float textRight = cardRight - 0.0094f;
-        const float nameY = state.empty() ? tileY + (sb::kDetailTile - sb::kDetailTitleScale * kTextHeightPerScale) / 2.0f
+        const float nameY = state.empty() && more.empty() ? tileY + (sb::kDetailTile - sb::kDetailTitleScale * kTextHeightPerScale) / 2.0f
                                           : tileY - 0.0014f;
         game.DrawLabel(FitText(game, lang::Tr(about->label), sb::kDetailTitleScale, textRight - textX), textX, nameY,
                        sb::kDetailTitleScale, Fade(sb::kText, alpha), TextAlign::Left, textRight);
         if (!state.empty()) {
             game.DrawLabel(FitText(game, state, sb::kDetailScale, textRight - textX), textX, tileY + 0.0222f, sb::kDetailScale,
                            Fade(stateColor, alpha), TextAlign::Left, textRight);
+        }
+        if (!more.empty()) {
+            const float gap = 0.0062f;
+            const float after = state.empty() ? textX : textX + game.MeasureLabel(state, sb::kDetailScale) + gap;
+            // A long state leaves no room: the note is the one that goes.
+            if (textRight - after > 0.03f) {
+                game.DrawLabel(FitText(game, more, sb::kDetailScale, textRight - after), after, tileY + 0.0222f, sb::kDetailScale,
+                               Fade(sb::kSub, alpha), TextAlign::Left, textRight);
+            }
         }
         const std::string help = lang::Tr(about->help.empty() ? DefaultHelp(*about) : about->help);
         const auto lines = WrapText(game, help, sb::kDetailScale, textRight - tileX, 2);
@@ -2410,6 +2587,26 @@ float Menu::DrawSidebar(Canvas& game, double nowMs, float aspect) {
         keyX += actionWidth + 0.0078f;
     }
     return y + height;
+}
+
+// The selected option's picture, beside the menu at its top, in a frame of
+// the panel's own color. `reach`: how wide the menu is on the screen.
+void Menu::DrawItemPicture(IGame& game, float reach) {
+    const MenuItem* item = SelectedItem();
+    if (item == nullptr || item->picture.empty()) return;
+    std::string name = item->picture;
+    if (const auto hole = name.find("{}"); hole != std::string::npos) {
+        name.replace(hole, 2, std::to_string((item->index != nullptr ? *item->index : 0) + 1));
+    }
+    if (!game.HasPicture(name)) return;
+    constexpr float kPictureWidth = 0.17f, kFrame = 0.004f, kGapX = 0.008f;
+    const float aspect = std::max(0.5f, game.AspectRatio());
+    const float height = kPictureWidth * aspect * 9.0f / 16.0f, frameX = kFrame / aspect;
+    const float alpha = openAnim_.Value();
+    const float x = rightSide ? 1.0f - kX - reach - kGapX - kPictureWidth - frameX : kX + reach + kGapX + frameX;
+    DrawRoundedBox(game, x - frameX, kY, kPictureWidth + 2.0f * frameX, height + 2.0f * kFrame, kFrame * 1.5f,
+                   Fade(sb::kPanel, alpha), aspect);
+    game.DrawPicture(name, x, kY + kFrame, kPictureWidth, height, alpha);
 }
 
 void Menu::DrawToast(Canvas& game, double nowMs, float top, float aspect) {

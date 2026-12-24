@@ -28,6 +28,7 @@ constexpr const wchar_t* kFontName = L"Segoe UI";  // close to the game's interf
 // the size the menu's layout was made for.
 constexpr float kTextPixelsPerScale = 0.0675f;
 constexpr DWORD kSearchEveryMs = 500;
+constexpr DWORD kStayAboveEveryMs = 200;
 constexpr int kSurfaceStep = 256;  // the surface grows in steps, so it isn't remade every frame
 
 LRESULT CALLBACK OverlayProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -192,10 +193,12 @@ float Overlay::AspectRatio() const {
     return 16.0f / 9.0f;
 }
 
-int Overlay::LoadImageFile(const std::filesystem::path& file) {
+namespace {
+// Premultiplied, the surface's own format, so drawing it needs no conversion.
+std::unique_ptr<gp::Bitmap> ReadImage(const std::filesystem::path& file) {
     gp::Bitmap source(file.wstring().c_str());
-    if (source.GetLastStatus() != gp::Ok || source.GetWidth() == 0) return -1;
-    // Premultiplied, the surface's own format, so drawing it needs no conversion.
+    constexpr UINT kMost = 4096;  // a player's file could be anything
+    if (source.GetLastStatus() != gp::Ok || source.GetWidth() == 0 || source.GetWidth() > kMost || source.GetHeight() > kMost) return nullptr;
     auto image = std::make_unique<gp::Bitmap>(static_cast<INT>(source.GetWidth()),
                                               static_cast<INT>(source.GetHeight()), PixelFormat32bppPARGB);
     {
@@ -203,9 +206,88 @@ int Overlay::LoadImageFile(const std::filesystem::path& file) {
         graphics.SetCompositingMode(gp::CompositingModeSourceCopy);
         graphics.DrawImage(&source, 0, 0, static_cast<INT>(source.GetWidth()), static_cast<INT>(source.GetHeight()));
     }
+    return image;
+}
+}  // namespace
+
+int Overlay::LoadImageFile(const std::filesystem::path& file) {
+    auto image = ReadImage(file);
+    if (image == nullptr) return -1;
     images_.push_back(std::move(image));
     lights_.push_back(false);
     return static_cast<int>(images_.size()) - 1;
+}
+
+bool Overlay::ReloadImageFile(int handle, const std::filesystem::path& file) {
+    if (handle < 0 || handle >= static_cast<int>(images_.size())) return false;
+    auto image = ReadImage(file);
+    if (image == nullptr) return false;
+    images_[static_cast<std::size_t>(handle)] = std::move(image);
+    for (auto it = sprites_.begin(); it != sprites_.end();) it = std::get<0>(it->first) == handle ? sprites_.erase(it) : std::next(it);
+    gate_.Invalidate();  // the same commands, another picture
+    return true;
+}
+
+Overlay::Picture Overlay::TakePicture(const std::filesystem::path& file) {
+    // The middle 70%, 16:9: the game's own HUD is around it.
+    constexpr int kWidth = 480, kHeight = 270;
+    const int clientWidth = client_.right - client_.left, clientHeight = client_.bottom - client_.top;
+    int height = clientHeight * 7 / 10, width = height * 16 / 9;
+    if (width > clientWidth) {
+        width = clientWidth;
+        height = width * 9 / 16;
+    }
+    if (fixedSize_ || width < 32 || height < 18) return Picture::Failed;
+    const HDC screen = GetDC(nullptr);
+    if (screen == nullptr) return Picture::Failed;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = kWidth;
+    info.bmiHeader.biHeight = -kHeight;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    const HDC memory = CreateCompatibleDC(screen);
+    const HBITMAP shrunk = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    bool copied = false;
+    if (memory != nullptr && shrunk != nullptr) {
+        const HGDIOBJ before = SelectObject(memory, shrunk);
+        SetStretchBltMode(memory, HALFTONE);
+        SetBrushOrgEx(memory, 0, 0, nullptr);
+        copied = StretchBlt(memory, 0, 0, kWidth, kHeight, screen, client_.left + (clientWidth - width) / 2,
+                            client_.top + (clientHeight - height) / 2, width, height, SRCCOPY) != FALSE;
+        GdiFlush();
+        SelectObject(memory, before);
+    }
+    ReleaseDC(nullptr, screen);
+    Picture result = Picture::Failed;
+    if (copied) {
+        auto* pixels = static_cast<std::uint32_t*>(bits);
+        std::uint64_t light = 0;
+        for (int i = 0; i < kWidth * kHeight; ++i) {
+            light += (pixels[i] & 0xFF) + (pixels[i] >> 8 & 0xFF) + (pixels[i] >> 16 & 0xFF);
+            pixels[i] |= 0xFF000000u;
+        }
+        // Black all over: full screen, or a loading screen. A night isn't as dark.
+        if (light < static_cast<std::uint64_t>(kWidth) * kHeight * 3 * 2) {
+            result = Picture::Dark;
+        } else {
+            constexpr CLSID kJpeg = {0x557CF401, 0x1A04, 0x11D3, {0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E}};
+            gp::Bitmap bitmap(kWidth, kHeight, kWidth * 4, PixelFormat32bppRGB, static_cast<BYTE*>(bits));
+            ULONG quality = 88;
+            gp::EncoderParameters how{};
+            how.Count = 1;
+            how.Parameter[0].Guid = gp::EncoderQuality;
+            how.Parameter[0].Type = gp::EncoderParameterValueTypeLong;
+            how.Parameter[0].NumberOfValues = 1;
+            how.Parameter[0].Value = &quality;
+            if (bitmap.Save(file.wstring().c_str(), &kJpeg, &how) == gp::Ok) result = Picture::Taken;
+        }
+    }
+    if (memory != nullptr) DeleteDC(memory);
+    if (shrunk != nullptr) DeleteObject(shrunk);
+    return result;
 }
 
 int Overlay::MakeLight(int width, int height, float (*alpha)(float u, float v)) {
@@ -752,6 +834,24 @@ void Overlay::DrawSurface(int left, int top, int width, int height) {
     graphics.Flush(gp::FlushIntentionSync);
 }
 
+// The game's window can go over ViceX's while ViceX's stays on screen (VODKA's
+// puts itself on top when it gets the focus back): then nothing here is seen,
+// the menu included, until ViceX's window goes back over it.
+void Overlay::StayAbove() {
+    const DWORD now = GetTickCount();
+    if (!shown_ || now - checkedAboveMs_ < kStayAboveEveryMs) return;
+    checkedAboveMs_ = now;
+    // The windows over ViceX's: a few, since it's a topmost one.
+    int left = 200;
+    for (HWND above = GetWindow(window_, GW_HWNDPREV); above != nullptr && left > 0; above = GetWindow(above, GW_HWNDPREV), --left) {
+        if (above != game_) continue;
+        SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if (!toldAbove_) vicex::log::Write("Overlay: the game's window was over ViceX's; ViceX's is back on top");
+        toldAbove_ = true;
+        return;
+    }
+}
+
 void Overlay::Present(bool visible) {
     const long clientWidth = client_.right - client_.left;
     const long clientHeight = client_.bottom - client_.top;
@@ -774,6 +874,7 @@ void Overlay::Present(bool visible) {
         return;
     }
     ReportFrames();
+    StayAbove();
     // The same drawing in the same place as the frame on screen: leave it there.
     const FramePlace place{client_.left + left, client_.top + top, width, height};
     if (shown_ && !gate_.ShouldPresent(commands_, place)) return;

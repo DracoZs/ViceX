@@ -1,0 +1,9 @@
+# ViceX add-on: text only, no code. docs/ADDONS.md says how to make your own.
+name: Recording
+about: Black bars, no HUD and nobody after you, for videos
+by: ViceX
+
+Camera and HUD/Cinematic bars = on
+Display/Hide game HUD = on
+Display/Prompts = off
+Player/Never wanted = on

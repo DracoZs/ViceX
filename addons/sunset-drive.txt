@@ -1,0 +1,10 @@
+# ViceX add-on: text only, no code. docs/ADDONS.md says how to make your own.
+name: Sunset drive
+about: Evening light, little traffic, no police and a car that takes no damage
+by: ViceX
+
+World/Time of day = Dusk (19:30)
+World/Weather = Clear sky
+World/Traffic density = Low
+Player/Never wanted = on
+Vehicles/Invincible vehicle = on

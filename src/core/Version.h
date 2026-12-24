@@ -5,6 +5,6 @@
 namespace vicex {
 
 inline constexpr const char* kName = "ViceX";
-inline constexpr const char* kVersion = "2.0.0";
+inline constexpr const char* kVersion = "2.1.0";
 
 }  // namespace vicex

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "gta6/Challenges.h"
 #include "gta6/GameActions.h"
 #include "gta6/GameHelpers.h"
 
@@ -52,6 +53,22 @@ bool GameActions::CanBrakes() const {
     return Hooked() && HasNative(kSpeedVector) && HasNative(native::kGetEntityForwardVector) && HasNative(native::kSetEntityVelocity);
 }
 
+bool GameActions::ReadRolling(Refs& refs, Rolling& out) {
+    if (!PlayerRef(refs) || !CarRef(refs)) return false;
+    const std::uint64_t seat[3] = {refs.car[0], refs.car[1], 0xFFFFFFFFu}, world[3] = {refs.car[0], refs.car[1], 0};
+    std::uint64_t driver[4] = {}, speed[4] = {}, ahead[4] = {};
+    if (HasNative(kDriver) && Native(kDriver, seat, 3, driver) && driver[1] != refs.me[1]) return false;
+    if (Yes(native::kIsEntityInAir, refs.car, 2) || Yes(kInWater, refs.car, 2)) return false;
+    if (!Native(kSpeedVector, world, 3, speed) || !Native(native::kGetEntityForwardVector, refs.car, 2, ahead)) return false;
+    for (int k = 0; k < 3; ++k) {
+        out.v[k] = FloatOf(speed[k / 2], k % 2);
+        out.f[k] = FloatOf(ahead[k / 2], k % 2);
+    }
+    if (!Finite(out.v) || !Finite(out.f)) return false;
+    out.speed = out.v[0] * out.f[0] + out.v[1] * out.f[1] + out.v[2] * out.f[2];
+    return true;
+}
+
 // What the brakes take besides their own: (times - 1) x 8 m/s each second,
 // only rolling forward, with the wheels on the ground, at the wheel.
 void GameActions::StepBrakes() {
@@ -60,17 +77,10 @@ void GameActions::StepBrakes() {
     brakeAt_ = 0;
     if (times == 0.0f || !brakeHeld_.load()) return;
     Refs refs;
-    if (!PlayerRef(refs) || !CarRef(refs)) return;
-    const std::uint64_t seat[3] = {refs.car[0], refs.car[1], 0xFFFFFFFFu}, world[3] = {refs.car[0], refs.car[1], 0};
-    std::uint64_t driver[4] = {}, speed[4] = {}, ahead[4] = {};
-    if (HasNative(kDriver) && Native(kDriver, seat, 3, driver) && driver[1] != refs.me[1]) return;
-    if (Yes(native::kIsEntityInAir, refs.car, 2) || Yes(kInWater, refs.car, 2)) return;
-    if (!Native(kSpeedVector, world, 3, speed) || !Native(native::kGetEntityForwardVector, refs.car, 2, ahead)) return;
-    const float v[3] = {FloatOf(speed[0]), FloatOf(speed[0], 1), FloatOf(speed[1])};
-    const float f[3] = {FloatOf(ahead[0]), FloatOf(ahead[0], 1), FloatOf(ahead[1])};
-    if (!Finite(v) || !Finite(f)) return;
-    const float rolling = v[0] * f[0] + v[1] * f[1] + v[2] * f[2];
-    if (rolling < 1.0f) return;  // stopped, or in reverse: the pedal is the throttle there
+    Rolling car;
+    if (!ReadRolling(refs, car)) return;
+    const float* v = car.v;
+    if (car.speed < 1.0f) return;  // stopped, or in reverse: the pedal is the throttle there
     brakeAt_ = now;
     float keep = 0.0f;  // of the speed along the ground
     if (times > 0.0f) {
@@ -81,6 +91,101 @@ void GameActions::StepBrakes() {
     }
     const std::uint64_t set[4] = {refs.car[0], refs.car[1], PackXy(v[0] * keep, v[1] * keep), Bits(v[2])};
     Native(native::kSetEntityVelocity, set, 4, nullptr);
+}
+
+// ---------- Cruise control and the speed limiter ----------
+
+// The speed you had when you let go of the accelerator is kept up; the brake,
+// a crash or leaving the vehicle ends it. The limiter takes what goes over it.
+void GameActions::StepCruise() {
+    const unsigned long long now = GetTickCount64(), last = cruiseAt_;
+    cruiseAt_ = 0;
+    if (!CruiseAsked()) {
+        cruiseSpeed_ = 0.0f;
+        return;
+    }
+    Refs refs;
+    Rolling car;
+    if (cruiseBrake_.load() || !cruiseOn_.load()) cruiseSpeed_ = 0.0f;
+    if (PlayerVehicle() == 0) {
+        cruiseSpeed_ = 0.0f;
+        return;
+    }
+    if (!ReadRolling(refs, car)) return;  // in the air it only waits
+    if (refs.car[1] != cruiseCar_) {
+        cruiseCar_ = refs.car[1];
+        cruiseSpeed_ = 0.0f;
+    }
+    cruiseAt_ = now;
+    if (last == 0 || now - last > 250) return;  // the first update: no step to scale by
+    const float change = CruiseChange(cruiseSpeed_, car.speed, cruiseOn_.load(), gasHeld_.load(), cruiseBrake_.load(), speedLimit_.load(),
+                                      std::min(0.1f, static_cast<float>(now - last) / 1000.0f));
+    if (change == 0.0f) return;
+    const std::uint64_t set[4] = {refs.car[0], refs.car[1], PackXy(car.v[0] + car.f[0] * change, car.v[1] + car.f[1] * change),
+                                  Bits(car.v[2] + car.f[2] * change)};
+    Native(native::kSetEntityVelocity, set, 4, nullptr);
+}
+
+// ---------- Alive or not, off the ground or not ----------
+
+void GameActions::StepLife(unsigned long long frame) {
+    if (!LifeDue(frame)) return;
+    Refs refs;
+    if (!PlayerRef(refs)) return;
+    if (Recent(airAt_)) inAir_ = Yes(native::kIsEntityInAir, PlayerVehicle() != 0 && CarRef(refs) ? refs.car : refs.me, 2);
+    if (frame < nextLife_ || (!Recent(lifeAt_) && !Recent(returnAt_))) return;
+    nextLife_ = frame + 10;
+    const std::uint64_t dying[3] = {refs.me[0], refs.me[1], 1};
+    const bool dead = Yes(native::kIsPedDeadOrDying, dying, 3), fell = dead && !dead_;
+    dead_ = dead;
+    life_ = dead ? kDead : kAlive;
+    if (!Recent(returnAt_)) {
+        fall_ = {};
+        return;
+    }
+    const auto mission = [this] {
+        struct Job {
+            GameActions* self;
+            bool running;
+        } job{this, true};
+        Safely(
+            [](void* context) {
+                auto* j = static_cast<Job*>(context);
+                j->running = j->self->MissionRunning();
+            },
+            &job);
+        return job.running;
+    };
+    const unsigned long long now = GetTickCount64();
+    if (fell) {
+        // A story mission puts you back where it wants.
+        fall_ = {};
+        fall_.waiting = !mission() && PositionOf(refs);
+        fall_.at[0] = FloatOf(refs.pos[0]);
+        fall_.at[1] = FloatOf(refs.pos[0], 1);
+        fall_.at[2] = FloatOf(refs.pos[1]);
+        fall_.when = now;
+        fall_.waiting = fall_.waiting && Finite(fall_.at);
+        return;
+    }
+    if (!fall_.waiting) return;
+    if (now - fall_.when > 120000) {  // whatever came after, it wasn't the hospital
+        fall_ = {};
+        return;
+    }
+    if (dead || scene_.load() || Yes(kFadedOut, nullptr, 0)) {
+        fall_.upSince = 0;
+        return;
+    }
+    if (fall_.upSince == 0) fall_.upSince = now;
+    if (now - fall_.upSince < 2500) return;
+    const Fall back = fall_;
+    fall_ = {};
+    if (mission() || !PositionOf(refs)) return;
+    const float dx = FloatOf(refs.pos[0]) - back.at[0], dy = FloatOf(refs.pos[0], 1) - back.at[1];
+    if (std::hypot(dx, dy) < 15.0f) return;  // never left
+    Teleport(back.at[0], back.at[1], back.at[2] + 0.5f);
+    Note("Back where you fell");
 }
 
 // ---------- Aim assist ----------

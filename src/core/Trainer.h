@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "core/AddOns.h"
 #include "core/IGame.h"
 #include "core/Input.h"
 #include "core/Menu.h"
@@ -19,8 +20,9 @@
 
 namespace vicex {
 
-inline constexpr int kLocationSlots = 5;
+inline constexpr int kLocationSlots = 10;
 inline constexpr int kProfileSlots = 3;
+inline constexpr std::size_t kRulePlaces = 8;
 
 class Trainer {
 public:
@@ -53,7 +55,10 @@ public:
     // row. The adapter maps these names to its key codes, and reports them
     // while WaitingForKey() (the next one pressed is the option's) and, with
     // the menu closed, when one in Shortcuts() is pressed.
+    // A name can also hold a modifier ("Ctrl+F6") or be a gamepad's ("Pad LB+A").
     static const std::vector<std::string>& ShortcutKeyNames();
+    static const std::vector<std::string>& PadShortcutNames();
+    static bool IsShortcutName(const std::string& name);
     struct ShortcutKey {
         std::string key;     // one of ShortcutKeyNames()
         std::string option;  // "Page/Label"
@@ -62,6 +67,18 @@ public:
     bool WaitingForKey() const { return !waitingFor_.empty(); }
     void PickKey(const std::string& name, double nowMs);  // empty: no key for it
     void UseShortcut(const std::string& name, double nowMs);
+
+    // The quick wheel: the first eight favorites around the middle of the
+    // screen while its key is held; letting go uses the one picked. `pick`
+    // is the place pointed at, 0 at the top and on clockwise, -1 for none.
+    std::string WheelKeyName() const;   // "Off" for none
+    enum class PadWheel { Off, LbLeft, RbLeft, LsRs };
+    PadWheel PadWheelCombo() const;
+    void Wheel(bool held, int pick, double nowMs);
+    bool WheelOpen() const { return wheelOpen_; }
+    // The key that does what a prompt on screen says ("Put your vehicle upright").
+    std::string PromptKeyName() const;
+    void UsePrompt(double nowMs);
 
 private:
     struct BoolSetting {
@@ -81,10 +98,39 @@ private:
     void RunSearch();
     void AskForKey();
     void RefreshShortcuts();  // Settings > Shortcut keys
+    // ---- TrainerExtras.cpp: keys, the quick wheel, prompts, rules and add-ons ----
+    void RegisterExtraSettings();
+    std::string FreeKey(const std::string& name) const;
+    const char* KeyInUse(const std::string& name) const;  // what to say when ViceX itself uses it
+    void BuildKeys(int page);
+    void ListKeys();  // every key, under that page's own rows
+    void BuildRules(int page);
+    void BuildAddOns(int page);
+    void StepExtras();
+    void DrawWheel();
+    void StepMoment();
+    void StepPrompt(const Moment& now);
+    void DrawPrompt();
+    std::string ClearWantedKey() const;
+    void StepRules(const Moment& now);
+    bool Undoable(const std::string& key) const;
+    std::size_t RulePlace() const;
+    void ShowRule();
+    void ShowRuleValues();
+    void TakeRule();
+    bool AddRule(const Rule& rule);
+    void LoadRules(const Settings& s);
+    void SaveRules(Settings& s) const;
+    void ReadAddOns();
+    bool KeepAddOn(AddOn& addOn);
+    void MakeAddOn();
+    void StartAddOn(const std::string& name);
+    void StepAddOn();
     void BuildPlayer(int page);
     void BuildVehicles(int page, int spawner);
     // The spawner's rows for models[first, last) on a page: Select spawns one.
     MenuItem& AddModelPages(int parent, const std::string& name, const std::vector<Choice>& models);
+    void SpawnModel(const Choice& model);
     void AddSpawnRows(int page, const std::vector<Choice>& models, std::size_t first, std::size_t last);
     static constexpr std::size_t kModelsPerPage = 30;
     void BuildWeapons(int page);
@@ -98,6 +144,8 @@ private:
     std::vector<std::string> ProfileChoices() const;  // "Profile 1", or "Profile 1: Driving"
     void RefreshProfileChoices();
     void RenameProfile(int slot);
+    std::vector<std::string> LocationChoices() const;  // "Slot 1", or "Slot 1: Home"
+    void RefreshLocationChoices();
     void ExportProfile(int slot);
     void ImportProfile(int slot);
     void BuildGameOptions(const std::vector<std::pair<std::string, int>>& pages);
@@ -159,6 +207,37 @@ private:
     double waitingUntilMs_ = 0.0;
     int shortcutPick_ = 0, shortcutsLanguage_ = -1;
 
+    int keysPage_ = -1;
+    std::string keysShown_;  // what ListKeys listed
+    int wheelKeyIndex_ = 0, wheelPadIndex_ = 0, promptKeyIndex_ = 0;
+    bool wheelOpen_ = false;
+    int wheelPick_ = -1;
+    bool promptsOn_ = true;
+    When promptFor_ = When::Never, promptSeen_ = When::Never;  // on screen, and as last looked
+    int promptStars_ = 0;
+    double promptSinceMs_ = 0.0, nextMomentMs_ = 0.0;
+    struct RuleState {
+        bool seen = false;  // looked at since it was made
+        bool on = false;    // what it waits for is happening
+        bool set = false;   // and it did its thing
+        std::string before;
+        double lastMs = -1e12;
+    };
+    std::array<Rule, kRulePlaces> rules_{};
+    std::array<RuleState, kRulePlaces> ruleStates_{};
+    bool rulesOn_ = true;
+    int rulesPage_ = -1, rulePlace_ = 0, ruleWhen_ = 0, ruleDo_ = 0, ruleTo_ = 0, ruleEnd_ = 0, rulesLanguage_ = -1;
+    std::vector<std::string> ruleKeys_{std::string()};  // what "Do this" lists
+    std::vector<std::string> rulesShownFor_;            // the favorites it was listed from
+    std::vector<AddOn> addOns_;
+    int addOnsPage_ = -1, addOnCopy_ = 0;
+    AddOn running_;
+    std::size_t runningAt_ = 0;
+    int runningMissing_ = 0;
+    double runningNextMs_ = 0.0, askedAddOnMs_ = -1e12;
+    std::string askedAddOn_;
+    std::vector<std::pair<std::string, std::string>> undo_;  // what the last add-on changed, as it was
+
     // Player
     bool godMode_ = false;
     bool playing_ = false;  // the game was in play last frame (live choices given back when it starts)
@@ -209,6 +288,8 @@ private:
     int weatherIndex_ = 0;
     bool freezeTime_ = false;
     int timeScaleIndex_ = 0;
+    bool slowMenu_ = false;    // the game slows down while the menu is open
+    bool slowedMenu_ = false;  // and it's slowed now
     int gravityIndex_ = 0;
     bool blackout_ = false;
     bool noTraffic_ = false;
@@ -225,6 +306,8 @@ private:
     int saveSlot_ = 0;
     int loadSlot_ = 0;
     std::array<std::optional<Vec3>, kLocationSlots> locations_{};
+    std::array<std::string, kLocationSlots> locationNames_{};  // "" when unnamed
+    int nameSlot_ = 0;
 
     // Display
     int speedUnitsIndex_ = 0;

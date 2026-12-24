@@ -26,6 +26,13 @@ inline float FloatOf(std::uint64_t slot, int half = 0) {
     std::memcpy(&f, &u, sizeof(f));
     return f;
 }
+// An int or a float's bits (health is either); -1 when it's neither.
+inline float NumberOf(std::uint64_t slot) {
+    const auto i = static_cast<std::int32_t>(slot);
+    if (i >= 0 && i <= 1000000) return static_cast<float>(i);
+    const float f = FloatOf(slot);
+    return std::isfinite(f) && f >= 0.0f && f <= 1000000.0f ? f : -1.0f;
+}
 inline bool Heap(std::uintptr_t p) { return p >= 0x10000 && p < 0x7FFFFFFF0000ull && (p & 3) == 0; }
 template <typename T>
 bool Get(std::uintptr_t at, T& out) {

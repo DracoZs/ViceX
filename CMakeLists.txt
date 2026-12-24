@@ -19,6 +19,7 @@ endfunction()
 
 # Core: menu, animations, features. No game code, builds anywhere.
 add_library(vicex_core STATIC
+  src/core/AddOns.cpp
   src/core/Holo.cpp
   src/core/Lang.cpp
   src/core/LangData.cpp
@@ -27,6 +28,7 @@ add_library(vicex_core STATIC
   src/core/PadInput.cpp
   src/core/Settings.cpp
   src/core/Trainer.cpp
+  src/core/TrainerExtras.cpp
 )
 target_include_directories(vicex_core PUBLIC src)
 vicex_warnings(vicex_core)
@@ -34,6 +36,10 @@ vicex_warnings(vicex_core)
 if(VICEX_BUILD_TESTS)
   enable_testing()
   add_executable(vicex_tests tests/core_tests.cpp)
+  if(WIN32)
+    target_sources(vicex_tests PRIVATE src/gta6/CrashReport.cpp src/gta6/SaveGuard.cpp)
+    target_compile_definitions(vicex_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+  endif()
   target_link_libraries(vicex_tests PRIVATE vicex_core)
   vicex_warnings(vicex_tests)
   add_test(NAME core COMMAND vicex_tests)
@@ -64,11 +70,13 @@ set_target_properties(vicex_darner_loader PROPERTIES
 
 add_library(vicex_darner_core SHARED
   src/gta6/CoreMain.cpp
+  src/gta6/CrashReport.cpp
   src/gta6/DarnerPadHold.cpp
   src/gta6/GameActions.cpp
   src/gta6/GameActionsDirect.cpp
   src/gta6/GameActionsExtras.cpp
   src/gta6/GameActionsMore.cpp
+  src/gta6/GameActionsScenes.cpp
   src/gta6/GameTraining.cpp
   src/gta6/GameWeaponParts.cpp
   src/gta6/GameDirect.cpp
@@ -77,11 +85,15 @@ add_library(vicex_darner_core SHARED
   src/gta6/GamePlayer.cpp
   src/gta6/Gta6Game.cpp
   src/gta6/Gta6GameExtras.cpp
+  src/gta6/Gta6GameFun.cpp
+  src/gta6/Gta6GameKits.cpp
+  src/gta6/Gta6GameTrust.cpp
   src/gta6/Log.cpp
   src/gta6/MenuKeyBlock.cpp
   src/gta6/MenuSounds.cpp
   src/gta6/Overlay.cpp
   src/gta6/Probe.cpp
+  src/gta6/SaveGuard.cpp
   src/gta6/TextPrompt.cpp
   src/gta6/ViceHookBridge.cpp
   src/gta6/Watch.cpp
@@ -154,7 +166,7 @@ if(VICEX_BUILD_TESTS)
 
   # The game actions: places by their patterns, natives by their handlers, names' hashes (tests/actions_test.cpp).
   add_executable(actions_test tests/actions_test.cpp src/gta6/GameActions.cpp src/gta6/GameActionsDirect.cpp src/gta6/GameActionsExtras.cpp
-    src/gta6/GameActionsMore.cpp src/gta6/GameTraining.cpp src/gta6/GameWeaponParts.cpp
+    src/gta6/GameActionsMore.cpp src/gta6/GameActionsScenes.cpp src/gta6/GameTraining.cpp src/gta6/GameWeaponParts.cpp
     src/gta6/GameDirect.cpp src/gta6/GameMemory.cpp src/gta6/ViceHookBridge.cpp)
   target_include_directories(actions_test PRIVATE src)
   target_compile_definitions(actions_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
@@ -167,6 +179,14 @@ if(VICEX_BUILD_TESTS)
   target_compile_definitions(watch_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
   vicex_warnings(watch_test)
   add_test(NAME watch COMMAND watch_test)
+
+  # ViceX's window stays over the game's (tests/overlay_test.cpp).
+  add_executable(overlay_test tests/overlay_test.cpp src/gta6/Overlay.cpp src/gta6/Log.cpp)
+  target_include_directories(overlay_test PRIVATE src)
+  target_compile_definitions(overlay_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+  target_link_libraries(overlay_test PRIVATE user32 gdi32 gdiplus)
+  vicex_warnings(overlay_test)
+  add_test(NAME overlay COMMAND overlay_test)
 
   # The .bat install end to end, against stand-in game folders (tests/installer_integration.mjs).
   find_program(VICEX_NODE_EXE NAMES node)

@@ -34,6 +34,8 @@ struct MenuItem {
     bool searchable = true;             // shows up in search results and can be a favorite
     std::string group;                  // Sidebar: the heading this main menu row goes under
     AnimatedFloat knob;                 // Toggle switch position: 0 off, 1 on
+    std::string picture;                // shown beside the menu while selected, when there's one by that
+                                        // name; "{}" in it is the choice's pick, from 1
 };
 
 struct Page {
@@ -81,6 +83,7 @@ public:
                         std::function<void()> onSelect = {});
     // Sets the help line of the item with this key. False if there is none.
     bool SetHelp(const std::string& key, const std::string& help);
+    void SetPicture(const std::string& key, const std::string& picture);  // MenuItem::picture
     // New labels for a choice (its pick kept when it still fits, else the first).
     bool SetChoices(const std::string& key, std::vector<std::string> options);
     // Removes every option whose key the game doesn't support, then each
@@ -100,6 +103,14 @@ public:
     // Quick access: pages that list the player's favorites and recent options.
     // They are rebuilt each time they open.
     void EnableQuickAccess(int favoritesPage, int recentPage);
+    // The page that lists what's on. Call it once every option is in the
+    // menu; `skip` names the options that only set how others behave.
+    void EnableActivePage(int page, const std::function<bool(const std::string& key)>& skip);
+    // The keys of the toggles that are on and of the choices that aren't at
+    // their "Off", in the menu's order.
+    std::vector<std::string> Active() const;
+    // Turns all of those off. Returns how many there were.
+    int TurnAllOff();
     const std::vector<std::string>& Favorites() const { return favorites_; }
     void SetFavorites(std::vector<std::string> keys);
     const std::vector<std::string>& Recent() const { return recent_; }
@@ -113,6 +124,20 @@ public:
     bool UseOption(const std::string& key, double nowMs);
     bool CanUseOption(const std::string& key) const;
     std::string LabelOf(const std::string& key) const;  // empty when there's no such option
+    const MenuItem* FindItem(const std::string& key) const;  // valid until its page changes
+    // An option set to a value, for add-ons and rules: "on" or "off", a
+    // choice's name in English, or nothing for an action. A choice that acts
+    // on Select is picked and run.
+    enum class SetTo { Done, NoOption, NoValue };
+    SetTo SetOption(const std::string& key, const std::string& value, double nowMs);
+    // What SetOption would need to put it back: "on", "off" or the pick's
+    // name; empty for an action, or when there's no such option.
+    std::string ValueOf(const std::string& key) const;
+    // Whether setting ValueOf again puts it back: a toggle, or a choice that
+    // works as it changes. One that acts on Select isn't undone by its last pick.
+    bool PutsBack(const std::string& key) const;
+    // Keeps only the first `rows` rows of a page, to fill the rest again.
+    void TrimPage(int page, std::size_t rows);
 
     void HandleAction(Action action, double nowMs);
     // Shown for brand::kToastMs, or `durationMs` (a first-run hint stays longer).
@@ -149,6 +174,9 @@ public:
     // Told each row the player uses ("Page/Label", and on or off), before its
     // action runs: if the action brings the game down, it's the last line.
     std::function<void(const std::string&)> trace;
+    // A few words about the selected option, shown before its help line (in
+    // the Sidebar look, beside its state). Already translated; empty for none.
+    std::function<std::string(const std::string& key, bool on)> note;
 
 private:
     struct Level {
@@ -158,7 +186,8 @@ private:
 
     Page& CurrentPage() { return pages_[static_cast<std::size_t>(stack_.back().page)]; }
     MenuItem& AddItem(int page, MenuItem item);
-    const MenuItem* FindItem(const std::string& key) const;
+    std::string NoteOf(const MenuItem& item) const;
+    std::string HelpOf(const MenuItem& item) const;  // translated, with its note
     void RebuildQuickPage(int page);
     void Remember(const std::string& key);
     void ToggleFavorite(double nowMs);
@@ -183,12 +212,22 @@ private:
     // Aurora: how many options a submenu row leads to, or -1 when that isn't known (search).
     int TargetCount(const MenuItem& item) const;
     void DrawToast(Canvas& game, double nowMs, float top, float aspect);
+    void DrawItemPicture(IGame& game, float right);
 
     std::vector<Page> pages_;
     std::vector<Level> stack_;
     int searchPage_ = -1;
     int favoritesPage_ = -1;
     int recentPage_ = -1;
+    int activePage_ = -1;
+    // What EnableActivePage watches: where each option keeps its state.
+    struct Watched {
+        std::string key;
+        const bool* value = nullptr;
+        const int* index = nullptr;
+        bool On() const { return value != nullptr ? *value : index != nullptr && *index > 0; }
+    };
+    std::vector<Watched> watched_;
     std::vector<std::string> favorites_;
     std::vector<std::string> recent_;
     std::vector<std::string> announcements_;  // sent to the game on the next Draw

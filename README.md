@@ -2,7 +2,7 @@
 
 # ViceX for GTA VI
 
-A story mode trainer for **GTA VI on PC**, as a mod for [darner](#what-are-darner-larp-and-vodka), [larp](#what-are-darner-larp-and-vodka) or [VODKA](#what-are-darner-larp-and-vodka), the programs that run GTA VI's Xbox Series version on Windows. It has 383 options in a menu with a sidebar (three other looks in Settings), favorites, recent options, named profiles, search, a key of your own for any option and a help line for each. What's new in 2.0: [CHANGELOG.md](CHANGELOG.md).
+A story mode trainer for **GTA VI on PC**, as a mod for [darner](#what-are-darner-larp-and-vodka), [larp](#what-are-darner-larp-and-vodka) or [VODKA](#what-are-darner-larp-and-vodka), the programs that run GTA VI's Xbox Series version on Windows. It has 438 options in a menu with a sidebar (three other looks in Settings), favorites, recent options, named profiles, search, a key of your own for any option and a help line for each. What's new in 2.1: [CHANGELOG.md](CHANGELOG.md).
 
 > [!WARNING]
 > ViceX runs its options through GTA VI's own code on the game's thread. **An option that goes wrong can freeze it**; **Make it mine, the criminal profile, Training and Swap character change your save**. 2.0 has been tried in VODKA, LarpCity and darner, and it works in all three. The longest session was about four hours in VODKA without a crash (2026-12-18), with God mode, Repair, Weather, Time, Infinite ammo, No reload, No recoil and Unlimited special ability. Tried before, with 1.x: Never wanted, Wanted level, Heal and armor, Spawn vehicle, Freeze time, paint, rain, both launches, Spawn person, a bodyguard, No key needed, Landmarks, Give all weapons, the speedometer and the FPS counter. Back up your saves first (in darner: <kbd>F1</kbd>, Tools, Export save) and say on the [Fluxer community](https://fluxer.gg/h3nLqh5s) which options work. [docs/PORTING.md](docs/PORTING.md) says how each one works and what can't be done yet. Every option, with its help line: [docs/FEATURES.md](docs/FEATURES.md) ([français](docs/FEATURES.fr.md), [español](docs/FEATURES.es.md), [русский](docs/FEATURES.ru.md), [中文](docs/FEATURES.zh.md), [Deutsch](docs/FEATURES.de.md)).
@@ -30,9 +30,19 @@ If you used the ViceX launcher (2.x): it isn't needed any more and isn't updated
 
 `install.bat` and `update.bat` are plain text: open them in Notepad to read what they do. They aren't signed, so Windows may say "Windows protected your PC" for a file from the internet: **More info**, then **Run anyway**, or install by hand. To check the download, compare its SHA-256 with the release's `SHA256SUMS.txt` (`Get-FileHash .\ViceX-<version>.zip` in PowerShell); `update.bat` does that itself.
 
+### Your saves
+
+ViceX copies your saves when the game starts and before an option that changes them, into `%LOCALAPPDATA%\ViceX\save-copies` (**Tools > Save copies**). To go back to one, close the game and open `restore-save.bat`, in the zip and in `mods\vicex`: it copies the saves you have first, then puts back the one you pick.
+
+### Languages, add-ons and pictures
+
+The menu is in English, French, Spanish, Russian, Chinese, German, Portuguese (Brazil), Italian, Polish, Turkish, Japanese and Korean (**Settings > Language**). The last six came with 2.1 and no native speaker has checked them yet: they're text files in `mods\vicex\lang`, easy to fix, and `template.txt` there starts a new one.
+
+Add-ons are text files in `mods\vicex\addons` that set options ViceX already has, with no code in them: [docs/ADDONS.md](docs/ADDONS.md). The pictures beside the menu are taken by your ViceX in your own game, stay in `mods\vicex\pictures`, and go nowhere.
+
 ### VI:MP and other multiplayer
 
-ViceX is for story mode only. When the game was started by [VI:MP](https://vimp.app/), or VI:MP's client is loaded in it, ViceX stays idle: the menu doesn't open, no option runs, and `vicex.log` says so. It doesn't hide: its files are still in `mods`, so a VI:MP server that refuses other mods can still turn you away. Run `install.bat /remove` before you play there, and `install.bat` again for story mode.
+ViceX is for story mode only. In a game on a [VI:MP](https://vimp.app/) server ViceX stays idle: the menu doesn't open, no option runs, and `vicex.log` says so. With VI:MP installed but offline (0.3.5 or newer, "Offline · F2 servers"), it's story mode and ViceX works; with an older VI:MP client loaded it stays idle. The same goes for darner's own multiplayer (F1, Online): ViceX goes idle when a session starts, until you restart the game. It doesn't hide: its files are still in `mods`, so a VI:MP server that refuses other mods can still turn you away. Run `install.bat /remove` before you play there, and `install.bat` again for story mode.
 
 ### Instalar (español)
 

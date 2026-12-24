@@ -36,6 +36,7 @@
 
 #include "gta6/GameDirect.h"
 #include "gta6/GameMemory.h"
+#include "gta6/SceneFile.h"
 #include "gta6/ViceHookBridge.h"
 
 namespace vicex::gta6 {
@@ -599,7 +600,7 @@ public:
     // What stays on while asked each frame. Nothing runs when none is on.
     enum class Toy : int {
         Telekinesis, FreezeGun, GravityGun, KnockoutGun, VehicleGun, SuperPunch, Ignition, FireTrail,
-        ChainExplosions, Meteors, Tornado, BlackHole, Earthquake, AntiGravity, Zombies, CarRain, FreeCamera, Count
+        ChainExplosions, Meteors, Tornado, BlackHole, Earthquake, AntiGravity, Zombies, CarRain, FreeCamera, Riot, Count
     };
     static constexpr int kToyCount = static_cast<int>(Toy::Count);
     void KeepToy(Toy toy) {
@@ -609,6 +610,11 @@ public:
     }
     void StopToys() {
         for (auto& at : toyAt_) at = 0;
+    }
+    // Riot: people on foot fight each other, and you too when asked.
+    void KeepRiot(bool onYou) {
+        riotOnYou_ = onYou;
+        KeepToy(Toy::Riot);
     }
     // What Free camera moves by: as Fly's, but nobody is moved (metres a second).
     void FreeCamera(float forward, float right, float up, bool fast, float speed);
@@ -641,6 +647,9 @@ public:
         ObjectsNear,    // the objects around you, nearest first
         ObjectPickNear, // word: its place in that list
         ObjectRead,     // the picked object's model, to keep
+        SceneRead,      // the objects ViceX put, to keep
+        SceneLoad,      // sceneWant_, one after another
+        SceneClear,     // the objects ViceX put, away
         Names,          // every item's, weapon's and piece of clothing's name, for the search
     };
     enum class PersonAct : int {
@@ -648,7 +657,7 @@ public:
         Unhurtable, Copy, PlayAs, Delete, Count
     };
     enum class ObjectAct : int {
-        Bring, Up, Down, Left, Right, Freeze, LetMove, Throw, Copy, AttachToCar, AttachToLast, Detach, Delete, Count
+        Bring, Up, Down, Away, Closer, ToLeft, ToRight, Left, Right, Freeze, LetMove, Throw, Copy, AttachToCar, AttachToLast, Detach, Delete, Count
     };
     // Who an Animation is for (its second word).
     enum : std::uint32_t { kAnimateYou = 0, kAnimatePicked, kAnimateEveryone };
@@ -668,12 +677,31 @@ public:
         std::vector<std::uint32_t> slots, fitted;  // PartsRead: each slot, and the part in it (0: none)
                                                    // LoadoutRead: slots has each weapon part as weapon, slot, part
         float at[3] = {};                          // CameraRead
+        Scene scene;                               // SceneRead
     };
     bool TakeAnswer(Answer& out);
     // A vehicle of `model` with these parts (Saved vehicles).
     void BuildCar(std::uint64_t model, const std::vector<std::uint32_t>& parts, bool inside);
     // `parts`: each weapon's parts as weapon, slot, part (Saved weapons).
     void GiveLoadout(const std::vector<std::uint32_t>& weapons, const std::vector<std::uint32_t>& parts = {});
+
+    // ---------- GameActionsScenes.cpp ----------
+    // What's going on around the player, looked at four times a second while
+    // it's asked for.
+    struct Surroundings {
+        bool known = false, inVehicle = false, onRoof = false, dead = false;
+        float health = -1.0f;  // 0 to 1
+    };
+    void WatchMoment() { momentAt_ = GetTickCount64(); }
+    Surroundings LastMoment();
+    bool CanScenes() const;
+    void LoadScene(const Scene& scene);
+    // Metres and degrees one press moves or turns the picked object.
+    void SetObjectSteps(float metres, float degrees) {
+        objectStep_ = metres;
+        objectTurn_ = degrees;
+    }
+    int SpawnsFound() const { return spawnsFound_.load(); }  // vehicles spawned that came, so far
 
     // ---------- GameActionsMore.cpp, GameWeaponParts.cpp, GameTraining.cpp ----------
     // The brakes of the vehicle you drive: `times` as strong (0: the game's,
@@ -682,6 +710,25 @@ public:
         brakeTimes_ = times;
         brakeHeld_ = held;
     }
+    // Cruise control and the speed limiter (m/s, 0: none), of the vehicle you
+    // drive, and whether its accelerator or its brake is held.
+    void SetCruise(bool on, float limit, bool gas, bool brake) {
+        cruiseOn_ = on;
+        speedLimit_ = limit;
+        gasHeld_ = gas;
+        cruiseBrake_ = brake;
+    }
+    // Whether you're alive, looked at a few times a second while asked.
+    enum : int { kLifeUnknown = 0, kAlive, kDead };
+    void WatchLife() { lifeAt_ = GetTickCount64(); }
+    int Life() const { return Recent(lifeAt_) ? life_.load() : kLifeUnknown; }
+    // Back to where you fell, asked each frame while on.
+    void KeepReturn() { returnAt_ = GetTickCount64(); }
+    // Whether you, or the vehicle you're in, are off the ground; asked while it matters.
+    void WatchAir() { airAt_ = GetTickCount64(); }
+    bool InAir() const { return Recent(airAt_) && inAir_.load(); }
+    bool CanLife() const { return Hooked() && HasNative(native::kIsPedDeadOrDying); }
+    bool CanAir() const { return Hooked() && HasNative(native::kIsEntityInAir); }
     // How the weapon in your hands spreads, in percent of its own: each
     // bullet, the most the crosshair opens, how much a shot opens it and how
     // fast it closes. All 100: the game's.
@@ -835,6 +882,17 @@ public:
     void Keep(int id, std::uint64_t hash, std::initializer_list<Arg> args, int every);
     void Keep(int id, std::uint64_t hash, const std::vector<Arg>& args, int every);
     void Stop(int id);
+    // What ViceX's work costs on the game's thread, in microseconds per update
+    // over the last second: all of it (-1: not known yet), a part of Work by
+    // its order there, and the calls kept under an id.
+    float UpdatesPerSecond() const { return updateRate_.load(std::memory_order_relaxed); }
+    float WorkMicros() const { return workMicros_.load(std::memory_order_relaxed); }
+    float PartMicros(int part) const {
+        return part >= 0 && part < kWorkParts ? partMicros_[part].load(std::memory_order_relaxed) : 0.0f;
+    }
+    float HeldMicros(int id) const {
+        return id >= 0 && id < kHeldIds ? heldMicros_[id].load(std::memory_order_relaxed) : 0.0f;
+    }
     bool Kept(int id);
     // Logs the player's ped, its reference and the vehicle's (porting).
     void Info();
@@ -1129,7 +1187,7 @@ private:
     void ScriptWork();
     // What a script thread makes: a person like you, like the nearest, a bodyguard, someone to
     // play as, someone of a model, an object of a model.
-    enum Make : int { kMakeLikeYou = 0, kMakeLikeNearest, kMakeGuard, kMakePlay, kMakeModel, kMakeObject };
+    enum Make : int { kMakeLikeYou = 0, kMakeLikeNearest, kMakeGuard, kMakePlay, kMakeModel, kMakeObject, kMakeScene };
     void AskScript(int what, std::uint64_t model, std::uint32_t weapon = 0);
     // False when this script thread's program has no task type for it: ask again in another.
     bool DoPerson(int what, std::uint64_t model, std::uint32_t weapon);
@@ -1204,6 +1262,13 @@ private:
     // What ViceX's work on the game's thread costs each update, by part,
     // logged once a minute (the developer's rule: the menu must not cost frames).
     static constexpr int kWorkParts = 40;
+    static constexpr int kHeldIds = 64;
+    // The same over the last second, for the menu: written by the game's thread, read by ViceX's.
+    long long partSecond_[kWorkParts] = {}, heldSecond_[kHeldIds] = {}, workSecond_ = 0, secondUpdates_ = 0;
+    unsigned long long secondAt_ = 0;
+    std::atomic<float> partMicros_[kWorkParts] = {}, heldMicros_[kHeldIds] = {};
+    std::atomic<float> workMicros_{-1.0f}, updateRate_{0.0f};
+    void PublishWork(unsigned long long nowMs);
     long long partTotal_[kWorkParts] = {}, partWorst_[kWorkParts] = {};
     long long workTotal_ = 0, workWorst_ = 0, workUpdates_ = 0;
     unsigned long long workMinuteAt_ = 0;
@@ -1502,6 +1567,12 @@ private:
         unsigned long long due = 0;
     };
     std::vector<Thing> frozen_, floating_, zombies_, blasts_;  // blasts_: vehicles to blow up at `due`
+    struct Rioter {
+        std::uint64_t ref[2] = {}, target[2] = {};
+        unsigned long long due = 0;  // not told again before
+    };
+    std::vector<Rioter> rioters_;
+    std::atomic<bool> riotOnYou_{false};
     std::vector<std::uint64_t> burned_, wrecks_;               // by the reference's id
     struct Held {
         bool on = false, vehicle = false;
@@ -1579,6 +1650,7 @@ private:
     void ToyAntiGravity(Refs& refs, const float me[3]);
     void ToyZombies(Refs& refs, const float me[3], unsigned long long frame);
     void ToyCarRain(Refs& refs, const float me[3]);
+    void ToyRiot(Refs& refs, const float me[3], unsigned long long frame);
     void StepSlam(unsigned long long frame);
     void StepBody(unsigned long long frame);
     void StepFitting(unsigned long long frame);
@@ -1632,6 +1704,33 @@ private:
     std::atomic<bool> brakeHeld_{false};
     unsigned long long brakeAt_ = 0;
     void StepBrakes();
+    // The vehicle you drive, rolling on its wheels: how it moves, which way it
+    // faces and how fast it goes that way. False: not at the wheel, in the air or in water.
+    struct Rolling {
+        float v[3] = {}, f[3] = {}, speed = 0.0f;
+    };
+    bool ReadRolling(Refs& refs, Rolling& out);
+    std::atomic<bool> cruiseOn_{false}, gasHeld_{false}, cruiseBrake_{false};
+    std::atomic<float> speedLimit_{0.0f};
+    bool CruiseAsked() const { return cruiseOn_.load() || speedLimit_.load() > 0.0f; }
+    float cruiseSpeed_ = 0.0f;  // held once the accelerator is let go, 0: nothing to hold
+    std::uint64_t cruiseCar_ = 0;
+    unsigned long long cruiseAt_ = 0;
+    void StepCruise();
+    std::atomic<unsigned long long> lifeAt_{0}, returnAt_{0}, airAt_{0};
+    std::atomic<int> life_{kLifeUnknown};
+    std::atomic<bool> inAir_{false};
+    unsigned long long nextLife_ = 0;
+    struct Fall {
+        bool waiting = false;               // you fell at `at`, and go back once you're up again
+        float at[3] = {};
+        unsigned long long when = 0, upSince = 0;
+    } fall_;
+    bool dead_ = false;
+    bool LifeDue(unsigned long long frame) const {
+        return Recent(airAt_) || ((Recent(lifeAt_) || Recent(returnAt_)) && frame >= nextLife_);
+    }
+    void StepLife(unsigned long long frame);
     std::array<std::atomic<int>, 4> accuracy_{100, 100, 100, 100};
     bool AccuracyChanged() const {
         return std::any_of(accuracy_.begin(), accuracy_.end(), [](const auto& a) { return a.load() != 100; });
@@ -1668,6 +1767,39 @@ private:
     } naming_;
     void StartNames();
     void StepNames();
+
+    // ---------- GameActionsScenes.cpp ----------
+    std::atomic<unsigned long long> momentAt_{0};
+    unsigned long long nextMoment_ = 0;
+    Surroundings moment_;  // under lock_
+    std::atomic<int> spawnsFound_{0};
+    std::atomic<float> objectStep_{0.5f}, objectTurn_{15.0f};
+    struct PutObject {
+        std::uint64_t ref[2] = {};
+        bool still = false;
+    };
+    std::vector<PutObject> put_;  // the objects ViceX made, oldest first
+    std::vector<SceneObject> sceneWant_;  // under lock_
+    std::atomic<bool> sceneOn_{false};
+    struct SceneWork {
+        std::vector<SceneObject> want;
+        std::size_t at = 0, made = 0;
+        bool asked = false;
+        unsigned long long askedAt = 0;
+    } sceneWork_;
+    void StepMoment(unsigned long long frame);
+    void RememberObject(const std::uint64_t ref[2], bool still);
+    void ForgetObject(const std::uint64_t ref[2]);
+    PutObject* ObjectPut(const std::uint64_t ref[2]);  // nullptr: not one of ViceX's
+    void PlaceObject(const std::uint64_t ref[2], const float at[3]);
+    void NudgeObject(ObjectAct act);
+    bool DeleteObject(const std::uint64_t ref[2]);
+    void DoSceneRead();
+    void DoSceneClear();
+    void DoSceneLoad();
+    void StepScenes();
+    void SceneObjectMade(const std::uint64_t ref[2]);
+    bool ScenePlace(float at[3]) const;  // where the object being made goes
 
     // ---------- GameWeaponParts.cpp ----------
     struct ItemRecord {

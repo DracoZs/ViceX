@@ -19,6 +19,7 @@
 #include <atomic>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -33,14 +34,17 @@
 #include "gta6/GameActions.h"
 #include "gta6/GamePlayer.h"
 #include "gta6/Overlay.h"
+#include "gta6/Challenges.h"
 #include "gta6/SavedLists.h"
+#include "gta6/CrashReport.h"
+#include "gta6/SaveGuard.h"
 
 namespace vicex::gta6 {
 
 // A piece the game has no name for: its kind or number, and its item.
 std::string PieceLabel(const std::string& head, std::uint32_t item);
 
-class Gta6Game final : public IGame {
+class Gta6Game : public IGame {
 public:
     // dataFolder: vicex\ in darner's mods folder (images, settings, log).
     // stop: set when the core is being unloaded, to end a text prompt early.
@@ -70,6 +74,12 @@ public:
     // game: every option counts as supported, so the whole menu is built.
     void ListEverything() { listEverything_ = true; }
     float GameFps() override;
+    // What the menu says beside an option: that it stays in the save, and what it costs while on.
+    std::string OptionNote(const std::string& key, bool on) override;
+    // Once, before the menu is built: what the last game left behind (Gta6GameTrust.cpp).
+    void BeginTrust(bool endedEarly);
+    // How long ViceX's own thread worked on a frame, for the Performance monitor.
+    void NoteOwnFrame(float ms) { ownFrameMs_ += (ms - ownFrameMs_) * 0.05f; }
 
     void BeginFrame() override;
     bool InPlay() override { return inPlay_; }
@@ -179,6 +189,14 @@ public:
     bool TeleportForward(float meters) override;
     bool PlayerPosition(Vec3& position) override;
     bool TeleportTo(const Vec3& position) override;
+    Moment Now() override;
+    bool KeepsInSave(const std::string& key) override;
+    std::vector<std::pair<std::string, std::string>> ReadAddOns() override;
+    bool WriteAddOnFile(const std::string& name, const std::string& text) override;
+    bool CopyText(const std::string& text) override;
+    bool PasteText(std::string& text) override;
+    bool HasPicture(const std::string& name) override;
+    bool DrawPicture(const std::string& name, float x, float y, float width, float height, float alpha) override;
     void RememberSpot();
     Vec3 undoSpot_{};
     bool haveUndo_ = false;
@@ -210,6 +228,7 @@ private:
         std::vector<GameActions::Arg> args;
         std::uint64_t offHash = 0;
         std::vector<GameActions::Arg> off;
+        std::string by;  // the option it's for, to tell what that one costs
     };
     std::array<Held, 64> held_{};
     // Proofs (bullet, fire...): one native takes them all, as bits; when each
@@ -273,6 +292,63 @@ private:
     int wardrobeKind_ = 0;
     std::vector<GameActions::NamedPiece> wardrobePieces_, wardrobeWorn_;
     std::vector<std::pair<std::string, std::vector<std::string>>> changedChoices_;
+    // ---------- Gta6GameTrust.cpp: copies of the saves, what each option costs, the last crash ----------
+    static void AddTrustPages(std::vector<GamePage>& pages);
+    static void AddTrustOptions(std::vector<GameOption>& options);
+    bool SupportsTrust(const std::string& key, bool& known);
+    bool UseTrust(const std::string& key, int value, std::string& notice);
+    void StepTrust();
+    void TraceTrust(const std::string& what);
+    bool InUse(const std::string& key) const;
+    float CostOf(const std::string& key) const;  // microseconds a frame, -1 when that isn't known
+    float FpsLost(float micros);
+    std::vector<std::pair<std::string, float>> Dearest() const;
+    std::string CostSummary();
+    std::string CrashDetail(const crash::Report& last) const;
+    std::string CopyCrashReport();
+    crash::Keeper keeper_;
+    std::string crashNotice_, crashReport_, crashTell_;
+    unsigned long long trustAt_ = 0;
+    long long playedSeconds_ = 0, openSeconds_ = 0;
+    int overFor_ = 0;
+    bool guardOn_ = false;
+    float ownFrameMs_ = 0.0f;
+    std::set<std::string> toldDear_;
+    saves::Guard guard_;
+    // ---------- Gta6GameKits.cpp: scenes, add-on files, what's going on, pictures ----------
+    static void AddKitPages(std::vector<GamePage>& pages);
+    static void AddKitOptions(std::vector<GameOption>& options);
+    bool SupportsKits(const std::string& key, bool& known);
+    bool UseKits(const std::string& key, int value, std::string& notice);
+    void KeepSteps(int step, int turn);
+    void ReadScenes();
+    void ShowScenes();
+    void KeepScene(const Scene& scene);
+    std::vector<Scene> scenes_;
+    int savingScene_ = -1;
+    std::string PictureFile(const std::string& name) const;
+    void ReadPictures();
+    void TakePicture(const std::string& name, unsigned long long inMs);
+    void ForgetPicture(const std::string& file);
+    void PictureOfPlace(const char* what, std::size_t place);
+    void VehicleAsked(const std::string& modelId);
+    void StepPictures();
+    struct PictureSlot {
+        std::string file;
+        int image = -1;
+        unsigned long long used = 0;
+        bool bad = false;
+    };
+    std::vector<PictureSlot> slots_;
+    std::set<std::string> pictureFiles_;  // in vicex\pictures, without the ending
+    std::string askedPicture_, askedPictureFile_, lastSpawn_;
+    int picturesMode_ = 0;  // Pictures > Take pictures
+    struct Shot {
+        std::string file;
+        unsigned long long at = 0, until = 0;
+        int afterSpawn = 0, hidden = 0;
+    } shot_;  // the picture to take next
+    bool hidden_ = false, toldDark_ = false;
     // ---------- Gta6GameExtras.cpp: the sandbox, one person, objects, items... ----------
     static void AddExtraPages(std::vector<GamePage>& pages);
     static void AddExtraOptions(std::vector<GameOption>& options);
@@ -288,6 +364,40 @@ private:
     void KeepMore();       // brake power, the spawn limit and the spread picks
     void DrawEspArrows();
     static bool BrakeHeld();
+    static void PedalsHeld(bool& gas, bool& brake);  // for cruise control; the handbrake counts as the brake
+    // ---------- Gta6GameFun.cpp: chaos mode, challenges, drive timers, names ----------
+    static void AddFunPages(std::vector<GamePage>& pages);
+    static void AddFunOptions(std::vector<GameOption>& options);
+    bool SupportsFun(const std::string& key, bool& known);
+    bool SetFun(const std::string& key, bool on);  // false: not one of its options
+    bool UseFun(const std::string& key, int value, std::string& notice);
+    void StepFun();
+    void DrawFun();
+    void KeepRunIndoors(bool on);
+    bool StartSurprise();  // false: none can come now
+    void KeepSurprise();
+    void EndSurprise();
+    void HoldTimeScale(float scale);
+    bool TimeScaleYours() const { return timeScaleAt_ != 0 && GetTickCount64() - timeScaleAt_ < 250; }
+    unsigned long long timeScaleAt_ = 0;  // when the menu last asked for a game speed
+    ChaosClock chaos_;
+    int surprise_ = -1, lastSurprise_ = -1;  // the one going on, and the last that came
+    double surpriseLeft_ = 0.0, funAt_ = 0.0;
+    Survival survival_;
+    DragTimer drag_;
+    JumpMeter jump_;
+    bool jumpBest_ = false;
+    double jumpShown_ = 0.0, dragBest_ = 0.0, recordsUntil_ = 0.0, forgetArmedAt_ = -10.0;  // on screen until
+    Records records_;  // records.txt, read when first needed
+    bool recordsRead_ = false;
+    void ReadMyRecords();
+    bool Record(const char* name, double value, bool lowerWins);  // true: a new record, kept
+    double Best(const char* name);                                // 0: none yet
+    PlaceNames placeNames_;  // names.txt
+    std::string PlaceName(const char* what, std::size_t place) const;
+    void SetPlaceName(const char* what, std::size_t place, const std::string& name);
+    std::string NamePlace(const char* what, int pick, const std::vector<SavedSet>& sets);
+    bool WriteText(const char* name, const std::string& text);
     enum : int { kFoundPlace, kFoundClothes, kFoundItem, kFoundWeapon };  // Found::kind
     void KeepRiotOnYou();
     static void ReadFlyKeys(float& forward, float& right, float& up, bool& fast);

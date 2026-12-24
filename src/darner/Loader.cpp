@@ -9,6 +9,8 @@
 // the C runtime is linked in statically and wants to hear about threads.)
 #include <windows.h>
 
+#include <tlhelp32.h>
+
 #include <ctime>
 #include <string>
 
@@ -21,6 +23,7 @@ using namespace vicex::darner;
 
 constexpr DWORD kWatchEveryMs = 500;
 constexpr DWORD kOnlineWatchMs = 180000;  // how long VI:MP's client may still arrive after ViceX
+constexpr DWORD kSessionWatchMs = 2000;   // how often to look for a co-op session, which can start at any time
 
 std::wstring g_modsFolder;  // the folder vicex.dll is in, with no trailing slash
 std::wstring g_logPath;
@@ -182,6 +185,30 @@ void Stop(LoadedCore& loaded) {
     Log("core stopped and unloaded");
 }
 
+// Whether this VI:MP client (vimp.asi) knows how to stay offline. Since 0.3.5 it
+// stays in mods after a VI:MP game, so a story game opened from the host's own
+// launcher loads it too: with no VIMP_SERVER it opens no connection, and joining
+// a server restarts the game with VIMP_SERVER set (its client/lobby.h). Older
+// clients read a server from vimp.ini, so they may be online without it. The
+// line that offline mode writes to its log is what tells the two apart; a
+// client without it counts as online.
+bool HasOfflineMode(const std::wstring& client) {
+    constexpr char kMark[] = "lobby: no server given";
+    const HANDLE file = CreateFileW(client.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                    OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    std::string window, block(1 << 16, '\0');
+    bool found = false;
+    for (DWORD got = 0; !found && ReadFile(file, block.data(), static_cast<DWORD>(block.size()), &got, nullptr) && got > 0;) {
+        // The end of the last block stays, so a mark across two blocks is seen.
+        if (window.size() > sizeof(kMark)) window.erase(0, window.size() - sizeof(kMark));
+        window.append(block, 0, got);
+        found = window.find(kMark) != std::string::npos;
+    }
+    CloseHandle(file);
+    return found;
+}
+
 // ViceX is for story mode. VI:MP (vimp.app), a multiplayer for GTA VI, puts its
 // client in the same mods folder, so the host loads both: ViceX stays idle in
 // its games. Its launcher sets VIMP_* variables for the game it starts, and the
@@ -191,11 +218,95 @@ std::string VimpGame() {
     for (const wchar_t* name : {L"VIMP_SERVER", L"VIMP_FREEROAM"}) {
         if (GetEnvironmentVariableW(name, nullptr, 0) > 1) return "VI:MP started this game";
     }
-    return GetModuleHandleW(L"vimp.asi") != nullptr ? "VI:MP's client (vimp.asi) is loaded in this game" : "";
+    const HMODULE client = GetModuleHandleW(L"vimp.asi");
+    if (client == nullptr) return {};
+    static const bool offline = [client] {  // read once: a loaded client can't be replaced
+        const bool can = HasOfflineMode(ModulePath(client));
+        if (can) Log("VI:MP's client (vimp.asi) is loaded, offline: this is a story game, so ViceX runs");
+        return can;
+    }();
+    return offline ? "" : "an old VI:MP client (vimp.asi, before 0.3.5) is loaded in this game";
 }
+
+// A co-op session inside the game itself: darner's F1 > Online, which hosts and joins with Menyoo DX12's co-op, and
+// that co-op in a Menyoo of the player's own. Both are found by what they show: darner writes each session to this
+// process's log, beside the mods folder, and a session with a room code keeps a thread with a name of its own.
+class SessionWatch {
+public:
+    std::string Look() {
+        if (InDarnersLog()) return "darner's multiplayer (F1 > Online) is on";
+        if (ThreadNamed(L"menyoo-coop-keepalive")) return "a co-op session (Menyoo) is on in this game";
+        return {};
+    }
+
+private:
+    // <darner's folder>\logs\darner-play-<date>-<time>-<process id>.log, read from where the last look ended.
+    bool InDarnersLog() {
+        constexpr const char* kMarks[] = {"multiplayer attached", "[COOP] Direct P2P", "[COOP] Connected to"};
+        constexpr std::size_t kKeep = 64;  // more than the longest mark, so one cut in two is seen
+        if (log_.empty()) {
+            const std::wstring logs = Parent(g_modsFolder) + L"\\logs\\";
+            WIN32_FIND_DATAW found{};
+            const HANDLE search = FindFirstFileW(
+                (logs + L"darner-play-*-" + std::to_wstring(GetCurrentProcessId()) + L".log").c_str(), &found);
+            if (search == INVALID_HANDLE_VALUE) return false;
+            FindClose(search);
+            log_ = logs + found.cFileName;
+        }
+        const HANDLE file = CreateFileW(log_.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                        nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return false;
+        bool on = false;
+        LARGE_INTEGER at{};
+        at.QuadPart = read_;
+        if (SetFilePointerEx(file, at, nullptr, FILE_BEGIN)) {
+            std::string block(1 << 16, '\0');
+            for (DWORD got = 0; !on && ReadFile(file, block.data(), static_cast<DWORD>(block.size()), &got, nullptr) && got > 0;) {
+                read_ += got;
+                tail_.append(block, 0, got);
+                for (const char* mark : kMarks) on = on || tail_.find(mark) != std::string::npos;
+                if (tail_.size() > kKeep) tail_.erase(0, tail_.size() - kKeep);
+            }
+        }
+        CloseHandle(file);
+        return on;
+    }
+
+    static bool ThreadNamed(const wchar_t* name) {
+        // Windows 10 1607 and later; looked up, so an older one still loads ViceX.
+        using GetName = HRESULT(WINAPI*)(HANDLE, PWSTR*);
+        static const auto getName =
+            reinterpret_cast<GetName>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetThreadDescription"));
+        if (getName == nullptr) return false;
+        const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (all == INVALID_HANDLE_VALUE) return false;
+        bool found = false;
+        THREADENTRY32 entry{};
+        entry.dwSize = sizeof(entry);
+        for (BOOL more = Thread32First(all, &entry); more && !found; more = Thread32Next(all, &entry)) {
+            if (entry.th32OwnerProcessID != GetCurrentProcessId()) continue;
+            const HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ThreadID);
+            if (thread == nullptr) continue;
+            PWSTR text = nullptr;
+            if (SUCCEEDED(getName(thread, &text)) && text != nullptr) {
+                found = std::wstring(text) == name;
+                LocalFree(text);
+            }
+            CloseHandle(thread);
+        }
+        CloseHandle(all);
+        return found;
+    }
+
+    std::wstring log_;
+    long long read_ = 0;
+    std::string tail_;
+};
 
 constexpr const char* kIdle = ": ViceX is for story mode only and stays idle here. Run install.bat /remove before you "
                               "play VI:MP if its servers refuse other mods";
+constexpr const char* kSessionIdle = ": ViceX is for story mode only, so it turned everything off and stays idle until "
+                                     "you close the game and start it again";
 
 DWORD WINAPI LoaderMain(LPVOID) {
     const std::wstring folder = g_modsFolder + L"\\" + kFolder;
@@ -225,6 +336,12 @@ DWORD WINAPI LoaderMain(LPVOID) {
         return 0;
     }
 
+    SessionWatch sessions;
+    if (const std::string session = sessions.Look(); !session.empty()) {
+        Log(session + kSessionIdle);
+        return 0;
+    }
+
     int generation = 1;
     LoadedCore loaded;
     Stamp running;
@@ -235,12 +352,23 @@ DWORD WINAPI LoaderMain(LPVOID) {
     const bool dev = Exists(folder + L"\\" + kDevMarker);
     if (dev) Log("vicex.dev: watching vicex_core.dll for new builds");
     Stamp seen = running;
-    for (DWORD waited = 0; dev || waited < kOnlineWatchMs; waited += kWatchEveryMs) {
-        Sleep(kWatchEveryMs);
+    DWORD sinceLook = 0;
+    for (ULONGLONG waited = 0;;) {
+        const DWORD step = dev || waited < kOnlineWatchMs ? kWatchEveryMs : kSessionWatchMs;
+        Sleep(step);
+        waited += step;
         if (const std::string vimp = VimpGame(); !vimp.empty()) {
             Log(vimp + kIdle);
             Stop(loaded);
             return 0;
+        }
+        if ((sinceLook += step) >= kSessionWatchMs) {
+            sinceLook = 0;
+            if (const std::string session = sessions.Look(); !session.empty()) {
+                Log(session + kSessionIdle);
+                Stop(loaded);
+                return 0;
+            }
         }
         if (!dev) continue;
         Stamp now;
@@ -255,7 +383,6 @@ DWORD WINAPI LoaderMain(LPVOID) {
         running = now;
         Start(core, generation, loaded);
     }
-    return 0;
 }
 
 }  // namespace

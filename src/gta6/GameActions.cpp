@@ -1467,7 +1467,8 @@ void GameActions::OnUpdate(void* a, void* b, void* c, void* d) {
                 (keepWanted_.load() >= 0 && frame % kWantedEvery == 0) ||
                 (god_.load() && frame >= godAt_.load() + kGodEvery) || Recent(watchAt_) || Recent(forceAt_) ||
                 Recent(shotAt_[0]) || Recent(shotAt_[1]) || Recent(shotAt_[2]) || Recent(vitalsAt_) ||
-                Recent(vitalsWatchAt_) || Recent(hornAt_) || Recent(arrestAt_) || Recent(airJumpAt_) || EachFrame(frame);
+                Recent(vitalsWatchAt_) || Recent(hornAt_) || Recent(arrestAt_) || Recent(airJumpAt_) || (Recent(momentAt_) && frame >= nextMoment_) ||
+                sceneOn_.load() || EachFrame(frame);
         for (int h = 0; h < kHoldCount && !waits; ++h) waits = holdOn_[h] || Recent(holdAt_[h]);
         if (!waits && keptCount_.load() > 0) {
             AcquireSRWLockShared(&lock_);
@@ -1855,6 +1856,7 @@ void GameActions::LookForSpawned(unsigned long long frame) {
     }
     spawned_[0] = found[0];
     spawned_[1] = found[1];
+    ++spawnsFound_;
     if (std::none_of(spawnedAll_.begin(), spawnedAll_.end(), [&](const auto& r) { return r[0] == found[0] && r[1] == found[1]; })) {
         spawnedAll_.push_back({found[0], found[1]});
         if (spawnedAll_.size() > 32) spawnedAll_.erase(spawnedAll_.begin());
@@ -3671,7 +3673,7 @@ void GameActions::ScriptWork() {
             again.push_back(next);
         } else {
             Note(r.number == kMakeGuard    ? "Bodyguard: no script thread of the game could make people"
-                 : r.number == kMakeObject ? "Object: the game couldn't make one now"
+                 : r.number == kMakeObject || r.number == kMakeScene ? "Object: the game couldn't make one now"
                  : r.number == kMakePlay || r.number == kMakeModel ? "Person: nobody came, try again somewhere else"
                                            : "Spawn person: no script thread of the game could make people");
         }
@@ -3699,7 +3701,7 @@ std::vector<std::uintptr_t> GameActions::PeopleOf(std::uint64_t key) {
 
 bool GameActions::DoPerson(int what, std::uint64_t model, std::uint32_t weapon) {
     if (!CanSpawnPeople()) return true;
-    const bool likeNearest = what == kMakeLikeNearest, guard = what == kMakeGuard, object = what == kMakeObject;
+    const bool likeNearest = what == kMakeLikeNearest, guard = what == kMakeGuard, object = what == kMakeObject || what == kMakeScene;
     if (what >= kMakePlay) {
         // A model asked by name: only one the game has (IS_MODEL_VALID, IS_MODEL_A_PED).
         constexpr std::uint64_t kModelValid = 0xF848F103C6D37271, kModelIsPerson = 0x292E82253C0F6216;
@@ -3735,6 +3737,11 @@ bool GameActions::DoPerson(int what, std::uint64_t model, std::uint32_t weapon) 
     const std::uint64_t ahead[4] = {refs.me[0], refs.me[1], PackXy(0.0f, 3.0f), FloatBits(0.0f)};
     std::uint64_t at[4] = {};
     if (!Native(native::kGetOffsetInWorldCoords, ahead, 4, at)) return Note("Spawn person: no place in front of you"), true;
+    if (float to[3] = {}; what == kMakeScene) {
+        if (!ScenePlace(to)) return true;
+        at[0] = PackXy(to[0], to[1]);
+        at[1] = FloatBits(to[2]);
+    }
     std::uint64_t heading[4] = {};
     float facing = 180.0f;
     if (Native(native::kGetEntityHeading, refs.me, 2, heading)) facing += AsFloat(heading[0]);
@@ -3789,12 +3796,17 @@ void GameActions::StepPerson(unsigned long long frame) {
         }
         return;
     }
+    if (person_.made && person_.what == kMakeScene) {
+        personWatch_ = false;
+        return SceneObjectMade(person_.ref);
+    }
     if (person_.made && (person_.what == kMakeObject || person_.what == kMakePlay)) {
         // Known by the task's reference: an object to move, or someone to play as.
         personWatch_ = false;
         if (person_.what == kMakeObject) {
             object_[0] = person_.ref[0];
             object_[1] = person_.ref[1];
+            RememberObject(object_, false);
             return Note("Object: made, and picked to move");
         }
         return AskBody(person_.ref, true);
@@ -4449,6 +4461,24 @@ void GameActions::ReportWork() {
     workTotal_ = workWorst_ = workUpdates_ = 0;
 }
 
+void GameActions::PublishWork(unsigned long long nowMs) {
+    if (secondAt_ == 0) secondAt_ = nowMs;
+    if (nowMs - secondAt_ < 1000 || secondUpdates_ == 0) return;
+    updateRate_.store(static_cast<float>(secondUpdates_) * 1000.0f / static_cast<float>(nowMs - secondAt_), std::memory_order_relaxed);
+    secondAt_ = nowMs;
+    LARGE_INTEGER rate{};
+    QueryPerformanceFrequency(&rate);
+    const auto each = [&](long long ticks) {
+        return static_cast<float>(static_cast<double>(ticks) * 1e6 / static_cast<double>(rate.QuadPart) / static_cast<double>(secondUpdates_));
+    };
+    for (int i = 0; i < kWorkParts; ++i) partMicros_[i].store(each(partSecond_[i]), std::memory_order_relaxed);
+    for (int i = 0; i < kHeldIds; ++i) heldMicros_[i].store(each(heldSecond_[i]), std::memory_order_relaxed);
+    workMicros_.store(each(workSecond_), std::memory_order_relaxed);
+    std::fill(std::begin(partSecond_), std::end(partSecond_), 0);
+    std::fill(std::begin(heldSecond_), std::end(heldSecond_), 0);
+    workSecond_ = secondUpdates_ = 0;
+}
+
 // Whether a scene has the camera (D-004). The game has no "cutscene playing"
 // native that anyone has found, but IS_GAMEPLAY_CAM_RENDERING compares the view
 // on screen with the one you play with (read in 1.0.2.1's code: two pointers),
@@ -4479,6 +4509,7 @@ void GameActions::Work() {
         const long long now = Ticks();
         if (part < kWorkParts) {
             partTotal_[part] += now - mark;
+            partSecond_[part] += now - mark;
             partWorst_[part] = std::max(partWorst_[part], now - mark);
         }
         ++part;
@@ -4497,17 +4528,25 @@ void GameActions::Work() {
     const unsigned long long frame = frames_.load();
     if (keptCount_.load() > 0) {
         std::array<NativeCall, 64> due{};
+        std::array<int, 64> dueIds{};
         int dueCount = 0;
         AcquireSRWLockExclusive(&lock_);
         for (auto& k : kept_) {
             if (k.id != 0 && frame >= k.last + static_cast<unsigned>(k.every)) {
                 k.last = frame;
+                dueIds[dueCount] = k.id;
                 due[dueCount++] = k.call;
             }
         }
         ReleaseSRWLockExclusive(&lock_);
         Refs refs;
-        for (int i = 0; i < dueCount; ++i) RunCall(due[i], refs);
+        long long from = dueCount > 0 ? Ticks() : 0;
+        for (int i = 0; i < dueCount; ++i) {
+            RunCall(due[i], refs);
+            const long long now = Ticks();
+            if (dueIds[i] > 0 && dueIds[i] < kHeldIds) heldSecond_[dueIds[i]] += now - from;
+            from = now;
+        }
     }
     lap();
     if (!told_.exchange(true)) Note("Game actions: ViceX's first work ran on the game's thread");
@@ -4543,6 +4582,8 @@ void GameActions::Work() {
     lap();
     StepGrip();
     StepBrakes();
+    StepCruise();
+    StepLife(frame);
     lap();
     StepView(frame);
     lap();
@@ -4582,6 +4623,8 @@ void GameActions::Work() {
     StepToys(frame);
     lap();
     StepExtras(frame);
+    StepScenes();
+    StepMoment(frame);
     lap();
     if (frame >= waypointAt_ + kWaypointEvery) {
         waypointAt_ = frame;
@@ -4618,7 +4661,10 @@ void GameActions::Work() {
     workTotal_ += took;
     workWorst_ = std::max(workWorst_, took);
     ++workUpdates_;
+    workSecond_ += took;
+    ++secondUpdates_;
     const unsigned long long nowMs = GetTickCount64();
+    PublishWork(nowMs);
     if (workMinuteAt_ == 0) workMinuteAt_ = nowMs;
     if (nowMs - workMinuteAt_ >= 60000) {
         workMinuteAt_ = nowMs;

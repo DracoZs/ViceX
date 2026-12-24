@@ -17,6 +17,9 @@ Later:
 - update.bat checks for a newer ViceX and installs it when you say yes.
 - install.bat /restore puts back the version an install replaced (saved in the ViceX-backup folder).
 - install.bat /remove takes ViceX out (into ViceX-backup, options included).
+- restore-save.bat puts back a copy of your saves. ViceX copies them when the game starts and before an
+  option that changes them (Tools > Save copies). Close the game, open it and pick a copy; the saves you have
+  at that moment are copied first. It's also in mods\vicex.
 Your options (vicex\settings.ini) stay through every install and update.
 
 If Windows warns about install.bat ("Windows protected your PC"), choose More info, then Run anyway, or
@@ -35,8 +38,9 @@ To remove it, delete vicex.dll and the vicex folder from mods.
 
 Something wrong? ViceX writes what it found in mods\vicex\vicex.log. Ask on the ViceX community:
 https://fluxer.gg/h3nLqh5s
-Story mode only. Back up your saves first. The terms are in mods\vicex\TERMS.txt.
-In VI:MP (multiplayer) ViceX stays idle: no menu, no options. Its files are still in mods, so a server that
+After a crash, Tools > Copy crash report in the menu gives you what to paste there.
+Story mode only. The copies of your saves are in %LOCALAPPDATA%\ViceX\save-copies. The terms are in mods\vicex\TERMS.txt.
+In VI:MP and darner's multiplayer ViceX stays idle: no menu, no options. Its files are still in mods, so a server that
 refuses other mods can turn you away: run install.bat /remove before playing there, install.bat again after.
 
 
@@ -51,7 +55,8 @@ ViceX para GTA VI - instalar
 4. Abre el juego como siempre y pulsa F4 para el menu de ViceX.
 
 update.bat busca una version nueva y la instala si dices que si. "install.bat /restore" vuelve a la version
-anterior y "install.bat /remove" quita ViceX. Tus opciones (vicex\settings.ini) se conservan siempre.
-En VI:MP (multijugador) ViceX se queda apagado. Sus archivos siguen en mods, asi que un servidor que no admita
+anterior y "install.bat /remove" quita ViceX. "restore-save.bat" recupera una copia de tu partida: cierra el
+juego, abrelo y elige la copia (antes se copia la partida que tengas en ese momento). Tus opciones (vicex\settings.ini) se conservan siempre.
+En VI:MP y en el multijugador de darner ViceX se queda apagado. Sus archivos siguen en mods, asi que un servidor que no admita
 otros mods puede rechazarte: usa install.bat /remove antes de jugar alli.
 A mano: copia vicex.dll y la carpeta vicex de la carpeta mods de este zip a la carpeta mods de tu build.

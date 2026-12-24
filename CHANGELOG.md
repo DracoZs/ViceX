@@ -1,10 +1,64 @@
 # Changelog
 
-## After 2.0.0
+## ViceX 2.1.0
 
-- One repository: ViceX-Larp is now ViceX, for VODKA, larp and darner. The old addresses still work. ViceX-darner is archived.
-- Fixed: `install.bat` and `update.bat` stopped with "Get-FileHash is not recognized" when they were started from PowerShell 7. Nothing was installed or changed then; double-clicking them always worked.
+Your own ViceX, and a safer one: copies of your saves, the FPS each option costs, scenes, rules, add-ons, a quick wheel and twelve menu languages. 438 options in all, 383 in 2.0.0. It's 2.1.0 and not 2.0.1 because it adds options.
+
+### New: your saves, FPS and crashes
+
+- **Your saves are copied by themselves.** ViceX copies them when the game starts and before an option that changes them (money, levels, items, missions...), into `%LOCALAPPDATA%\ViceX\save-copies`. It keeps the last six and one a day for a week; the ones you make in **Tools > Save copies** are never deleted. Turn it off there if you don't want it.
+- **`restore-save.bat`** puts a copy back: close the game, open it and pick one. The saves you have at that moment are copied first. It's in the zip and in `mods\vicex`.
+- **"Stays in your save"** shows with the options known to stay there once the game saves. Others may stay too: only the ones that are known say so.
+- **What each option costs**, in FPS, beside it while it's on. **Tools > FPS cost** adds it all up and names the dearest ones, the Performance monitor shows it on screen, and ViceX tells you when an option costs too much. It's the most it can be: when your graphics card is the limit, you lose less.
+- **After a crash**, ViceX tells you where it was as far as the game build recorded it: the game, ViceX, another mod or the graphics driver, and the last option you used. **Tools > Last crash** and **Copy crash report**. The report stays on your PC until you paste it somewhere.
+- **On now** (main menu): every option that's on, with what it costs, and **Turn everything off**.
+- **Fix everything** (Player): heals you, clears your stars, and flips and repairs your vehicle. Press K on it to give it a key.
+
+### New: your own ViceX
+
+- **A key when you need it.** When your vehicle is on its roof, your health is low or the police are after you, a line at the bottom says so, and <kbd>F2</kbd> fixes it without the menu, while the line is on screen. Change the key in **Settings > Keys**, or turn the line off in **Display > Prompts**.
+- **Quick wheel.** Hold <kbd>F3</kbd> for your first eight favorites in a circle; let go to use one. Change the key, or pick gamepad buttons for it, in **Settings > Keys**.
+- **Keys with Ctrl, Shift or Alt**, and gamepad combinations, for any option (K on it). **Settings > Keys** lists every key ViceX uses, and Select takes one away from its option.
+- **Rules** (Tools): when this happens, do that. Eight of them, made in the menu, with ten things to wait for: in a vehicle, on foot, wanted, night, low health... The option can go back to how it was when it ends.
+- **Add-ons** (Tools): text files that set options you already have, with no code in them. Four come with ViceX. Make one from what's on, share it as text, and undo the last one. [How to make one](docs/ADDONS.md).
+- **Scenes** (World > Objects): keep the objects you put, up to 60 of them, in ten places and put them back later. Objects move by steps you choose, from 5 cm to 5 m and from 1 to 90 degrees.
+- **Pictures** of your own game, beside the menu: the vehicles you spawn, and the outfits, vehicles and scenes you save. ViceX takes them on your PC, in `mods\vicex\pictures`, and sends them nowhere. Turn them off in **Tools > Pictures**.
+- **Six more languages:** Portuguese (Brazil), Italian, Polish, Turkish, Japanese and Korean. No native speaker has checked them yet. To fix a line, edit its file in `mods\vicex\lang` and share it.
+
+### New: things to do
+
+- **Challenges** (World):
+  - **Chaos mode**: a surprise every 15 or 30 seconds, every minute or every 2 minutes, with a countdown on screen. There are 31 of them, made from ViceX's own options: car rain, zombies, a tornado, slow motion, two more stars, a vehicle for you, everyone dancing... How wild leaves out those that can hurt you. A surprise now brings one at once. It waits in cutscenes and while loading, and it's never on when the game starts.
+  - **Survive the police**: five stars and a clock until you lose them or die.
+  - **Your records**: your longest time, best runs and best jumps, kept in `vicex\records.txt`.
+- **Vehicles:**
+  - **Drag timer**: 0-100, 0-200, 400 m, top speed and braking from 100, timed at each standing start.
+  - **Jump meter**: air time, length and height of each jump.
+  - **Cruise control**: let go of the accelerator and the vehicle keeps its speed until you brake.
+  - **Speed limiter**, from 50 to 200 km/h.
+  - **Random vehicle** in the Spawner.
+- **Player:** Run indoors, and Back to where you fell (after you die outside a mission).
+- **World:** Slow while the menu is open.
+- **Names of your own** for saved vehicles, outfits, loadouts and locations. There are ten locations now, five before.
+
+### Changed
+
+- Korean text breaks between words, and no Japanese line starts with a full stop.
+- Your language is kept by its name, so adding a language file doesn't change it.
+- `vicex.log` says when the menu opens and closes, and when another window is in front of the game (ViceX listens to no key then).
+- ViceX stays idle in darner's multiplayer (F1, Online), as it does on VI:MP's servers. Restart the game to use it again in story mode.
+
+### Fixed
+
+- **The menu could open behind the game**, so the menu key seemed to do nothing. It could happen with something of ViceX's always on screen, such as the FPS counter: the game's window went over ViceX's and stayed there. ViceX's now comes back on top by itself.
+- **Riot mode did nothing.** People near you now fight each other, some of them armed; with Riot includes you, some come for you.
+- ViceX stayed idle in story mode when VI:MP 0.3.5 or newer was installed. VI:MP now leaves its client in `mods`, offline, and ViceX took that for a multiplayer game. ViceX runs in story mode again, and still stays idle on VI:MP's servers.
+- `install.bat` and `update.bat` stopped with "Get-FileHash is not recognized" when they were started from PowerShell 7. Nothing was installed or changed then; double-clicking them always worked.
+
+### Also
+
 - 2.0.0 has now been tried in larp and darner too, and it works in both.
+- One repository: ViceX-Larp is now ViceX, for VODKA, larp and darner. The old addresses still work. ViceX-darner is archived.
 
 ## ViceX 2.0.0 (2026-12-18)
 

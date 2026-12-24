@@ -30,6 +30,10 @@ int Count();  // kLanguageCount plus the languages added by files
 // Returns what to log: each file loaded and each line skipped.
 std::vector<std::string> LoadFolder(const std::filesystem::path& folder);
 std::vector<std::string> LoadFile(const std::string& code, const std::string& text);
+// A language's code (its file's name), and the language with a code or -1:
+// what the settings keep, as another file added moves the numbers.
+const char* Code(int language);
+int Find(const std::string& code);
 void ClearLoaded();  // back to the built-in languages only (for the tests)
 
 void Set(int language);  // out of range: English

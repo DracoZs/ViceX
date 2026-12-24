@@ -1,4 +1,4 @@
-# ViceX-Funktionen (2.0.0)
+# ViceX-Funktionen (2.1.0)
 
 Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus dem Menü selbst erstellt von `tools/dev/vicex-features.cpp`: nicht von Hand bearbeiten. Welche Optionen auf welchem Host geprüft sind, steht in [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -11,6 +11,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Fahndungsstufe** (Auswahl): Links und rechts setzen sofort deine Sterne
 - **Heilen und Panzerung** (Aktion): Stellt Gesundheit und Panzerung voll wieder her
 - **Säubern** (Aktion): Entfernt Blut, Schmutz und Wasser von deiner Figur
+- **Alles reparieren** (Aktion): Heilt dich, löscht deine Sterne, dreht dein Fahrzeug um und repariert es; K gibt ihm eine Taste
 
 ### Körper und Kleidung
 
@@ -35,6 +36,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Dieses Outfit speichern** (Aktion): Behält alle getragenen Katalogteile am oben gewählten Platz
 - **Dieses Outfit löschen** (Aktion): Vergisst das Outfit am oben gewählten Platz
 - **Aussehen übernehmen** (Aktion): Du ziehst an, was die gewählte (oder anvisierte) Person trägt, sofern es deinem Körper passt
+- **Dieses Outfit benennen** (Aktion): Gibt dem Outfit im oben gewählten Platz einen Namen; leer entfernt ihn
 
 ### Kriminalprofil
 
@@ -91,6 +93,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Haltung** (Auswahl): Wie du stehst; Auswählen übernimmt sie
 - **Laufgeschwindigkeit** (Auswahl): Wie schnell du zu Fuß bist
 - **In die Luft schleudern** (Aktion): Wirft dich hoch und nach vorn
+- **Drinnen rennen** (an/aus): Deine Figur rennt in Gebäuden, in denen das Spiel dich gehen lässt
 
 ### Verteidigung
 
@@ -110,6 +113,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Fokus auffüllen** (Aktion): Füllt jetzt die Fokusanzeige (Zeitlupe beim Zielen)
 - **Dich einfrieren** (an/aus): Du kannst dich nicht vom Fleck bewegen
 - **Deckkraft** (Auswahl): Wie durchsichtig du bist
+- **Zurück zum Sterbeort** (an/aus): Stirbst du außerhalb einer Mission, kommst du zurück an die Stelle, sobald du wieder stehst
 
 ### Geld
 
@@ -146,11 +150,13 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Gespeichertes Fahrzeug erschaffen** (Aktion): Das Fahrzeug vom oben gewählten Platz, mit seinen Teilen und Farben
 - **Dieses Fahrzeug speichern** (Aktion): Speichert Modell und Teile deines Fahrzeugs auf dem oben gewählten Platz
 - **Diesen Platz leeren** (Aktion): Vergisst das Fahrzeug auf dem oben gewählten Platz
+- **Dieses Fahrzeug benennen** (Aktion): Gibt dem Fahrzeug im oben gewählten Platz einen Namen; leer entfernt ihn
 
 ### Fahrzeug spawnen
 
 - **Mit maximaler Leistung spawnen** (an/aus): Neue Fahrzeuge haben die besten Upgrades
 - **Drinnen spawnen** (an/aus): Setzt dich ans Steuer jedes gespawnten Fahrzeugs (aus: es steht vor dir)
+- **Zufälliges Fahrzeug** (Aktion): Irgendein Modell aus den Listen unten
 - **Alle erzeugten löschen** (Aktion): Jedes Fahrzeug, das ViceX in dieser Sitzung erzeugt hat, verschwindet (nicht deins)
 - **Vorheriges entfernen** (an/aus): Ein neues Fahrzeug entfernt das vorherige (außer du sitzt darin)
 - **Nach Namen erzeugen** (Aktion): Gib den Modellnamen eines Fahrzeugs ein (wie in vehicles.txt) oder seinen Schlüssel als 0x..., um es zu erzeugen
@@ -169,6 +175,8 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Fahrzeugsprung** (Auswahl): Dein Fahrzeug springt so hoch und behält sein Tempo; Auswählen springt
 - **Auto-Reparatur** (an/aus): Motor, Karosserie und Tank bleiben heil
 - **Bremskraft** (Auswahl): Wie stark dein Fahrzeug bremst, solange du die Bremse hältst
+- **Beschleunigungstimer** (an/aus): Auf dem Bildschirm: 0-100, 0-200, 400 m, Höchsttempo und Bremsweg aus 100, bei jedem Start aus dem Stand
+- **Sprungmesser** (an/aus): Flugzeit, Weite und Höhe jedes Sprungs, bei der Landung
 
 ### Kraftstoff & Motor
 
@@ -207,6 +215,8 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Fahrstil** (Auswahl): Wie Autopilot und Herumfahren fahren
 - **Kein Fahrzeugschaden** (an/aus): Dein Fahrzeug verbeult nicht, Lichter brechen nicht, es brennt nicht
 - **Fahrzeug ohne Schwerkraft** (an/aus): Dein Fahrzeug fällt nicht
+- **Tempomat** (an/aus): Lass das Gas los und das Fahrzeug hält dieses Tempo, bis du bremst
+- **Geschwindigkeitsbegrenzer** (Auswahl): Dein Fahrzeug fährt nie schneller als das
 
 ### Besitz
 
@@ -227,6 +237,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Ausrüstungsplatz** (Auswahl): Die fünf Plätze für deine Waffen: Die zwei Optionen darunter gelten für den gewählten
 - **Ausrüstung geben** (Aktion): Die Waffen vom oben gewählten Platz, mit ihren Teilen, statt deiner jetzigen
 - **Ausrüstung speichern** (Aktion): Behält deine Waffen, mit ihren Teilen, am oben gewählten Platz
+- **Diese Ausrüstung benennen** (Aktion): Gibt den Waffen im oben gewählten Platz einen Namen; leer entfernt ihn
 
 ### Munition
 
@@ -368,6 +379,27 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Objekte in deiner Nähe** (Auswahl): Alle im Umkreis von 30 m, die nächsten zuerst; Auswählen wählt eines
 - **Objekte neu auflisten** (Aktion): Liest die Objekte um dich herum neu, für die Liste oben
 - **Objekt nach Namen erschaffen** (Aktion): Gib den Modellnamen eines Objekts oder seinen Schlüssel 0x... ein: Es steht dann vor dir und ist gewählt
+- **Schritt** (Auswahl): Wie weit Hoch, Runter, Weg, Näher, Links und Rechts das Objekt jedes Mal bewegen
+- **Drehschritt** (Auswahl): Wie weit Nach links und Nach rechts drehen es jedes Mal drehen
+
+### Challenges
+
+- **Chaosmodus** (an/aus): Ab und zu eine Überraschung, mit Countdown auf dem Bildschirm. Wird nicht gespeichert
+- **Wie oft** (Auswahl): Die Zeit zwischen zwei Überraschungen
+- **Wie wild** (Auswahl): Welche Überraschungen kommen können: alle oder nur solche, die dich nicht verletzen
+- **Jetzt eine Überraschung** (Aktion): Sofort eine der Überraschungen des Chaosmodus, ob er an ist oder nicht
+- **Überlebe die Polizei** (Aktion): Fünf Sterne und eine Uhr, bis du sie loswirst oder stirbst. Nochmal wählen zum Stoppen
+- **Deine Rekorde** (Aktion): Deine besten Zeiten und Sprünge, zehn Sekunden auf dem Bildschirm
+- **Rekorde löschen** (Aktion): Löscht alle Rekorde; zweimal innerhalb von 3 s wählen
+
+### Szenen
+
+- **Szenenplatz** (Auswahl): Die zehn Plätze für Szenen: Die Optionen darunter gelten für den gewählten
+- **Szene speichern** (Aktion): Merkt sich jedes mit ViceX aufgestellte Objekt dort, wo es jetzt steht
+- **Szene wieder aufbauen** (Aktion): Erschafft ihre Objekte neu, jedes an seinem Platz: Sei in der Nähe oder benutze zuerst Zur Szene gehen
+- **Zur Szene gehen** (Aktion): Bringt dich dorthin, wo du beim Speichern standest
+- **Diese Szene benennen** (Aktion): Gib einen Namen für den gewählten Platz ein
+- **Deine aufgestellten Objekte löschen** (Aktion): Jedes Objekt, das ViceX seit dem Spielstart erschaffen hat, verschwindet; gespeicherte Szenen bleiben
 
 ### Wetter & Himmel
 
@@ -383,7 +415,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 
 - **Kein Verkehr** (an/aus): Hält Autos von den Straßen um dich fern
 - **Keine Fußgänger** (an/aus): Hält Leute von den Straßen um dich fern
-- **Krawallmodus** (an/aus): Leute auf der Straße prügeln sich
+- **Krawallmodus** (an/aus): Leute auf der Straße bekämpfen sich, manche bewaffnet
 - **Gegend räumen** (Aktion): Entfernt einmal Leute und Autos in der Nähe (nicht dich und die Deinen, nicht die einer Mission)
 - **Verkehrsdichte** (Auswahl): Wie viele Autos herumfahren
 - **Fußgängerdichte** (Auswahl): Wie viele Leute herumlaufen
@@ -396,6 +428,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 ### Zeit & Physik
 
 - **Spieltempo** (Auswahl): Zeitlupe für das ganze Spiel
+- **Langsam bei offenem Menü** (an/aus): Das Spiel läuft zehnmal langsamer, während du das Menü benutzt
 - **Schwerkraft** (Auswahl): Weniger Schwerkraft für dich und alles um dich herum
 - **Tageszeit** (Auswahl): Stellt die Uhr; Auswählen wendet an
 - **Uhrgeschwindigkeit** (Auswahl): Wie schnell die Uhr des Spiels läuft
@@ -417,6 +450,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 
 - **Ort speichern** (Auswahl): Wähl einen Platz, dann Auswählen, um deinen Standort zu speichern
 - **Zum Ort gehen** (Auswahl): Wähl einen Platz, dann Auswählen, um dorthin zu reisen
+- **Ort benennen** (Auswahl): Wähl einen Platz, dann Auswählen, um ihn zu benennen; leer entfernt den Namen
 - **Zu Koordinaten** (Aktion): Tippe x y z (wie Koordinaten sie zeigt) und reise hin
 - **Zur anderen Figur** (Aktion): Bringt dich zur anderen Figur der Story
 - **Letzten Teleport rückgängig machen** (Aktion): Zurück dorthin, wo du vor deinem letzten Teleport warst
@@ -448,6 +482,41 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Deinen Zustand loggen** (Aktion): Schreibt die Referenzen deiner Figur und Fahrzeuge in vicex.log
 - **Spielstatistiken speichern** (Aktion): Schreibt alle Statistiken des Spiels in eine Datei im Ordner vicex
 - **Befehlskonsole** (Aktion): Führt einen Befehl aus actions.txt aus; Ergebnisse in vicex.log
+- **FPS-Kosten** (Aktion): Was ViceX gerade an Bildern pro Sekunde kostet und welche Optionen am meisten
+- **Letzter Absturz** (Aktion): Was über den letzten Absturz des Spiels bekannt ist
+- **Absturzbericht kopieren** (Aktion): Legt den Bericht zum letzten Absturz in die Zwischenablage, zum Einfügen, wo du um Hilfe bittest
+
+### Spielstand-Kopien
+
+- **Automatische Kopien** (Auswahl): Deine Spielstände werden beim Spielstart und vor einer Option kopiert, die sie ändert
+- **Spielstände jetzt kopieren** (Aktion): Eine Kopie deiner jetzigen Spielstände, die ViceX nie löscht
+- **Bisherige Kopien** (Aktion): Wie viele Kopien es gibt und wann die letzte gemacht wurde
+- **So geht es zurück** (Aktion): Eine Kopie spielst du bei geschlossenem Spiel zurück
+
+### Bilder
+
+- **Bilder machen** (Auswahl): Neben dem Menü zur aktuellen Option zu sehen. ViceX blendet sich beim Aufnehmen kurz aus
+- **Bild des letzten Fahrzeugs** (Aktion): Vom zuletzt erschaffenen, so wie es jetzt zu sehen ist: Dreh zuerst die Kamera
+- **Wo sie liegen** (Aktion): Bilder bleiben auf deinem PC, ViceX schickt sie nirgendwohin
+
+### Regeln
+
+- **Meine Regeln benutzen** (an/aus): Aus: Keine Regel tut etwas, und alle bleiben, wie du sie gemacht hast
+- **Regel** (Auswahl): Die acht Plätze für Regeln: Die Zeilen darunter sind die gewählte
+- **Wenn** (Auswahl): Was passieren muss, damit die Regel etwas tut
+- **Tu das** (Auswahl): Einer deiner Favoriten: Drück F auf einer Option, um sie hier zu haben
+- **Setze es auf** (Auswahl): Worauf die Option gesetzt wird, wenn die Regel anfängt
+- **Wenn es endet** (Auswahl): Ob die Option wieder wie vorher wird, sobald es vorbei ist
+- **Diese Regel leeren** (Aktion): Leert den oben gewählten Platz
+- **Meine Regeln als Text kopieren** (Aktion): Alle deine Regeln als Add-on, zum Einfügen, wo du es teilst
+
+### Add-ons
+
+- **Ordner neu lesen** (Aktion): Sucht noch einmal nach Add-ons in mods\vicex\addons
+- **Aus dem machen, was gerade an ist** (Aktion): Merkt sich jede eingeschaltete Option mit ihrem Wert unter deinem Namen
+- **Aus der Zwischenablage hinzufügen** (Aktion): Kopiere zuerst den Text eines Add-ons: Es kommt zu den anderen, und du benutzt es, wann du willst
+- **Eines als Text kopieren** (Auswahl): Auswählen legt es in die Zwischenablage, zum Einfügen, wo du es teilst
+- **Das letzte rückgängig machen** (Aktion): Setzt die Optionen zurück, die das letzte Add-on geändert hat
 
 ## Anzeige
 
@@ -457,6 +526,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **FPS-Anzeige** (an/aus): Zeigt Bilder pro Sekunde
 - **Spiel-HUD ausblenden** (an/aus): Blendet Radar und Spiel-HUD aus
 - **Hilfezeile** (an/aus): Zeigt diese Zeile unter dem Menü
+- **Hinweise** (an/aus): Eine Zeile unten, wenn eine Taste helfen kann: Fahrzeug auf dem Dach, wenig Gesundheit, Polizei hinter dir
 - **Alle Anzeigen aus** (Aktion): Schaltet alles aus, was ViceX über das Spiel zeichnet: ESP, Fadenkreuz, Monitore, Tacho, Koordinaten, FPS, Wegpunkt-Markierung
 - **Wegpunkt-Markierung** (an/aus): Der Wegpunkt der Karte auf dem Bildschirm, mit Entfernung
 
@@ -547,4 +617,10 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Umbenennen** (Auswahl): Wähle einen Platz, dann Auswählen, um ihm einen Namen zu geben
 - **Exportieren** (Auswahl): Wähle einen Platz, dann Auswählen, um ihn nach vicex\profiles\profile-1.ini (2, 3) zu schreiben und zu teilen
 - **Importieren** (Auswahl): Wähle einen Platz, dann Auswählen, um vicex\profiles\profile-1.ini (2, 3) hineinzulesen
+
+### Tasten
+
+- **Taste fürs Schnellrad** (Auswahl): Halten zeigt deine ersten acht Favoriten im Kreis; Pfeile oder 1 bis 8 wählen, Loslassen benutzt es
+- **Schnellrad am Gamepad** (Auswahl): Halte beide Tasten und zeig mit einem Stick; Loslassen benutzt das Gewählte
+- **Taste für Hinweise** (Auswahl): Tut, was der Hinweis sagt: richtet dein Fahrzeug auf, heilt dich oder wird die Polizei los
 

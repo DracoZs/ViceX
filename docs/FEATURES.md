@@ -1,4 +1,4 @@
-# ViceX features (2.0.0)
+# ViceX features (2.1.0)
 
 Every option in ViceX's menu, page by page, with its help line. Made from the menu itself by `tools/dev/vicex-features.cpp`: don't edit it by hand. Which options are verified on which host is in [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -11,6 +11,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Wanted level** (choice): Left and right set your wanted stars right away
 - **Heal and armor** (action): Restores full health and armor
 - **Clean up** (action): Removes blood, dirt and water from your character
+- **Fix everything** (action): Heals you, clears your stars, and flips and repairs your vehicle; press K to give it a key
 
 ### Body and clothes
 
@@ -35,6 +36,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Save this outfit** (action): Keeps every catalog piece worn now in the place picked above
 - **Clear this outfit** (action): Forgets the outfit kept in the place picked above
 - **Wear their look** (action): You put on what the person you picked (or aim at) wears, when it fits your body
+- **Name this outfit** (action): Gives the outfit kept in the place picked above a name of yours; empty takes it away
 
 ### Criminal profile
 
@@ -91,6 +93,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Stance** (choice): How you stand; Select takes it
 - **Run speed** (choice): How fast you move on foot
 - **Launch into the air** (action): Throws you high up and forward
+- **Run indoors** (on/off): Your character runs inside buildings where the game makes you walk
 
 ### Defenses
 
@@ -110,6 +113,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Refill focus** (action): Fills the Focus meter (slow motion while you aim) now
 - **Freeze yourself** (on/off): You can't move from where you stand
 - **Opacity** (choice): How see-through you are
+- **Back to where you fell** (on/off): After you die outside a mission, you're taken back to the place once you're up again
 
 ### Money
 
@@ -146,11 +150,13 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Spawn the saved vehicle** (action): The vehicle kept in the place picked above, with its parts and its colors
 - **Save this vehicle** (action): Keeps the model and the parts of the vehicle you're in, in the place picked above
 - **Clear this place** (action): Forgets the vehicle kept in the place picked above
+- **Name this vehicle** (action): Gives the vehicle kept in the place picked above a name of yours; empty takes it away
 
 ### Spawn vehicle
 
 - **Spawn with max performance** (on/off): New vehicles come with the best upgrades installed
 - **Spawn inside** (on/off): Puts you in the driver's seat of each vehicle you spawn (off: it's left in front of you)
+- **Random vehicle** (action): Any model of the lists below
 - **Delete all spawned** (action): Every vehicle ViceX spawned this session goes (not the one you're in)
 - **Despawn previous** (on/off): A new spawn takes the one spawned before it away (unless you're in it)
 - **Spawn by name** (action): Type a vehicle's model name (as vehicles.txt lists them), or its key as 0x..., to spawn it
@@ -169,6 +175,8 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Vehicle jump** (choice): The vehicle you drive hops this high, keeping its speed; Select jumps
 - **Auto repair** (on/off): Your vehicle's engine, body and fuel tank are kept whole
 - **Brake power** (choice): How hard the vehicle you drive brakes while you hold the brake
+- **Drag timer** (on/off): On screen: 0-100, 0-200, 400 m, top speed and your braking from 100, from each standing start
+- **Jump meter** (on/off): Each jump's air time, length and height, when you land
 
 ### Fuel & engine
 
@@ -207,6 +215,8 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Driving style** (choice): How Autopilot and Cruise around drive
 - **No vehicle damage** (on/off): Your vehicle doesn't dent, its lights don't break and it doesn't catch fire
 - **No vehicle gravity** (on/off): Your vehicle doesn't fall
+- **Cruise control** (on/off): Let go of the accelerator and the vehicle keeps that speed, until you brake
+- **Speed limiter** (choice): The vehicle you drive never goes faster than this
 
 ### Ownership
 
@@ -227,6 +237,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Loadout place** (choice): The five places to keep your weapons in: the two options below work on the one picked
 - **Give loadout** (action): The weapons kept in the place picked above, with their parts, in place of the ones you carry
 - **Save loadout** (action): Keeps the weapons you carry, with their parts, in the place picked above
+- **Name this loadout** (action): Gives the weapons kept in the place picked above a name of yours; empty takes it away
 
 ### Ammo
 
@@ -368,6 +379,27 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Objects near you** (choice): Those within 30 m, nearest first; Select picks one
 - **List the objects again** (action): Reads the objects around you again, for the list above
 - **Spawn object by name** (action): Type an object's model name, or its key as 0x...: it's put in front of you, and picked
+- **Step** (choice): How far Up, Down, Away, Closer, Left and Right move the object each time
+- **Turn step** (choice): How far Turn left and Turn right turn it each time
+
+### Challenges
+
+- **Chaos mode** (on/off): A surprise every so often, with a countdown on screen. Not saved
+- **How often** (choice): The time between two surprises
+- **How wild** (choice): Which surprises can come: all of them, or only those that can't hurt you
+- **A surprise now** (action): One of Chaos mode's surprises right away, with Chaos mode on or off
+- **Survive the police** (action): Five stars, and a clock until you lose them or die. Select again to stop
+- **Your records** (action): Your best times and jumps, on screen for ten seconds
+- **Forget your records** (action): Clears every record; Select twice within 3 s
+
+### Scenes
+
+- **Scene place** (choice): The ten places to keep a scene in: the options below work on the one picked
+- **Save the scene** (action): Keeps every object you put with ViceX, where it is now
+- **Put the scene back** (action): Makes its objects again, each in its place: be near it, or use Go to the scene first
+- **Go to the scene** (action): Takes you to where you stood when you saved it
+- **Name this scene** (action): Type a name for the place picked
+- **Delete the objects you put** (action): Every object ViceX made since the game started goes away; saved scenes stay
 
 ### Weather & sky
 
@@ -383,7 +415,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 
 - **No traffic** (on/off): Keeps cars off the roads around you
 - **No pedestrians** (on/off): Keeps people off the streets around you
-- **Riot mode** (on/off): People on the streets fight each other
+- **Riot mode** (on/off): People on the streets fight each other, some of them armed
 - **Clear area** (action): Removes nearby people and cars once (not you and yours, nor a story mission's)
 - **Traffic density** (choice): How many cars drive around
 - **Pedestrian density** (choice): How many people walk around
@@ -396,6 +428,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 ### Time & physics
 
 - **Game speed** (choice): Slow motion for the whole game
+- **Slow while the menu is open** (on/off): The game goes ten times slower while you use the menu
 - **Gravity** (choice): Lower gravity for you and everything around you
 - **Time of day** (choice): Sets the clock; Select applies it
 - **Clock speed** (choice): How fast the game's clock runs
@@ -417,6 +450,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 
 - **Save location** (choice): Pick a slot, then Select to save where you stand
 - **Go to location** (choice): Pick a slot, then Select to travel to it
+- **Name location** (choice): Pick a slot, then Select to give it a name; empty takes it away
 - **To coordinates** (action): Type x y z (as Coordinates shows them) and go there
 - **To the other character** (action): Takes you to the story's other character
 - **Undo last teleport** (action): Back to where you were before your last teleport
@@ -448,6 +482,41 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Log your state** (action): Writes your character's and vehicles' references to vicex.log
 - **Save the game's stats** (action): Writes every stat the game keeps to a file in the vicex folder
 - **Command console** (action): Runs one command of actions.txt's; results go to vicex.log
+- **FPS cost** (action): What ViceX costs right now in frames per second, and which options cost the most
+- **Last crash** (action): What is known about the last time the game crashed
+- **Copy crash report** (action): Puts the report of the last crash on the clipboard, to paste where you ask for help
+
+### Save copies
+
+- **Automatic copies** (choice): Your saves are copied when the game starts and before an option that changes them
+- **Copy my saves now** (action): A copy ViceX never deletes, of your saves as they are now
+- **Copies so far** (action): How many copies there are and when the last one was made
+- **How to go back** (action): Putting a copy back is done with the game closed
+
+### Pictures
+
+- **Take pictures** (choice): Shown beside the menu for the option you're on. ViceX hides for a moment while it takes one
+- **Picture of the last vehicle** (action): Of the last one you spawned, as your screen shows it now: turn the camera first
+- **Where they are** (action): Pictures stay on your PC and ViceX sends them nowhere
+
+### Rules
+
+- **Use my rules** (on/off): Off: no rule does anything, and they all stay as you made them
+- **Rule** (choice): The eight places for a rule: the rows below are the one picked
+- **When** (choice): What has to happen for the rule to do its thing
+- **Do this** (choice): One of your favorites: press F on any option to have it here
+- **Set it to** (choice): What the option is set to when the rule starts
+- **When it ends** (choice): Whether the option goes back to how it was once it stops happening
+- **Clear this rule** (action): Empties the place picked above
+- **Copy my rules as text** (action): All your rules as an add-on, to paste where you share it
+
+### Add-ons
+
+- **Read the folder again** (action): Looks for add-ons in mods\vicex\addons once more
+- **Make one from what's on now** (action): Keeps every option that's on now, with its value, under a name you give
+- **Add from the clipboard** (action): Copy an add-on's text first: it's kept with the others, and you use it when you like
+- **Copy one as text** (choice): Select puts it on the clipboard, to paste where you share it
+- **Undo the last one** (action): Puts back the options the last add-on changed, as they were
 
 ## Display
 
@@ -457,6 +526,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **FPS counter** (on/off): Shows frames per second
 - **Hide game HUD** (on/off): Hides the radar and the game's HUD
 - **Help line** (on/off): Shows this line under the menu
+- **Prompts** (on/off): A line at the bottom when one key can help: your vehicle on its roof, low health, the police after you
 - **Turn all visuals off** (action): Turns off everything ViceX draws over the game: ESP, crosshair, monitors, speedometer, coordinates, FPS, waypoint marker
 - **Waypoint marker** (on/off): The map's waypoint on the screen, with how far it is
 
@@ -547,4 +617,10 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Rename** (choice): Pick a slot, then Select to give it a name
 - **Export** (choice): Pick a slot, then Select to write it to vicex\profiles\profile-1.ini (2, 3), to share it
 - **Import** (choice): Pick a slot, then Select to read vicex\profiles\profile-1.ini (2, 3) into it
+
+### Keys
+
+- **Quick wheel key** (choice): Hold it for your first eight favorites in a circle; arrows or 1 to 8 pick, letting go uses it
+- **Quick wheel on a gamepad** (choice): Hold both buttons and point with a stick; letting go uses the one picked
+- **Prompt key** (choice): Does what the prompt on screen says: puts your vehicle upright, heals you or loses the police
 

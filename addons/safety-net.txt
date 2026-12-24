@@ -1,0 +1,7 @@
+# ViceX add-on: text only, no code. docs/ADDONS.md says how to make your own.
+name: Safety net
+about: Two rules: heals you when your health is low, and puts your vehicle back on its wheels
+by: ViceX
+
+when low health > Player/Heal and armor
+when on its roof > Vehicles/Flip upright

@@ -4,7 +4,8 @@
 //        [--product <darner|larp|vodka> --version <x.y.z>]
 //
 // The zip holds the installer at the top and the mod under mods\, as the game builds load it:
-//   install.bat, update.bat, INSTALL.txt   from installer\
+//   install.bat, update.bat, restore-save.bat, INSTALL.txt   from installer\
+//   mods/vicex/restore-save.bat           the same one, for whoever no longer has the zip
 //   mods/vicex.dll                         the loader
 //   mods/vicex/vicex_core.dll              the trainer
 //   mods/vicex/*.png                       the menu images
@@ -79,6 +80,11 @@ if (langFolder) {
     files.push({ path: `vicex/lang/${file}`, data: readFileSync(join(langFolder, file)) });
   }
 }
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+// The ready-made add-ons (addons/), checked by vicex-features --check-addons.
+for (const file of readdirSync(join(root, "addons")).filter((f) => f.endsWith(".txt")).sort()) {
+  files.push({ path: `vicex/addons/${file}`, data: readFileSync(join(root, "addons", file)) });
+}
 if (dataFolder) {
   if (!existsSync(dataFolder)) throw new Error(`No ${dataFolder}`);
   for (const file of ["body.txt", "outfits.txt", "locations.txt"]) {
@@ -89,18 +95,18 @@ if (dataFolder) {
 }
 
 // What players agree to, and what comes from others: the repository's own two files, so they never differ.
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const terms = ["LICENSE", "THIRD-PARTY.txt"]
   .map((name) => readFileSync(join(root, name), "utf8").replace(/\r\n/g, "\n").trim())
   .join(`\n\n\n${"-".repeat(76)}\n\n\n`) + "\n";
 files.push({ path: "vicex/TERMS.txt", data: Buffer.from(terms.replace(/\n/g, "\r\n"), "utf8") });
+files.push({ path: "vicex/restore-save.bat", data: readFileSync(join(root, "installer", "restore-save.bat")) });
 if (product) files.push({ path: "vicex/build.json", data: Buffer.from(`${JSON.stringify({ product, version })}\n`, "utf8") });
 const sums = files.map((file) => `${sha256(file.data)}  ${file.path.replace(/\//g, "\\")}`).join("\r\n") + "\r\n";
 files.push({ path: "vicex/SHA256SUMS.txt", data: Buffer.from(sums, "utf8") });
 
 // The installer at the top, the mod under mods/.
 const installer = join(root, "installer");
-const entries = ["install.bat", "update.bat", "INSTALL.txt"].map((name) => {
+const entries = ["install.bat", "update.bat", "restore-save.bat", "INSTALL.txt"].map((name) => {
   const source = join(installer, name);
   if (!existsSync(source)) throw new Error(`No ${source}`);
   return { path: name, data: readFileSync(source) };

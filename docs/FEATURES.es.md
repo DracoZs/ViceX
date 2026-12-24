@@ -1,4 +1,4 @@
-# Funciones de ViceX (2.0.0)
+# Funciones de ViceX (2.1.0)
 
 Todas las opciones del menú de ViceX, página a página, con su línea de ayuda. Generado a partir del menú por `tools/dev/vicex-features.cpp`: no lo edites a mano. Qué opciones están verificadas en cada host está en [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -11,6 +11,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Nivel de búsqueda** (selección): Izquierda y derecha cambian tus estrellas al instante
 - **Curar y blindaje** (acción): Restaura toda la salud y el blindaje
 - **Limpiar** (acción): Quita la sangre, la suciedad y el agua de tu personaje
+- **Arreglarlo todo** (acción): Te cura, quita las estrellas y endereza y repara tu vehículo; pulsa K para darle una tecla
 
 ### Cuerpo y ropa
 
@@ -35,6 +36,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Guardar este conjunto** (acción): Guarda todas las prendas del catálogo que se llevan ahora en el hueco elegido arriba
 - **Borrar este conjunto** (acción): Olvida el conjunto guardado en el hueco elegido arriba
 - **Ponerse su ropa** (acción): Te pones lo que lleva la persona elegida (o a la que apuntas), si le queda a tu cuerpo
+- **Poner nombre al conjunto** (acción): Pone un nombre tuyo al conjunto guardado en el sitio elegido arriba; vacío lo quita
 
 ### Perfil criminal
 
@@ -91,6 +93,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Postura** (selección): Cómo te colocas; Seleccionar la aplica
 - **Velocidad al correr** (selección): Lo rápido que te mueves a pie
 - **Lanzarte al aire** (acción): Te lanza alto y hacia delante
+- **Correr en interiores** (activable): Tu personaje corre dentro de edificios donde el juego te hace andar
 
 ### Defensas
 
@@ -110,6 +113,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Rellenar concentración** (acción): Llena ahora el medidor de concentración (cámara lenta al apuntar)
 - **Congelarte** (activable): No puedes moverte de donde estás
 - **Opacidad** (selección): Lo transparente que eres
+- **Volver a donde caíste** (activable): Si mueres fuera de una misión, vuelves a ese lugar en cuanto te levantas
 
 ### Dinero
 
@@ -146,11 +150,13 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Crear el vehículo guardado** (acción): El vehículo guardado en la plaza elegida arriba, con sus piezas y colores
 - **Guardar este vehículo** (acción): Guarda el modelo y las piezas del vehículo en el que vas, en la plaza elegida arriba
 - **Vaciar esta plaza** (acción): Olvida el vehículo guardado en la plaza elegida arriba
+- **Poner nombre al vehículo** (acción): Pone un nombre tuyo al vehículo guardado en el sitio elegido arriba; vacío lo quita
 
 ### Generar vehículo
 
 - **Generar con rendimiento máximo** (activable): Los vehículos nuevos vienen con las mejores mejoras
 - **Generar dentro** (activable): Te pone al volante de cada vehículo que generes (desactivado: se queda delante de ti)
+- **Vehículo al azar** (acción): Cualquier modelo de las listas de abajo
 - **Borrar todos los generados** (acción): Desaparece cada vehículo que ViceX generó en esta sesión (no el tuyo)
 - **Quitar el anterior** (activable): Al generar uno nuevo desaparece el anterior (salvo si vas dentro)
 - **Generar por nombre** (acción): Escribe el nombre de modelo de un vehículo (como en vehicles.txt), o su clave como 0x..., para generarlo
@@ -169,6 +175,8 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Salto del vehículo** (selección): El vehículo que conduces salta esta altura sin perder velocidad; Seleccionar salta
 - **Reparación automática** (activable): El motor, la carrocería y el depósito se mantienen enteros
 - **Potencia de frenado** (selección): Con cuánta fuerza frena el vehículo que conduces mientras pisas el freno
+- **Cronómetro de aceleración** (activable): En pantalla: 0-100, 0-200, 400 m, velocidad máxima y frenada desde 100, en cada salida parado
+- **Medidor de saltos** (activable): El tiempo en el aire, la longitud y la altura de cada salto, al aterrizar
 
 ### Combustible y motor
 
@@ -207,6 +215,8 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Estilo de conducción** (selección): Cómo conducen el piloto automático y el paseo
 - **Sin daño al vehículo** (activable): Tu vehículo no se abolla, sus luces no se rompen y no se incendia
 - **Vehículo sin gravedad** (activable): Tu vehículo no cae
+- **Control de crucero** (activable): Suelta el acelerador y el vehículo mantiene esa velocidad hasta que frenes
+- **Limitador de velocidad** (selección): El vehículo que conduces nunca pasa de esta velocidad
 
 ### Propiedad
 
@@ -227,6 +237,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Hueco de equipamiento** (selección): Los cinco huecos para guardar tus armas: las dos opciones de abajo usan el elegido
 - **Dar el equipamiento** (acción): Las armas guardadas en el hueco elegido arriba, con sus piezas, en lugar de las que llevas
 - **Guardar el equipamiento** (acción): Guarda las armas que llevas, con sus piezas, en el hueco elegido arriba
+- **Poner nombre al equipamiento** (acción): Pone un nombre tuyo a las armas guardadas en el sitio elegido arriba; vacío lo quita
 
 ### Munición
 
@@ -368,6 +379,27 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Objetos cerca de ti** (selección): Los que hay a menos de 30 m, primero los más cercanos; Seleccionar elige uno
 - **Listar los objetos otra vez** (acción): Vuelve a leer los objetos de tu alrededor para la lista de arriba
 - **Crear objeto por nombre** (acción): Escribe el nombre del modelo de un objeto, o su clave 0x...: aparece delante de ti, ya elegido
+- **Paso** (selección): Cuánto mueven el objeto cada vez Subir, Bajar, Alejar, Acercar, Izquierda y Derecha
+- **Paso de giro** (selección): Cuánto lo giran cada vez Girar a la izquierda y a la derecha
+
+### Retos
+
+- **Modo caos** (activable): Una sorpresa cada cierto tiempo, con cuenta atrás en pantalla. No se guarda
+- **Cada cuánto** (selección): El tiempo entre dos sorpresas
+- **Intensidad** (selección): Qué sorpresas pueden salir: todas, o solo las que no pueden hacerte daño
+- **Una sorpresa ahora** (acción): Una de las sorpresas del modo caos al momento, esté activado o no
+- **Sobrevive a la policía** (acción): Cinco estrellas y un reloj hasta que las pierdas o mueras. Pulsa otra vez para parar
+- **Tus récords** (acción): Tus mejores tiempos y saltos, diez segundos en pantalla
+- **Borrar tus récords** (acción): Borra todos los récords; pulsa dos veces en 3 s
+
+### Escenas
+
+- **Hueco de la escena** (selección): Los diez huecos para guardar una escena: las opciones de abajo usan el elegido
+- **Guardar la escena** (acción): Guarda todos los objetos que pusiste con ViceX, donde están ahora
+- **Volver a poner la escena** (acción): Vuelve a crear sus objetos, cada uno en su sitio: ponte cerca o usa antes Ir a la escena
+- **Ir a la escena** (acción): Te lleva a donde estabas cuando la guardaste
+- **Poner nombre a la escena** (acción): Escribe un nombre para el hueco elegido
+- **Eliminar los objetos que pusiste** (acción): Desaparecen todos los objetos que ViceX creó desde que abriste el juego; las escenas guardadas se quedan
 
 ### Clima y cielo
 
@@ -383,7 +415,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 
 - **Sin tráfico** (activable): Mantiene los coches fuera de las calles cercanas
 - **Sin peatones** (activable): Mantiene a la gente fuera de las calles cercanas
-- **Modo disturbios** (activable): La gente de la calle se pelea entre sí
+- **Modo disturbios** (activable): La gente de la calle se pelea entre sí, algunos armados
 - **Despejar zona** (acción): Elimina una vez a la gente y los coches cercanos (no a ti ni a los tuyos, ni los de una misión)
 - **Densidad de tráfico** (selección): Cuántos coches circulan
 - **Densidad de peatones** (selección): Cuánta gente camina
@@ -396,6 +428,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 ### Tiempo y física
 
 - **Velocidad del juego** (selección): Cámara lenta para todo el juego
+- **Lento con el menú abierto** (activable): El juego va diez veces más lento mientras usas el menú
 - **Gravedad** (selección): Menos gravedad para ti y todo lo que te rodea
 - **Momento del día** (selección): Ajusta el reloj; Seleccionar lo aplica
 - **Velocidad del reloj** (selección): Lo rápido que avanza el reloj del juego
@@ -417,6 +450,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 
 - **Guardar ubicación** (selección): Elige una ranura y pulsa Seleccionar para guardar dónde estás
 - **Ir a la ubicación** (selección): Elige una ranura y pulsa Seleccionar para ir allí
+- **Poner nombre a la ubicación** (selección): Elige una ranura y pulsa Seleccionar para ponerle nombre; vacío lo quita
 - **A coordenadas** (acción): Escribe x y z (como las muestra Coordenadas) y ve allí
 - **Al otro personaje** (acción): Te lleva al otro personaje de la historia
 - **Deshacer el último teletransporte** (acción): Vuelve a donde estabas antes del último teletransporte
@@ -448,6 +482,41 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Registrar tu estado** (acción): Escribe las referencias de tu personaje y vehículos en vicex.log
 - **Guardar las estadísticas del juego** (acción): Escribe todas las estadísticas del juego en un archivo de la carpeta vicex
 - **Consola de comandos** (acción): Ejecuta un comando de actions.txt; los resultados van a vicex.log
+- **Coste en FPS** (acción): Lo que cuesta ViceX ahora mismo en fotogramas por segundo, y qué opciones cuestan más
+- **Último cierre inesperado** (acción): Lo que se sabe de la última vez que el juego se cerró solo
+- **Copiar informe del cierre** (acción): Pone el informe del último cierre en el portapapeles, para pegarlo donde pidas ayuda
+
+### Copias de la partida
+
+- **Copias automáticas** (selección): Tus partidas se copian al empezar el juego y antes de una opción que las cambia
+- **Copiar mis partidas ahora** (acción): Una copia de tus partidas de ahora, que ViceX nunca borra
+- **Copias hechas** (acción): Cuántas copias hay y cuándo se hizo la última
+- **Cómo volver atrás** (acción): Una copia se recupera con el juego cerrado
+
+### Fotos
+
+- **Hacer fotos** (selección): Se ven junto al menú en la opción en la que estás. ViceX se oculta un momento al hacer una
+- **Foto del último vehículo** (acción): Del último que generaste, tal como se ve ahora en pantalla: gira antes la cámara
+- **Dónde están** (acción): Las fotos se quedan en tu PC y ViceX no las envía a ningún sitio
+
+### Reglas
+
+- **Usar mis reglas** (activable): Desactivado: ninguna regla hace nada y todas se quedan como las creaste
+- **Regla** (selección): Los ocho huecos para reglas: las filas de abajo son la elegida
+- **Cuando** (selección): Lo que tiene que pasar para que la regla actúe
+- **Haz esto** (selección): Uno de tus favoritos: pulsa F en cualquier opción para tenerla aquí
+- **Ponerlo en** (selección): En qué se pone la opción cuando empieza la regla
+- **Cuando termina** (selección): Si la opción vuelve a como estaba cuando deja de pasar
+- **Borrar esta regla** (acción): Vacía el hueco elegido arriba
+- **Copiar mis reglas como texto** (acción): Todas tus reglas como complemento, para pegarlas donde las compartas
+
+### Complementos
+
+- **Leer la carpeta otra vez** (acción): Busca otra vez complementos en mods\vicex\addons
+- **Crear uno con lo que está activado** (acción): Guarda todas las opciones activadas, con su valor, con el nombre que pongas
+- **Añadir desde el portapapeles** (acción): Copia antes el texto de un complemento: se guarda con los demás y lo usas cuando quieras
+- **Copiar uno como texto** (selección): Al seleccionarlo se copia al portapapeles, para pegarlo donde lo compartas
+- **Deshacer el último** (acción): Devuelve a como estaban las opciones que cambió el último complemento
 
 ## Pantalla
 
@@ -457,6 +526,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Contador de FPS** (activable): Muestra los fotogramas por segundo
 - **Ocultar el HUD** (activable): Oculta el radar y el HUD del juego
 - **Línea de ayuda** (activable): Muestra esta línea bajo el menú
+- **Avisos** (activable): Una línea abajo cuando una tecla puede ayudarte: vehículo volcado, poca salud o la policía detrás
 - **Apagar todo lo visual** (acción): Apaga todo lo que ViceX dibuja sobre el juego: ESP, mira, monitores, velocímetro, coordenadas, FPS, marcador del destino
 - **Marcador del punto de destino** (activable): El punto de destino del mapa en pantalla, con su distancia
 
@@ -547,4 +617,10 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Renombrar** (selección): Elige una ranura y pulsa Seleccionar para ponerle nombre
 - **Exportar** (selección): Elige una ranura y pulsa Seleccionar para escribirla en vicex\profiles\profile-1.ini (2, 3) y compartirla
 - **Importar** (selección): Elige una ranura y pulsa Seleccionar para cargar en ella vicex\profiles\profile-1.ini (2, 3)
+
+### Teclas
+
+- **Tecla de la rueda rápida** (selección): Mantenla para ver tus ocho primeros favoritos en círculo; eliges con flechas o del 1 al 8 y al soltar se usa
+- **Rueda rápida con el mando** (selección): Mantén los dos botones y apunta con una palanca; al soltar se usa el elegido
+- **Tecla de los avisos** (selección): Hace lo que dice el aviso en pantalla: endereza tu vehículo, te cura o te libra de la policía
 

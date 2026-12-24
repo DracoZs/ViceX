@@ -54,6 +54,13 @@ public:
     // An image file (PNG), loaded once. Returns its handle, or -1 if it can't be read.
     int LoadImageFile(const std::filesystem::path& file);
 
+    // Another file in the place of one already loaded. False when it can't be read: the old one stays.
+    bool ReloadImageFile(int handle, const std::filesystem::path& file);
+    // The middle of the game's window as it is on the screen now, small, to a
+    // JPEG file. ViceX must be off the screen (nothing presented) by then.
+    enum class Picture { Taken, Dark, Failed };
+    Picture TakePicture(const std::filesystem::path& file);
+
     // A frame: Begin, then any of the drawing calls, then Present.
     void Begin();
     void Box(float x, float y, float width, float height, brand::Rgba color);
@@ -145,6 +152,7 @@ private:
 
     void CreateWindowIfNeeded();
     void Hide();
+    void StayAbove();
     bool EnsureSurface(int width, int height);
     void DrawSurface(int left, int top, int width, int height);  // the frame's commands, onto the surface
 
@@ -174,6 +182,8 @@ private:
     DWORD lastSearchMs_ = 0;
     RECT client_{};       // the game's client area, in screen pixels
     bool shown_ = false;
+    DWORD checkedAboveMs_ = 0;
+    bool toldAbove_ = false;
     bool fixedSize_ = false;
 
     // This frame

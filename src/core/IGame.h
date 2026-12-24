@@ -35,7 +35,7 @@ enum class Icon {
     WordVice, WordXUnder, WordXOver, Glow,
     // One per section, before its name on the main menu.
     SectionFavorites, SectionRecent, SectionPlayer, SectionVehicles, SectionWeapons, SectionWorld,
-    SectionTeleport, SectionPartner, SectionDisplay, SectionSettings,
+    SectionTeleport, SectionPartner, SectionDisplay, SectionSettings, SectionActive,
     // Light, made in memory and drawn in any color at no extra cost (the
     // menu's glows, shadows and sheens). Fade<Way>: brightest on the opposite
     // side, fading towards <Way>. Soft<Corner>: brightest at the corner that
@@ -107,6 +107,7 @@ struct GameOption {
     // Whether a toggle or a live choice is kept with the settings. Off for
     // what would puzzle someone who finds it on at the next start.
     bool saved = true;
+    std::string picture;  // MenuItem::picture
 };
 
 // A page only this game has (police, people around the player...): the
@@ -119,6 +120,18 @@ struct GamePage {
     Icon icon = Icon::None;
     std::string parent;
     std::string group;  // a page on the main menu: its heading in the Sidebar look ("World" when empty)
+};
+
+// What's going on around the player now: for the rules (core/AddOns.h) and
+// the prompts. Whatever the game can't tell stays at "unknown".
+struct Moment {
+    bool known = false;     // false while nothing is known: nothing happens then
+    bool inVehicle = false;
+    bool onRoof = false;    // the vehicle lies on its roof or its side
+    bool dead = false;
+    int wanted = 0;         // stars
+    int hour = -1;          // of the game's day; -1 unknown
+    float health = -1.0f;   // 0 to 1; -1 unknown
 };
 
 // What the menu draws on. Positions and sizes are fractions of the screen,
@@ -290,6 +303,10 @@ public:
     // An action (value 0) or a choice (the index picked). Returns the notice
     // to show, or nothing.
     virtual std::string UseGameOption(const std::string& /*key*/, int /*value*/) { return {}; }
+    // A few words to show with an option, already in the menu's language: that
+    // it stays in the save, what it costs. `on`: it's on, or its choice isn't
+    // the first. Asked each time the menu draws the selected option.
+    virtual std::string OptionNote(const std::string& /*key*/, bool /*on*/) { return {}; }
     // A choice whose labels the game only knows later (read from the game
     // after the menu was built): one key and its new labels per call, asked
     // every frame until it returns false.
@@ -312,6 +329,23 @@ public:
     // (an action done on the game's own thread): one per call, asked every
     // frame until it returns false.
     virtual bool TakeNotice(std::string& /*text*/) { return false; }
+
+    // ---- Rules, prompts, add-ons and pictures ----
+    // What's going on now. Asked twice a second, only while a rule or the
+    // prompts use it.
+    virtual Moment Now() { return {}; }
+    // Whether using it stays in the player's save (an add-on asks twice then).
+    virtual bool KeepsInSave(const std::string& /*key*/) { return false; }
+    // The add-on files in vicex\addons, by file name without its ending.
+    virtual std::vector<std::pair<std::string, std::string>> ReadAddOns() { return {}; }
+    virtual bool WriteAddOnFile(const std::string& /*name*/, const std::string& /*text*/) { return false; }
+    virtual bool CopyText(const std::string& /*text*/) { return false; }  // to the clipboard
+    virtual bool PasteText(std::string& /*text*/) { return false; }
+    // A picture the player's own ViceX took in their game (vicex\pictures),
+    // by its name. False when there's none.
+    virtual bool DrawPicture(const std::string& /*name*/, float /*x*/, float /*y*/, float /*width*/, float /*height*/,
+                             float /*alpha*/) { return false; }
+    virtual bool HasPicture(const std::string& /*name*/) { return false; }
 
     // Storage for the player's ViceX settings, as text.
     virtual std::string LoadSettings() = 0;

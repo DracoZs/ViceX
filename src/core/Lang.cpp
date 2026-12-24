@@ -148,16 +148,24 @@ const std::vector<std::string>& Names() { return g_names; }
 
 int Count() { return static_cast<int>(g_names.size()); }
 
+const char* Code(int language) {
+    if (language < 0 || language >= Count()) return kCodes[0];
+    return language < kLanguageCount ? kCodes[language] : g_loaded[static_cast<std::size_t>(language)].code.c_str();
+}
+
+int Find(const std::string& code) {
+    for (int i = 0; i < Count(); ++i) {
+        if (code == Code(i)) return i;
+    }
+    return -1;
+}
+
 std::vector<std::string> LoadFile(const std::string& rawCode, const std::string& text) {
     std::vector<std::string> notes;
     std::string code = rawCode;
     std::transform(code.begin(), code.end(), code.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (code == "en" || code == "template") return notes;  // English needs no translation
-    int language = -1;
-    for (int i = 0; i < Count(); ++i) {
-        const std::string known = i < kLanguageCount ? kCodes[i] : g_loaded[static_cast<std::size_t>(i)].code;
-        if (known == code) language = i;
-    }
+    int language = Find(code);
     Loaded file{code, {}};
     std::string name;
     std::istringstream lines(text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? text.substr(3) : text);

@@ -13,7 +13,9 @@
 #include <string>
 #include <vector>
 
+#include "gta6/Challenges.h"
 #include "gta6/SavedLists.h"
+#include "gta6/SceneFile.h"
 #include "gta6/GameActions.h"
 
 namespace {
@@ -615,6 +617,183 @@ void SavedLists() {
     Check(ReadSavedSets(WriteSavedSets(parts), 5)[2].parts == parts[2].parts, "a loadout's 300 weapon parts read back whole");
 }
 
+// names.txt and records.txt.
+void NamesAndRecords() {
+    using namespace vicex::gta6;
+    const PlaceNames names{{"outfit.10", "Beach"}, {"vehicle.3", "Race car"}};
+    Check(ReadNames(WriteNames(names)) == names, "names read back as they were written");
+    const PlaceNames odd = ReadNames("\r\nnothing\n=lost\nvehicle.1=\nvehicle.2=  A   b=c \r\nloadout.1=0123456789012345678901234567\n");
+    Check(odd.size() == 2 && odd.at("vehicle.2") == "A b c" && odd.at("loadout.1").size() == 24, "names from a file are cleaned and cut");
+    const std::string snow(9, 'a');
+    Check(vicex::CleanName(snow + "\xE4\xBD\xA0\xE4\xBD\xA0\xE4\xBD\xA0\xE4\xBD\xA0\xE4\xBD\xA0\xE4\xBD\xA0").size() == 24, "a name is cut between characters");
+
+    Records records;
+    Check(KeepBest(records, "to100", 4.5, true) && !KeepBest(records, "to100", 4.6, true) && KeepBest(records, "to100", 4.2, true),
+          "a time is a record when it's shorter");
+    Check(KeepBest(records, "survive", 60, false) && !KeepBest(records, "survive", 59, false) && KeepBest(records, "survive", 61, false),
+          "surviving longer is a record");
+    Check(!KeepBest(records, "to200", 0, true) && !KeepBest(records, "to200", NAN, true), "nothing measured is no record");
+    const Records back = ReadRecords(WriteRecords(records) + "x\n=3\nbad=-1\nworse=abc\n");
+    Check(back.size() == 2 && std::fabs(back.at("to100") - 4.2) < 0.001 && back.at("survive") == 61, "records read back, broken lines left out");
+    Check(ClockText(5) == "0:05" && ClockText(125.9) == "2:05" && ClockText(3725) == "1:02:05", "the clock's text");
+}
+
+void Chaos() {
+    using namespace vicex::gta6;
+    ChaosClock clock;
+    int came = 0;
+    for (int i = 0; i < 100 * 60; ++i) came += clock.Step(1.0 / 60, false, 30) ? 1 : 0;
+    Check(came == 3, "every 30 seconds: three surprises in 100 seconds, none at once");
+    const double left = clock.Left();
+    for (int i = 0; i < 600; ++i) came += clock.Step(0.1, true, 30) ? 1 : 0;
+    Check(came == 3 && clock.Left() == left, "a cutscene or a load doesn't count");
+    clock.Step(0, false, 15);
+    Check(clock.Left() <= 15, "a shorter time picked takes effect now");
+    clock.Reset();
+    Check(!clock.Step(500, false, 30) && clock.Left() > 28, "started again after a stall: from the beginning");
+
+    Check(PickSurprise({false, false}, -1, 7) == -1, "nothing can come");
+    Check(PickSurprise({false, true}, 1, 7) == 1, "the only one can come twice");
+    bool never = true, all[4] = {};
+    for (unsigned i = 0; i < 40; ++i) {
+        const int pick = PickSurprise({true, true, false, true}, 1, i);
+        never = never && pick != 1 && pick != 2;
+        all[pick] = true;
+    }
+    Check(never && all[0] && all[3], "never the last one again, nor one that can't");
+
+    Survival run;
+    Check(run.Step(1, 5, false) == Survival::End::None && run.Seconds() == 0, "not started: no clock");
+    run.Start();
+    for (int i = 0; i < 20; ++i) run.Step(0.1, 0, false);
+    Check(run.On() && !run.Chased() && run.Seconds() == 0, "the clock waits for the stars");
+    run.Step(0.1, 5, false);
+    for (int i = 0; i < 100; ++i) run.Step(0.1, i < 50 ? 5 : 3, false);
+    Check(std::fabs(run.Seconds() - 10) < 0.01, "it runs while there are stars");
+    Check(run.Step(0.1, 3, true) == Survival::End::Died && !run.On(), "dying ends it");
+    run.Start();
+    run.Step(0.1, 5, false);
+    Check(run.Seconds() == 0 && run.Step(0.1, 0, false) == Survival::End::Escaped, "so does losing them");
+    run.Start();
+    Survival::End end = Survival::End::None;
+    for (int i = 0; i < 80 && end == Survival::End::None; ++i) end = run.Step(0.1, 0, false);
+    Check(end == Survival::End::NoStars, "the stars never come: said, not waited for");
+}
+
+// A car simulated at the menu's 60 looks a second, its place changing only
+// with the game's own frames (45 a second), as in the game.
+void Drag() {
+    using namespace vicex::gta6;
+    DragTimer timer;
+    double x = 0, v = 0, t = 0, seenX = 0;
+    unsigned done = 0;
+    int game = 0;
+    const auto play = [&](double seconds, double a, double most) {
+        for (const double until = t + seconds; t < until;) {
+            t += 1.0 / 60;
+            const double from = v;
+            v = std::max(0.0, std::min(most, v + a / 60));
+            x += (from + v) / 2 / 60;
+            if (static_cast<int>(t * 45) != game) {
+                game = static_cast<int>(t * 45);
+                seenX = x;
+            }
+            done |= timer.Step(t, {static_cast<float>(seenX), 0, 0});
+        }
+    };
+    play(1, 0, 0);
+    Check(timer.Ready() && !timer.Running(), "standing still: ready");
+    play(12, 6, 70);  // 6 m/s2: 100 km/h at 4.63 s, 200 at 9.26 s, 400 m at 11.55 s
+    const DragTimer::Run run = timer.Now();
+    std::printf("      0-100 %.2f, 0-200 %.2f, 400 m %.2f at %.1f m/s\n", run.to100, run.to200, run.to400m, run.at400m);
+    Check(std::fabs(run.to100 - 4.63) < 0.2, "0-100 within two tenths");
+    Check(std::fabs(run.to200 - 9.26) < 0.2, "0-200 within two tenths");
+    Check(std::fabs(run.to400m - 11.55) < 0.3, "400 m within three tenths");
+    Check(done == (DragTimer::kTo100 | DragTimer::kTo200 | DragTimer::kTo400m), "each told once it's reached");
+    done = 0;
+    play(12, -9, 70);  // from 100 km/h: 42.9 m
+    std::printf("      braking %.1f m, top %.1f m/s\n", timer.Now().brake, timer.Now().top);
+    Check((done & DragTimer::kBraked) != 0 && std::fabs(timer.Now().brake - 42.9f) < 6.0f, "the stop from 100 is measured");
+    Check(timer.Now().to100 == run.to100 && timer.Ready(), "the run stays on screen, ready for the next");
+
+    // A teleport isn't a run.
+    play(2, 6, 70);
+    Check(timer.Running(), "off again");
+    x += 5000;
+    seenX = x;
+    done = timer.Step(t += 1.0 / 60, {static_cast<float>(x), 0, 0});
+    Check(done == 0 && !timer.Running() && timer.Now().to400m == 0.0, "a teleport ends the run without a time");
+}
+
+void Jumps() {
+    using namespace vicex::gta6;
+    JumpMeter meter;
+    double t = 0;
+    float x = 0;
+    int landed = 0;
+    const auto fly = [&](double seconds, float speed, float up, bool driving = true) {
+        const double from = t;
+        for (; t < from + seconds; t += 1.0 / 60) {
+            const auto s = static_cast<float>(t - from);
+            landed += meter.Step(t, {x + speed * s, 0, up * s - 4.9f * s * s}, true, driving) ? 1 : 0;
+        }
+        x += speed * static_cast<float>(seconds);
+        landed += meter.Step(t, {x, 0, 0}, false, driving) ? 1 : 0;
+    };
+    fly(0.3, 30, 1);
+    Check(landed == 0, "a bump isn't a jump");
+    fly(2.0, 30, 9.8f);
+    Check(landed == 1 && std::fabs(meter.Last().seconds - 2) < 0.05f && std::fabs(meter.Last().metres - 60) < 1.5f &&
+              std::fabs(meter.Last().height - 4.9f) < 0.1f,
+          "air time, length and height of a jump");
+    fly(2.0, 30, 9.8f, false);
+    fly(40, 50, 0);
+    fly(2.0, 900, 0);
+    Check(landed == 1, "on foot, in a plane or by teleport: not a jump");
+}
+
+void Cruise() {
+    using namespace vicex::gta6;
+    float held = 0, speed = 25;
+    const float dt = 1.0f / 60;
+    Check(CruiseChange(held, speed, true, true, false, 0, dt) == 0 && held == 25, "while you accelerate, it follows your speed");
+    speed = 24;
+    for (int i = 0; i < 60; ++i) speed += CruiseChange(held, speed, true, false, false, 0, dt);
+    Check(std::fabs(speed - 25) < 0.001f, "let go: the speed is kept");
+    Check(CruiseChange(held, 24, true, false, true, 0, dt) == 0 && held == 0, "the brake ends it");
+    held = 25;
+    Check(CruiseChange(held, 5, true, false, false, 0, dt) == 0 && held == 0, "so does a crash");
+    held = 25;
+    Check(CruiseChange(held, 20, false, false, false, 0, dt) == 0 && held == 0, "turned off, nothing is held");
+    speed = 27.9f;
+    speed += CruiseChange(held, speed, false, true, false, kKmh100, dt);
+    Check(std::fabs(speed - kKmh100) < 0.001f, "the limiter stops at the limit");
+    speed = 60;
+    int looks = 0;
+    for (; speed > kKmh100 + 0.001f && looks < 600; ++looks) speed += CruiseChange(held, speed, false, false, false, kKmh100, dt);
+    Check(looks > 10 && looks < 200, "well over it, it slows down first");
+    held = 50;
+    CruiseChange(held, 27, true, false, false, kKmh100, dt);
+    Check(held == kKmh100, "cruise control keeps to the limit");
+}
+
+void Scenes() {
+    using namespace vicex::gta6;
+    Scene scene;
+    scene.at[0] = -123.4f, scene.at[1] = 567.8f, scene.at[2] = 12.3f;
+    scene.objects.push_back({0x0F020235CF8C75C3ull, {-120.125f, 560.25f, 12.5f}, 90.0f, true});
+    scene.objects.push_back({0x12ull, {1.0f, -2.0f, 3.0f}, -45.5f, false});
+    const Scene back = ReadScene(WriteScene(scene));
+    Check(back.objects.size() == 2 && back.objects[0].model == 0x0F020235CF8C75C3ull && back.objects[0].still &&
+          std::fabs(back.objects[0].at[0] + 120.125f) < 0.001f && back.objects[1].model == 0x12 && !back.objects[1].still &&
+          std::fabs(back.objects[1].heading + 45.5f) < 0.01f && std::fabs(back.at[1] - 567.8f) < 0.01f, "a scene reads back as it was");
+    const Scene bad = ReadScene("object 0 1 2 3 4\nobject 12 1 2\nobject 12 nan 2 3 4\nobject 12 1e9 2 3 4\nobject zz 1 2 3 4\nat 1 2\nhello\nobject 12 1 2 3 400\r\n");
+    Check(bad.objects.size() == 1 && std::fabs(bad.objects[0].heading - 40.0f) < 0.01f && bad.at[0] == 0.0f, "lines that aren't objects are left out");
+    std::string many;
+    for (int i = 0; i < 500; ++i) many += "object 12 1 2 3 4\n";
+    Check(ReadScene(many).objects.size() == kMostSceneObjects && ReadScene("").objects.empty(), "a scene has a most");
+}
+
 int main() {
     FunctionTable();
     Positions();
@@ -636,6 +815,12 @@ int main() {
     WardrobeKinds();
     ItemKinds();
     SavedLists();
+    Scenes();
+    NamesAndRecords();
+    Chaos();
+    Drag();
+    Jumps();
+    Cruise();
     std::printf(g_failures == 0 ? "all passed\n" : "%d failed\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }
