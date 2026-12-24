@@ -3016,6 +3016,9 @@ void FindsEachHostsSaves() {
         return saves;
     };
     CHECK(s::HostOf("C:\\x\\VODKA.exe") == "vodka" && s::HostOf("larp.exe") == "larp" && s::HostOf("darner.exe") == "darner");
+    CHECK(s::HostOf("larp-znver5.exe") == "larp" && s::HostOf("Tequila.exe") == "tequila");
+    CHECK(s::HostOf("victory.exe") == "darlinglucia" && s::HostOf("DarlingLucia.exe") == "darlinglucia");
+    CHECK(s::HostOf("victory-amd.exe") == "bogdy" && s::HostOf("bogdy.exe") == "bogdy");
     CHECK(s::HostOf("game.exe") == "other");
     CHECK(s::FindSaves(root / "v" / "vodka.exe", env).empty());  // none yet
     const auto vodka = make(root / "roaming" / "app.skuza.vodka" / "data");
@@ -3024,10 +3027,21 @@ void FindsEachHostsSaves() {
     CHECK(s::FindSaves(root / "v" / "vodka.exe", env) == vodka);
     CHECK(s::FindSaves(root / "d" / "darner.exe", env) == darner);
     CHECK(s::FindSaves(root / "larp" / "bin" / "larp.exe", env) == larp);
+    const auto tequila = make(root / "teq" / "runner" / "data");
+    CHECK(s::FindSaves(root / "teq" / "runner" / "bin" / "tequila.exe", env) == tequila);
+    CHECK(s::FindSaves(root / "x" / "victory.exe", env).empty() && s::FindSaves(root / "x" / "victory-amd.exe", env).empty());
+    const auto lucia = make(root / "local" / "DarlingLucia" / "data");
+    const auto bogdy = make(root / "local" / "VIctoryBogdy" / "data");
+    CHECK(s::FindSaves(root / "x" / "victory.exe", env) == lucia);
+    CHECK(s::FindSaves(root / "x" / "victory-amd.exe", env) == bogdy);
+    const auto portable = make(root / "x" / "data");
+    CHECK(s::FindSaves(root / "x" / "victory-amd.exe", env) == portable);  // its data beside it comes first
     // What the host was told wins: a data folder of the player's own.
     const auto own = make(root / "mine");
     set[L"LARP_DATA_DIR"] = (root / "mine").wstring();
     CHECK(s::FindSaves(root / "v" / "vodka.exe", env) == own);
+    CHECK(s::FindSaves(root / "x" / "victory.exe", env) == own);
+    CHECK(s::FindSaves(root / "x" / "victory-amd.exe", env) == portable);  // not victory-bogdy's
     CHECK(s::FindSaves(root / "d" / "darner.exe", env) == darner);  // not darner's
     set[L"DARNER_HOME"] = (root / "home").wstring();
     CHECK(s::FindSaves(root / "d" / "darner.exe", env) == darner);  // that home has none
@@ -3135,6 +3149,9 @@ void ReadsWhatTheHostRecorded() {
     CHECK(judge({"ntdll.dll+0x1", "KERNELBASE.dll+0x1", "ViceHook.dll+0x5", "vodka-image-b.dll+0x1"}, {"ViceHook.dll"}).module == "vicehook.dll");
     CHECK(judge({"ntdll.dll+0x1", "KERNEL32.DLL+0x1"}).where == c::Where::Windows);
     CHECK(judge({"larp.exe+0x1"}).where == c::Where::Host);
+    CHECK(judge({"larp-znver5.exe+0x1"}).where == c::Where::Host && judge({"tequila.exe+0x1"}).where == c::Where::Host);
+    CHECK(judge({"victory.exe+0x1"}).where == c::Where::Host && judge({"victory-amd.exe+0x1"}).where == c::Where::Host);
+    CHECK(judge({"tequila-image-b99f.dll+0x1"}).where == c::Where::Game && judge({"bogdy-image-b99f.dll+0x1"}).where == c::Where::Game);
     CHECK(judge({"something.dll+0x1"}).where == c::Where::Unknown);
     CHECK(c::Judge({}, {}).where == c::Where::Unknown);
 }

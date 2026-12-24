@@ -2189,3 +2189,14 @@ Pick a slot, then Select to empty it = スロットを選び、決定で空に�
 %d FPS = %d FPS
 Enter to search · Esc to cancel = Enter: 検索 · Esc: キャンセル
 Enter to confirm · Esc to cancel = Enter: 決定 · Esc: キャンセル
+
+# ---- ViceX for PengVIn
+You're in it = もう乗っています
+You have no last vehicle = 最後に乗った車両がありません
+The other character isn't in the world right now = もう一人のキャラクターは今ワールドにいません
+Couldn't spawn it here = ここには出せませんでした
+Face nearby water to spawn a boat = ボートを出すには近くの水面を向いてください
+Still making the last one = 前の車両をまだ作成中です
+The game couldn't make it = ゲームが作成できませんでした
+This PengVIn doesn't make vehicles for mods = この PengVIn は MOD 用の車両を作成しません
+Not in ViceX for PengVIn yet = PengVIn 版 ViceX にはまだありません

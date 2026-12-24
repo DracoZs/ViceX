@@ -14,8 +14,8 @@ rem   - puts the copy in their place. If anything fails, the saves you had stay.
 rem  No administrator rights, no changes to the registry, no internet.
 rem
 rem  Options (double-clicking needs none):
-rem    restore-save.bat vodka              that build's copies (also larp or darner)
-rem    restore-save.bat vodka <copy>       that copy, by its folder's name; "newest" is the last one
+rem    restore-save.bat larp               that build's copies (also darner, tequila, darlinglucia or bogdy)
+rem    restore-save.bat larp <copy>        that copy, by its folder's name; "newest" is the last one
 rem    /list       prints every copy, one line each: build|copy|files|bytes; changes nothing
 rem    /y          doesn't ask (needs the build and the copy)
 rem    /nopause    doesn't wait for a key at the end
@@ -39,7 +39,8 @@ exit /b %ERRORLEVEL%
 $ErrorActionPreference = 'Stop'
 $Testing = [bool]$env:VICEX_INSTALLER_HOME
 $Root = Join-Path $(if ($Testing) { $env:VICEX_INSTALLER_HOME } else { Join-Path $env:LOCALAPPDATA 'ViceX' }) 'save-copies'
-$Builds = [ordered]@{ vodka = 'VODKA'; larp = 'larp'; darner = 'darner'; other = 'another build' }
+$Builds = [ordered]@{ vodka = 'VODKA'; larp = 'LarpCity or LarpMoreBetter'; darner = 'darner'; tequila = 'Tequila'; darlinglucia = 'DarlingLucia'
+                      bogdy = 'victory-bogdy'; other = 'another build' }
 $Reasons = @{ 'start' = 'when the game started'; 'before-change' = 'before an option that changes the save'
               'yours' = 'you asked for it'; 'before-restore' = 'before another copy was put back' }
 
@@ -104,7 +105,7 @@ function Copy-Checked([string]$from, [string]$to) {
         if ((Get-FileHash -LiteralPath $f.FullName).Hash -ne (Get-FileHash -LiteralPath $target).Hash) { throw "$($f.Name) didn't copy whole" }
     }
 }
-function Running { if ($Testing) { return @() }; return @(Get-Process -Name vodka, larp, darner -ErrorAction SilentlyContinue) }
+function Running { if ($Testing) { return @() }; return @(Get-Process -Name vodka, larp, larp-znver5, larp-alderlake, darner, tequila, DarlingLucia, victory, victory-amd, bogdy -ErrorAction SilentlyContinue) }
 
 if ($List) {
     foreach ($b in $Builds.Keys) { foreach ($c in @(Read-Copies $b)) { Write-Output "$($c.Build)|$($c.Name)|$($c.Files)|$($c.Bytes)" } }
@@ -128,7 +129,7 @@ if ($Words.Count -gt 0) {
     $build = $Words[0].ToLowerInvariant()
     if ($have -notcontains $build) { Say "There are no copies for `"$($Words[0])`". There are for: $($have -join ', ')."; Finish 1 }
 } elseif ($have.Count -eq 1) { $build = $have[0] }
-elseif ($Yes) { Say 'Say which build:  restore-save.bat vodka newest /y'; Finish 1 }
+elseif ($Yes) { Say 'Say which build:  restore-save.bat larp newest /y'; Finish 1 }
 else {
     for ($i = 0; $i -lt $have.Count; $i++) { Say "  [$($i + 1)] $($Builds[$have[$i]])" }
     while (-not $build) {

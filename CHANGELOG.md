@@ -4,6 +4,14 @@
 
 Your own ViceX, and a safer one: copies of your saves, the FPS each option costs, scenes, rules, add-ons, a quick wheel and twelve menu languages. 438 options in all, 383 in 2.0.0. It's 2.1.0 and not 2.0.1 because it adds options.
 
+### New: four more game builds
+
+ViceX now knows **LarpMoreBetter**, **Tequila**, **DarlingLucia** and **victory-bogdy**, all made from larp. `install.bat` finds them, and `update.bat` and `restore-save.bat` know them too. This was made from their public code: **it hasn't been tried in the game in any of the four yet**. Tell us how it goes.
+
+- **DarlingLucia** keeps mods off, and its launcher has no button for it: `install.bat` turns them on in its settings (`allowNativeMods`), says so and saves the old file. ViceX leaves alone the parts of the game that DarlingLucia changes, so a saved weapon may come back there without one of its parts.
+- **victory-bogdy** keeps each engine version in its own folder: after it updates, run `install.bat` again. Its window shows no frame rate, so ViceX's FPS counter has none to show unless the engine runs with `BOGDY_TITLE_COUNTERS=1`.
+- **LarpMoreBetter** uses F2, F9 and F10 itself. ViceX's F2 can be changed in **Settings > Keys**.
+
 ### New: your saves, FPS and crashes
 
 - **Your saves are copied by themselves.** ViceX copies them when the game starts and before an option that changes them (money, levels, items, missions...), into `%LOCALAPPDATA%\ViceX\save-copies`. It keeps the last six and one a day for a week; the ones you make in **Tools > Save copies** are never deleted. Turn it off there if you don't want it.
@@ -43,9 +51,11 @@ Your own ViceX, and a safer one: copies of your saves, the FPS each option costs
 
 ### Changed
 
+- **`install.bat`'s menu has new numbers:** [1] LarpCity or LarpMoreBetter, [2] darner, [3] Tequila, [4] DarlingLucia, [5] victory-bogdy, [6] I'll show you the folder. VODKA has no number any more; ViceX still works there: press [6] and drag `vodka.exe`. `update.bat` still updates it.
 - Korean text breaks between words, and no Japanese line starts with a full stop.
 - Your language is kept by its name, so adding a language file doesn't change it.
 - `vicex.log` says when the menu opens and closes, and when another window is in front of the game (ViceX listens to no key then).
+- In larp without its trainer page (`LARP_TRAINER=1`), the menu's gamepad buttons don't reach the game any more while the menu is open.
 - ViceX stays idle in darner's multiplayer (F1, Online), as it does on VI:MP's servers. Restart the game to use it again in story mode.
 
 ### Fixed

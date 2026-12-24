@@ -1,5 +1,5 @@
 // End-to-end tests of the .bat install: installer\install.bat and update.bat, the real files, run by cmd.exe
-// as a player would run them, against stand-in VODKA, larp and darner folders, stand-in payloads made here and
+// as a player would run them, against stand-in folders of each game build, stand-in payloads made here and
 // release zips packed by tools/make-release-zip.mjs from a stand-in build, offered by a local release list. The test hooks
 // (VICEX_INSTALLER_HOME, VICEX_TEST_LOCALAPPDATA, VICEX_TEST_SEARCH, VICEX_UPDATE_FEED) keep it inside the
 // test folder: no running games, no old launcher state, no VODKA settings, no registry and no network.
@@ -154,11 +154,69 @@ check("darner: DARNER_MODS=1 once, other lines kept", settings.includes("DARNER_
 check("darner: old settings saved", backups(darnerHome).some((b) => read(join(darnerHome, "ViceX-backup", b, "darner-settings.txt")).includes("DARNER_MODS=0")));
 check("darner: nothing in darner.exe's folder", !existsSync(join(darnerExe, "mods")));
 
+console.log("Tequila, DarlingLucia and victory-bogdy");
+const put = (file, text = "x") => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
+const core = (mods) => read(join(mods, "vicex", "vicex_core.dll"));
+const teq = join(games, "TEQUILA");
+put(join(teq, "runner", "bin", "tequila.exe"));
+r = run(v2, "tequila /y /nopause");
+check("Tequila found by itself: mods beside bin", r.code === 0 && core(join(teq, "runner", "mods")) === "core 2.0.0", r.out);
+r = run(v1, `"${join(teq, "runner", "bin", "tequila.exe")}" /y /nopause`);
+check("Tequila by its exe: the same folder", r.code === 0 && core(join(teq, "runner", "mods")) === "core 1.0.0" && !existsSync(join(teq, "runner", "bin", "mods")), r.out);
+r = run(v2, `"${join(teq, "runner", "mods")}" /y /nopause`);
+check("Tequila by its mods folder, as update.bat names it", r.code === 0 && core(join(teq, "runner", "mods")) === "core 2.0.0", r.out);
+
+const portable = join(work, "lucia-portable");
+put(join(portable, "bin", "DarlingLucia.exe"));
+r = run(v2, `"${join(portable, "bin")}" /y /nopause`);
+check("DarlingLucia without its launcher: mods beside bin", r.code === 0 && core(join(portable, "mods")) === "core 2.0.0", r.out);
+r = run(v2, `"${join(portable, "mods")}" /remove /y /nopause`);
+check("DarlingLucia: taken out of that folder by its name", r.code === 0 && !existsSync(join(portable, "mods", "vicex.dll")), r.out);
+const lucia = join(local, "DarlingLucia");
+const luciaSettings = join(lucia, "launcher-settings.json");
+const luciaText = '{\n  "runtimeExe": "C:\\\\x\\\\DarlingLucia.exe",\n  "dataDir": "",\n  "allowNativeMods": false,\n  "note": "\u00e1"\n}';
+put(luciaSettings, luciaText);
+r = run(v2, "darlinglucia /y /nopause");
+check("DarlingLucia: into its launcher's Mods folder", r.code === 0 && core(join(lucia, "Mods")) === "core 2.0.0", r.out);
+check("DarlingLucia: mods allowed, nothing else changed, and it says so", read(luciaSettings) === luciaText.replace("false", "true") && r.out.includes("allowNativeMods"), read(luciaSettings));
+check("DarlingLucia: old settings saved", backups(lucia).some((b) => read(join(lucia, "ViceX-backup", b, "launcher-settings.json")) === luciaText));
+r = run(v2, `"${join(portable, "bin", "DarlingLucia.exe")}" /y /nopause`);
+check("DarlingLucia by its exe, with a launcher: its Mods folder, already allowed", r.code === 0 && r.out.includes("loads mods already") && r.out.includes(lucia), r.out);
+r = run(v2, "darlinglucia /remove /y /nopause");
+check("DarlingLucia: /remove", r.code === 0 && !existsSync(join(lucia, "Mods", "vicex.dll")), r.out);
+const luciaData = join(work, "lucia-data");
+mkdirSync(luciaData, { recursive: true });
+put(luciaSettings, JSON.stringify({ dataDir: luciaData, allowNativeMods: false }));
+r = run(v2, "darlinglucia /y /nopause");
+check("DarlingLucia with a data folder of its own: that one's Mods", r.code === 0 && core(join(luciaData, "Mods")) === "core 2.0.0" && JSON.parse(read(luciaSettings)).allowNativeMods === true, r.out);
+const bare = JSON.stringify({ dataDir: luciaData });
+put(luciaSettings, bare);
+r = run(v2, "darlinglucia /y /nopause");
+check("DarlingLucia without the setting: says what to write", r.code === 0 && r.out.includes('"allowNativeMods": true') && read(luciaSettings) === bare, r.out);
+
+const versions = join(local, "VIctoryBogdy", "launcher", "versions");
+put(join(versions, "v2.5.0", "victory-amd.exe"));
+r = run(v2, "bogdy /y /nopause");
+check("victory-bogdy: mods beside victory-amd.exe, and what an update does", r.code === 0 && core(join(versions, "v2.5.0", "mods")) === "core 2.0.0" && r.out.includes("after it updates"), r.out);
+put(join(versions, "v2.6.0", "victory-amd.exe"));
+r = run(v2, "bogdy /y /nopause");
+check("victory-bogdy with two versions: /y asks for one", r.code === 1 && r.out.includes("v2.5.0") && r.out.includes("v2.6.0") && !existsSync(join(versions, "v2.6.0", "mods")), r.out);
+r = run(v2, "/nopause", "5\n2\n");
+check("menu: 5, then the second one", r.code === 0 && r.out.includes("Installed"), r.out);
+r = run(v2, "/list");
+check("/list prints them all", ["tequila|", "darlinglucia|", "bogdy|"].every((b) => r.out.includes(b)), r.out);
+
 console.log("Asking");
+r = run(v1, "/nopause", "1\nY\n");
+check("menu: 1 then Y installs into larp", r.code === 0 && read(join(larp, "mods", "vicex", "vicex_core.dll")) === "core 1.0.0" && r.out.includes("[1] LarpCity or LarpMoreBetter") && r.out.includes("into LarpCity:"), r.out);
+check("menu: VODKA isn't offered", !r.out.includes("VODKA"), r.out);
+writeFileSync(join(larp, "lmb.toml"), "");
 r = run(v2, "/nopause", "1\nY\n");
-check("menu: 1 then Y installs into VODKA", r.code === 0 && read(join(vmods, "vicex", "vicex_core.dll")) === "core 2.0.0", r.out);
-r = run(v2, "/nopause", "4\n" + join(work, "nowhere") + "\n" + join(larp, "bin") + "\nY\n");
-check("menu: 4, a wrong folder, then larp's bin folder", r.code === 0 && r.out.includes("doesn't exist"), r.out);
+check("menu: 1 calls LarpMoreBetter by its name", r.code === 0 && r.out.includes("into LarpMoreBetter:"), r.out);
+r = run(v2, "/nopause", `6\n${join(vodka, "vodka.exe")}\nY\n`);
+check("menu: 6 and vodka.exe still installs there", r.code === 0 && read(join(vmods, "vicex", "vicex_core.dll")) === "core 2.0.0", r.out);
+r = run(v2, "/nopause", "6\n" + join(work, "nowhere") + "\n" + join(larp, "bin") + "\nY\n");
+check("menu: 6, a wrong folder, then larp's bin folder", r.code === 0 && r.out.includes("doesn't exist"), r.out);
 r = run(v2, "/nopause", "Q\n");
 check("menu: Q changes nothing", r.code === 0 && r.out.includes("Nothing was changed"), r.out);
 r = run(v2, "/y /nopause");
@@ -175,7 +233,7 @@ copyFileSync(bat, join(empty, "install.bat"));
 r = run(empty, "vodka /y /nopause");
 check("install.bat without its mods folder says to extract the zip", r.code === 1 && r.out.includes("Extract the whole zip"), r.out);
 r = run(v2, `"${join(work, "games")}" /y /nopause`);
-check("a folder that isn't a build", r.code === 1 && r.out.includes("isn't a VODKA, larp or darner folder"), r.out);
+check("a folder that isn't a build", r.code === 1 && r.out.includes("isn't a game build's folder"), r.out);
 
 // The game keeps vicex.dll open while it runs: held open here by another process.
 const holder = spawn("powershell.exe", ["-NoProfile", "-Command",

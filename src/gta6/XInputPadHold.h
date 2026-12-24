@@ -1,10 +1,11 @@
 // Keeps the controller's menu buttons away from the game while ViceX's menu
-// is open, in a host with no controller page for trainers: VODKA (it has no
-// LARP_TRAINER, so DarnerPadHold finds nothing there).
+// is open, in a host with no controller page for trainers: VODKA, Tequila,
+// DarlingLucia, victory-bogdy, and larp without LARP_TRAINER=1 (Host.h's
+// HoldsPadOnImport; DarnerPadHold finds nothing there).
 //
-// VODKA reads Xbox pads with XInputGetState through vodka.exe's own import
-// table (from xinput1_4.dll). This swaps that entry for a function that
-// calls the real one and clears the menu's buttons (the D-pad, A, B, X, LB
+// They read Xbox pads with XInputGetState through the exe's own import table
+// (from xinput1_4.dll), or its table of delayed imports (LarpMoreBetter).
+// This swaps that entry for a function that calls the real one and clears the menu's buttons (the D-pad, A, B, X, LB
 // and RB) in what the game gets while the menu asks for them. ViceX's own
 // reads go through GetProcAddress, which isn't touched, so the menu still
 // sees the buttons. A button down when the menu closes stays hidden until
@@ -41,8 +42,7 @@ inline std::uint16_t PadButtonsForGame(std::uint16_t buttons, bool holding, std:
 
 class XInputPadHold {
 public:
-    // `install`: hook the host's XInputGetState (VODKA only); otherwise this
-    // does nothing.
+    // `install`: hook the host's XInputGetState; otherwise this does nothing.
     explicit XInputPadHold(bool install);
     ~XInputPadHold();
     XInputPadHold(const XInputPadHold&) = delete;
@@ -55,6 +55,7 @@ public:
 private:
     static unsigned long __stdcall HookedXInputGetState(unsigned long user, void* state);
     static void Install();
+    static bool Hook(void** slot);
 
     static std::atomic<unsigned long long> asked_;  // GetTickCount64 of the last ask
 };

@@ -31,6 +31,7 @@
 #include "gta6/MenuSounds.h"
 #include "gta6/GameClock.h"
 #include "gta6/GameMemory.h"
+#include "gta6/DataFiles.h"
 #include "gta6/GameActions.h"
 #include "gta6/GamePlayer.h"
 #include "gta6/Overlay.h"
@@ -420,10 +421,6 @@ private:
     std::vector<std::uint32_t> partSlots_, partFitted_, partsShown_;
     std::vector<int> partTypes_;                     // the places Part type lists
     std::uintptr_t partsCar_ = 0;
-    struct Spot {
-        Place place;
-        std::string region, category;
-    };
     std::vector<Spot> spots_;               // locations.txt's
     std::vector<std::size_t> spotsShown_;   // what Place lists
     bool riotOnYou_ = false;
@@ -492,7 +489,7 @@ private:
     Overlay overlay_;
     Host host_ = CurrentHost();
     DarnerPadHold padHold_;                        // darner and larp (their trainer page)
-    XInputPadHold xinputHold_{host_ == Host::Vodka};  // VODKA: no trainer page, its XInput import instead
+    XInputPadHold xinputHold_{HoldsPadOnImport(host_, LarpTrainerPageOn())};  // no trainer page: the host's XInput import instead
     MenuKeyBlock keyBlock_;
 
     GameImage image_;

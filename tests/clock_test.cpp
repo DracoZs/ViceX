@@ -1,9 +1,13 @@
 // The clock (src/gta6/GameClock.cpp), darner's menu page
-// (src/gta6/DarnerPadHold.cpp), and for VODKA the host (src/gta6/Host.h)
+// (src/gta6/DarnerPadHold.cpp), and for the other hosts the host (src/gta6/Host.h)
 // and the controller hold on the host's XInputGetState import
 // (src/gta6/XInputPadHold.cpp), here on this test's own import.
 //
 //   clock_test <clock_fake_image.dll>
+//   clock_test_delay <clock_fake_image.dll>
+//
+// The second is the same program linked as LarpMoreBetter is, with
+// xinput1_4.dll among its delayed imports.
 //
 // Checks the code search on bytes, then a whole run against a stand-in for the
 // game's image (tests/clock_fake_image.cpp), loaded under the kind of name
@@ -147,6 +151,20 @@ void HostTests() {
     Check(HostFromExeName(L"darner.exe") == Host::Darner && HostFromExeName(L"larp.exe") == Host::Larp &&
               HostFromExeName(L"vodka.exe") == Host::Vodka,
           "darner.exe, larp.exe and vodka.exe are told apart");
+    Check(HostFromExeName(L"larp-znver5.exe") == Host::Larp && HostFromExeName(L"larp-alderlake.exe") == Host::Larp,
+          "LarpMoreBetter's builds for one processor are larp");
+    Check(HostFromExeName(L"tequila.exe") == Host::Tequila && HostFromExeName(L"DarlingLucia.exe") == Host::DarlingLucia &&
+              HostFromExeName(L"victory.exe") == Host::DarlingLucia && HostFromExeName(L"victory-amd.exe") == Host::Bogdy &&
+              HostFromExeName(L"bogdy.exe") == Host::Bogdy,
+          "Tequila, DarlingLucia (its launcher starts victory.exe) and victory-bogdy too");
+    Check(HostFromExeName(L"larp-launcher.exe") == Host::Unknown && HostFromExeName(L"DarlingLucia Launcher.exe") == Host::Unknown,
+          "their launchers aren't");
+    using vicex::gta6::HoldsPadOnImport;
+    Check(HoldsPadOnImport(Host::Vodka, false) && HoldsPadOnImport(Host::Tequila, false) && HoldsPadOnImport(Host::DarlingLucia, false) &&
+              HoldsPadOnImport(Host::Bogdy, false) && HoldsPadOnImport(Host::Larp, false),
+          "without a page for trainers, the pad is held on the host's import");
+    Check(!HoldsPadOnImport(Host::Larp, true) && !HoldsPadOnImport(Host::Darner, false) && !HoldsPadOnImport(Host::Unknown, false),
+          "larp with its page, darner and an unknown program are left alone");
     Check(HostFromExeName(L"VODKA.EXE") == Host::Vodka, "in any case");
     Check(HostFromExeName(L"vodka-launcher.exe") == Host::Unknown && HostFromExeName(L"clock_test.exe") == Host::Unknown &&
               HostFromExeName(L"") == Host::Unknown,
@@ -183,9 +201,22 @@ void XInputHoldLogicTests() {
 void XInputHoldHookTests() {
     using vicex::gta6::XInputPadHold;
     const auto imported = [] { return *static_cast<void* volatile*>(&__imp_XInputGetState); };
-    void* const real = imported();
+    // With delayed imports, the first call puts the function where the
+    // linker's helper was: ViceX may come before that call or after it.
+    void* const helper = imported();
+    {
+        XInputPadHold early(true);
+        XINPUT_STATE state{};
+        XInputGetState(0, &state);
+        Check(early.Installed() && imported() != helper, "hooked before the host's first call, it stays hooked after it");
+    }
+    Check(imported() == helper, "and gives back what was there");
     XINPUT_STATE before{};
     const DWORD realResult = XInputGetState(0, &before);
+    void* const real = imported();
+#ifdef VICEX_TEST_DELAYED_XINPUT
+    Check(real != helper, "this build's XInput import is a delayed one");
+#endif
     {
         XInputPadHold off(false);
         Check(!off.Installed() && imported() == real, "not in VODKA, the import isn't touched");
@@ -205,6 +236,18 @@ void XInputHoldHookTests() {
     Check(imported() == real, "ViceX stopping gives the import back");
 }
 
+// What the game's files are called in memory, by host.
+void ImageNameTests() {
+    using vicex::gta6::IsGameImageName;
+    Check(IsGameImageName(L"darner-image-fedcba9876543210.dll") && IsGameImageName(L"larp-image-0123456789abcdef.dll") &&
+              IsGameImageName(L"tequila-image-0123456789abcdef.dll") && IsGameImageName(L"bogdy-image-0123456789abcdef.dll") &&
+              IsGameImageName(L"larp-image-0123456789ABCDEF.DLL"),
+          "each host's name for the game is known");
+    Check(!IsGameImageName(L"-image-0123456789abcdef.dll") && !IsGameImageName(L"disk-image-tools.dll") &&
+              !IsGameImageName(L"larp-image-0123456789abcdef.exe") && !IsGameImageName(L"vicex_core.dll") && !IsGameImageName(L""),
+          "other modules aren't the game");
+}
+
 void TitleTests() {
     using vicex::gta6::FpsFromDarnerTitle;
     Check(FpsFromDarnerTitle(L"Americas | Darner v2026.12.03.01 35 fps 28.8 ms/frame 5130 draws/frame") == 35.0f,
@@ -215,6 +258,14 @@ void TitleTests() {
           "darner's title: frame generation's rate, the one on screen");
     Check(FpsFromDarnerTitle(L"Americas | darner 35 fps (frame gen 70 fps) 28.8 ms/frame") == 70.0f,
           "post-merge darner's title: frame generation's rate, the one on screen");
+    Check(FpsFromDarnerTitle(L"Americas | larp 61 fps 16.4 ms/frame 5130 draws/frame") == 61.0f, "larp's title");
+    Check(FpsFromDarnerTitle(L"Americas | DarlingLucia 60 fps 16.6 ms/frame 5130 draws/frame") == 60.0f, "DarlingLucia's");
+    Check(FpsFromDarnerTitle(L"Americas | 58 fps 17.2 ms/frame 5130 draws/frame") == 58.0f, "Tequila's, with no name");
+    Check(FpsFromDarnerTitle(L"GRAND THEFT AUTO 6 - BY BOGDY | bogdy 57 fps 17.5 ms/frame 5130 draws/frame") == 57.0f, "victory-bogdy's");
+    Check(FpsFromDarnerTitle(L"Americas | DarlingLucia 60 fps (frame gen 118 fps) 16.6 ms/frame") == 118.0f, "with frame generation");
+    Check(FpsFromDarnerTitle(L"GRAND THEFT AUTO 6 - BY BOGDY") < 0.0f && FpsFromDarnerTitle(L"Americas | capped at 60 fps") < 0.0f &&
+              FpsFromDarnerTitle(L"60 fps 16 ms/frame | Americas") < 0.0f,
+          "a title without a host's rate: none");
     Check(FpsFromDarnerTitle(L"Americas") < 0.0f, "a title without darner's rate: none");
     Check(FpsFromDarnerTitle(L"Americas 60 fps | Darner v1 starting") < 0.0f, "only a rate after darner's mark");
     Check(FpsFromDarnerTitle(L"Americas 60 fps | darner starting") < 0.0f, "only a rate after lowercase darner's mark");
@@ -237,6 +288,7 @@ int wmain(int argc, wchar_t** argv) {
     HostTests();
     XInputHoldLogicTests();
     XInputHoldHookTests();
+    ImageNameTests();
     TitleTests();
 
     const auto imagePath = folder / "darner-image-fedcba9876543210.dll";

@@ -2189,3 +2189,14 @@ Pick a slot, then Select to empty it = 슬롯을 고르고 선택하면 비웁�
 %d FPS = %d FPS
 Enter to search · Esc to cancel = Enter: 검색 · Esc: 취소
 Enter to confirm · Esc to cancel = Enter: 확인 · Esc: 취소
+
+# ---- ViceX for PengVIn
+You're in it = 이미 타고 있습니다
+You have no last vehicle = 마지막으로 탄 차량이 없습니다
+The other character isn't in the world right now = 다른 캐릭터가 지금 월드에 없습니다
+Couldn't spawn it here = 여기에 생성할 수 없습니다
+Face nearby water to spawn a boat = 보트를 생성하려면 가까운 물을 바라보세요
+Still making the last one = 이전 차량을 아직 만드는 중입니다
+The game couldn't make it = 게임이 만들지 못했습니다
+This PengVIn doesn't make vehicles for mods = 이 PengVIn은 모드용 차량을 만들지 않습니다
+Not in ViceX for PengVIn yet = PengVIn용 ViceX에는 아직 없습니다

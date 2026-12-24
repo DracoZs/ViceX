@@ -1373,3 +1373,14 @@
 {"The game goes ten times slower while you use the menu", "Le jeu va dix fois plus lentement pendant que vous utilisez le menu", "El juego va diez veces más lento mientras usas el menú", "Игра идёт в десять раз медленнее, пока вы в меню", "使用菜单时游戏慢十倍", "Das Spiel läuft zehnmal langsamer, während du das Menü benutzt"},
 {"Random vehicle", "Véhicule au hasard", "Vehículo al azar", "Случайный транспорт", "随机载具", "Zufälliges Fahrzeug"},
 {"Any model of the lists below", "N'importe quel modèle des listes ci-dessous", "Cualquier modelo de las listas de abajo", "Любая модель из списков ниже", "下方列表中的任意型号", "Irgendein Modell aus den Listen unten"},
+
+// ---- ViceX for PengVIn
+{"You're in it", "Vous êtes dedans", "Estás dentro", "Вы уже в нём", "你就在里面", "Du sitzt drin"},
+{"You have no last vehicle", "Vous n'avez pas de dernier véhicule", "No tienes ningún último vehículo", "У вас нет последнего транспорта", "你没有上一辆载具", "Du hast kein letztes Fahrzeug"},
+{"The other character isn't in the world right now", "L'autre personnage n'est pas dans le monde en ce moment", "El otro personaje no está en el mundo ahora mismo", "Другого персонажа сейчас нет в мире", "另一位角色现在不在世界中", "Die andere Figur ist gerade nicht in der Welt"},
+{"Couldn't spawn it here", "Impossible de le créer ici", "No se pudo generar aquí", "Не удалось создать здесь", "无法在这里生成", "Konnte hier nicht erzeugt werden"},
+{"Face nearby water to spawn a boat", "Placez-vous face à l'eau, tout près, pour créer un bateau", "Ponte de cara al agua, cerca, para generar un barco", "Чтобы создать лодку, встаньте лицом к воде рядом", "面向附近的水面才能生成船", "Stell dich nah ans Wasser und schau darauf, um ein Boot zu erzeugen"},
+{"Still making the last one", "Le précédent est encore en cours de création", "Todavía se está creando el anterior", "Предыдущий ещё создаётся", "上一辆还在生成", "Das letzte wird noch erzeugt"},
+{"The game couldn't make it", "Le jeu n'a pas pu le créer", "El juego no pudo crearlo", "Игра не смогла его создать", "游戏无法生成它", "Das Spiel konnte es nicht erzeugen"},
+{"This PengVIn doesn't make vehicles for mods", "Ce PengVIn ne crée pas de véhicules pour les mods", "Este PengVIn no crea vehículos para los mods", "Этот PengVIn не создаёт транспорт для модов", "此版本的 PengVIn 不为模组生成载具", "Dieses PengVIn erzeugt keine Fahrzeuge für Mods"},
+{"Not in ViceX for PengVIn yet", "Pas encore dans ViceX pour PengVIn", "Aún no está en ViceX para PengVIn", "Пока нет в ViceX для PengVIn", "ViceX 的 PengVIn 版暂无此功能", "Noch nicht in ViceX für PengVIn"},

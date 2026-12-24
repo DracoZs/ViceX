@@ -2189,3 +2189,14 @@ Pick a slot, then Select to empty it = Bir yuva seç, sonra boşaltmak için Se�
 %d FPS = %d FPS
 Enter to search · Esc to cancel = Aramak için Enter · İptal için Esc
 Enter to confirm · Esc to cancel = Onaylamak için Enter · İptal için Esc
+
+# ---- ViceX for PengVIn
+You're in it = Zaten içindesiniz
+You have no last vehicle = Son aracınız yok
+The other character isn't in the world right now = Diğer karakter şu anda dünyada değil
+Couldn't spawn it here = Burada oluşturulamadı
+Face nearby water to spawn a boat = Tekne oluşturmak için yakındaki suya dönün
+Still making the last one = Önceki hâlâ oluşturuluyor
+The game couldn't make it = Oyun bunu oluşturamadı
+This PengVIn doesn't make vehicles for mods = Bu PengVIn modlar için araç oluşturmuyor
+Not in ViceX for PengVIn yet = PengVIn için ViceX'te henüz yok

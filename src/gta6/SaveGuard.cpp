@@ -10,6 +10,7 @@
 #include <system_error>
 
 #include "core/Version.h"
+#include "gta6/Host.h"
 
 namespace vicex::gta6::saves {
 namespace {
@@ -92,8 +93,13 @@ const char* WhyTag(Why why) {
 }
 
 std::string HostOf(const fs::path& exe) {
+    switch (HostFromExeName(exe.filename().wstring())) {
+        case Host::DarlingLucia: return "darlinglucia";
+        case Host::Bogdy: return "bogdy";
+        default: break;
+    }
     const std::string name = Lower(exe.filename().wstring());
-    for (const char* host : {"vodka", "larp", "darner"}) {
+    for (const char* host : {"vodka", "larp", "darner", "tequila"}) {
         if (name.find(host) != std::string::npos) return host;
     }
     return "other";
@@ -110,8 +116,18 @@ fs::path FindSaves(const fs::path& exe, const Env& env) {
         add(env(L"DARNER_DATA_DIR"));
         add(env(L"DARNER_HOME"), "data");
         add(env(L"LOCALAPPDATA"), "darner\\data");
+    } else if (host == "tequila") {
+        add(env(L"TEQUILA_DATA_DIR"));
+        add(exe.parent_path().parent_path().wstring(), "data");  // <runner>\bin\tequila.exe
+        add(env(L"LOCALAPPDATA"), "tequila\\data");
+    } else if (host == "bogdy") {
+        add(env(L"BOGDY_DATA_DIR"));
+        add(exe.parent_path().wstring(), "data");
+        add(env(L"LOCALAPPDATA"), "VIctoryBogdy\\data");  // its launcher's
+        add(env(L"LOCALAPPDATA"), "bogdy\\data");
     } else {
         add(env(L"LARP_DATA_DIR"));
+        if (host == "darlinglucia") add(env(L"LOCALAPPDATA"), "DarlingLucia\\data");
         if (host == "vodka") add(env(L"APPDATA"), "app.skuza.vodka\\data");
         if (host == "larp") {
             add(exe.parent_path().parent_path().wstring(), "data");  // <root>\bin\larp.exe

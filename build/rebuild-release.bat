@@ -8,7 +8,7 @@ call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build
 set "SRC=%~dp0.."
 set "B=%~dp0"
 set "O=%~dp0obj"
-set "FLAGS=/nologo /EHsc /std:c++17 /O2 /MT /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE /W3 /I"%SRC%\src" /Fo"%O%\\""
+set "FLAGS=/nologo /EHsc /std:c++17 /O2 /MT /utf-8 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE /W3 /I"%SRC%\src" /Fo"%O%\\""
 if not exist "%O%" mkdir "%O%"
 if not exist "%B%darner\vicex" mkdir "%B%darner\vicex"
 

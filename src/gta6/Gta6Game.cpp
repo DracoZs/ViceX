@@ -15,6 +15,9 @@
 #include "core/Lang.h"
 #include "core/Version.h"
 #include "gta6/DarnerTitle.h"
+#include "gta6/DataFiles.h"
+#include "gta6/GameLists.h"
+#include "gta6/MenuImages.h"
 #include "gta6/Relationship.h"
 #include "gta6/Temperament.h"
 #include "gta6/TextPrompt.h"
@@ -69,131 +72,6 @@ const std::set<std::string> kWeatherOptions{"Main menu/World", "World/Weather"};
 const std::set<std::string> kSpawnOptions{"Main menu/Vehicles", "Vehicles/Spawn vehicle"};
 // The health cheat repairs the vehicle the player is in too.
 const std::set<std::string> kRepairOptions{"Main menu/Vehicles", "Vehicles/Repair"};
-
-// Script natives behind the options below (modpapi/scripthook-vi's database).
-namespace nat {
-constexpr std::uint64_t kSetVehicleDirtLevel = 0x116EA2F58A73CB9F;
-constexpr std::uint64_t kSetVehicleOnGroundProperly = 0xFE1F80AD8D9CCCDA;
-constexpr std::uint64_t kSetVehicleForwardSpeed = 0x60ED09180606D50B;
-constexpr std::uint64_t kSetVehicleTyresCanBurst = 0xCAEF901A142F5B16;
-constexpr std::uint64_t kSetEntityCanBeDamaged = 0x46F179E0F2F92ADD;
-constexpr std::uint64_t kSetVehicleCheatPowerIncrease = 0xAD41E5E73182066B;
-constexpr std::uint64_t kSetEntityAsMissionEntity = 0xF7D1A79123E63D77;
-constexpr std::uint64_t kDeleteEntity = 0x42E65B68B32C7387;
-constexpr std::uint64_t kSetPedCanBeKnockedOffVehicle = 0xE4B883B7859ACA96;
-constexpr std::uint64_t kSetPedCanRagdoll = 0xA95AB1D54ED7C88F;
-constexpr std::uint64_t kSetPedCanRagdollFromPlayerImpact = 0x16F545DA2066C11A;
-constexpr std::uint64_t kSetRagdollBlockingFlags = 0x988D727BD996A138;
-constexpr std::uint64_t kClearRagdollBlockingFlags = 0x302FF5B42792EFE0;
-// GTA V's eRagdollBlockingFlags, every cause but "allow block dead ped" (1 << 12).
-constexpr std::uint64_t kRagdollBlockAll = 0x3FFFF & ~(1u << 12);
-constexpr std::uint64_t kSetEntityVisible = 0x37B27ED0E86B4B03;
-constexpr std::uint64_t kClearPedBloodDamage = 0x5A5BA7E8701DD98A;
-constexpr std::uint64_t kClearPedWetness = 0x255BC181638DF889;
-constexpr std::uint64_t kClearPedEnvDirt = 0x597BAD5A9A7A26AA;
-constexpr std::uint64_t kSetPedInfiniteAmmoClip = 0x494358BE0455E1F9;
-constexpr std::uint64_t kSetTimeScale = 0xAF7AB7A9697D509F;
-constexpr std::uint64_t kVehicleDensityThisFrame = 0x03D84ECC9F9C8B14;
-constexpr std::uint64_t kRandomVehicleDensityThisFrame = 0x6F1E15F3E06E2BBB;
-constexpr std::uint64_t kParkedVehicleDensityThisFrame = 0xC729E2B501205689;
-constexpr std::uint64_t kPedDensityThisFrame = 0x20E10293D13ADD21;
-constexpr std::uint64_t kScenarioPedDensityThisFrame = 0x5E3FC76785AA9EBC;
-constexpr std::uint64_t kClearArea = 0x15882A4EC477D569;
-constexpr std::uint64_t kSetPedMoveRateOverride = 0x5AF5C62EF7A407F0;
-constexpr std::uint64_t kSetPedMaxTimeUnderwater = 0xD7261ADD945BD73A;
-constexpr std::uint64_t kSetPoliceIgnorePlayer = 0x3CDC5451252F7504;
-constexpr std::uint64_t kSetEveryoneIgnorePlayer = 0x76DA47ADCB9CF589;
-constexpr std::uint64_t kSetEntityProofs = 0x9076F4470511F663;
-constexpr std::uint64_t kSetMaxWantedLevel = 0x11DC91E6D75B42D3;
-// The wanted score's cap, one point under the 6-star line (17011) by default:
-// a script sets it to 20000 when the game gives the 6th star itself (Kerosene
-// traced it in game, its #58). Without it a raise to 6 stops at 5.
-constexpr std::uint64_t kSetMaxWantedScore = 0xEA51341D15921F32;
-constexpr std::uint64_t kSetVehicleDoorsLocked = 0xF8A2AA2669087595;
-// No key needed: lock state 1 and the two immobilizer bits of the car's
-// powertrain cleared, as Kerosene (MIT, after oakboat/gta6master and VISE)
-// does it; checked by them in game on 1.0.2.1.
-constexpr std::uint64_t kClearImmobilizerA = 0xE0EF4FFB6A7C23C7;  // (vehicle, FALSE): bit 13
-constexpr std::uint64_t kClearImmobilizerB = 0xEF7185CF3B34C7C6;  // (vehicle, FALSE): bit 12
-// _SET_NITROUS_LEVEL (vehicle, 0..1), from VISE by way of Kerosene.
-constexpr std::uint64_t kSetNitrousLevel = 0xF8608BD96BB7A1E7;
-constexpr std::uint64_t kSetCreateRandomCops = 0xFDB2AC92EFD1974D;
-constexpr std::uint64_t kSetRain = 0xD97CF029E6C203FA;
-constexpr std::uint64_t kSetWindSpeed = 0x23FB56602FF3D27D;
-constexpr std::uint64_t kForceLightningFlash = 0xAEF05F7FC9624A4D;
-constexpr std::uint64_t kGiveWeaponCollectionToPed = 0x338DA2FB7665FB50;
-constexpr std::uint64_t kSetPedAmmoByType = 0xEE189281A02E1E0F;
-constexpr std::uint64_t kRemoveAllPedAmmo = 0x14344DEBE47C3F21;
-constexpr std::uint64_t kSetVehicleStrong = 0x36077FC254CEAAEA;
-constexpr std::uint64_t kSetVehicleCanBeVisiblyDamaged = 0x17EEABE3B407ECE5;
-constexpr std::uint64_t kSetVehicleHasUnbreakableLights = 0xFD75FA0D36FC7AA1;
-constexpr std::uint64_t kSetDisableVehicleEngineFires = 0xD4F946A12EB911A0;
-constexpr std::uint64_t kSetDisableVehiclePetrolTankFires = 0xE64FB50048F67954;
-constexpr std::uint64_t kSetVehicleEngineHealth = 0x74B9AB107423A466;
-constexpr std::uint64_t kSetVehicleBodyHealth = 0x0D73985FAA33551B;
-constexpr std::uint64_t kSetVehiclePetrolTankHealth = 0x1C4136B3954D6E71;
-constexpr std::uint64_t kSetVehicleEngineOn = 0x3465D18749B305EB;
-constexpr std::uint64_t kSetVehicleLights = 0x6AD351829D60F5F1;
-constexpr std::uint64_t kSetVehicleDoorOpen = 0x5B98DBEDAAF31C6D;
-constexpr std::uint64_t kSetVehicleDoorsShut = 0xA4EE0DA55B00329B;
-constexpr std::uint64_t kSetVehicleIndicatorLights = 0x1561A233A564614A;
-constexpr std::uint64_t kSetVehicleKeepEngineOn = 0x17C5DC7CEAB64580;  // ..._WHEN_ABANDONED
-constexpr std::uint64_t kSetVehicleGravity = 0x588ADBCC60B33179;
-// Kerosene's Vehicle > Performance and Protection (its vehicles.cpp, MIT; methods only).
-constexpr std::uint64_t kModifyVehicleTopSpeed = 0x8B353295CA526C73;  // (vehicle, percent added)
-constexpr std::uint64_t kSetVehicleTyreFixed = 0xE96DF8FD94B93678;    // (vehicle, tyre 0-7)
-// MAKE_PED_DROP_WEAPON(ped, true, 0, false, false): Kerosene's Drop Current Weapon.
-constexpr std::uint64_t kMakePedDropWeapon = 0x1AFD2C98310B39A2;
-// Kerosene's Auto Drive > Cruise Around (its autodrive.cpp, MIT; method only):
-// the game's own driver, given GTA V's arguments, which this build takes.
-constexpr std::uint64_t kTaskVehicleDriveWander = 0x62CC82FFB7FEBD6A;  // (ped, vehicle, speed, style, false)
-constexpr std::uint64_t kSetDriveTaskCruiseSpeed = 0x82CE26F7A3647B42;  // (ped, speed)
-constexpr std::uint64_t kSetRandomTrains = 0x817D5675EEA93911;
-constexpr std::uint64_t kSetRandomBoats = 0xB1C924780BB2BB92;
-constexpr std::uint64_t kStopFireInRange = 0x42BDE8F724C70DB8;
-constexpr std::uint64_t kSetAllRandomPedsFlee = 0xD0E214F52A3E6759;  // ..._THIS_FRAME
-constexpr std::uint64_t kStopGameplayCamShaking = 0x6F049A061F21BC2D;
-constexpr std::uint64_t kAnimpostfxStopAll = 0xB39B02DE99A9F5F2;
-constexpr std::uint64_t kClearTimecycleModifier = 0x29CB6E04F1C0B50D;
-constexpr std::uint64_t kSetTimecycleModifierStrength = 0x3AB3C0C80248B363;
-constexpr std::uint64_t kSetTransitionTimecycleModifier = 0x0B7E27F3006D85F6;  // (name hash, seconds)
-constexpr std::uint64_t kSetRelationshipBetweenGroups = 0xC8A5C85240DA1476;
-constexpr std::uint64_t kChargeSpecialAbility = 0x8C63A2329E25363C;  // VI_CHARGE_SPECIAL_ABILITY
-constexpr std::uint64_t kActivateSpecialAbility = 0xD4EA5753445EBFF9;  // _SPECIAL_ABILITY_SET_ACTIVATE
-constexpr std::uint64_t kSetEntityCollision = 0xF6BAC47309907DF6;
-constexpr std::uint64_t kSetPedGravity = 0x495269F5600BB849;
-constexpr std::uint64_t kSetEntityAlpha = 0xE2618458F20896D4;
-constexpr std::uint64_t kResetEntityAlpha = 0xB88626548BB4610B;
-constexpr std::uint64_t kRefillAmmo = 0x543FAA0BF5D54848;  // _REFILL_AMMO_IN_CURRENT_PED_WEAPON
-constexpr std::uint64_t kDisableFarLights = 0x953D811632D7B1D0;  // _DISABLE_FAR_ARTIFICIAL_LIGHTS
-constexpr std::uint64_t kSetPedConfigFlag = 0x40BE3B9CE6EC01B3;
-constexpr std::uint64_t kSetWantedDifficulty = 0x6A7ECA88BD1256CE;
-constexpr std::uint64_t kResetWantedDifficulty = 0x7174F351F9D2EB0E;
-// rage.tools' natives for build 1.0.2.1 (corroborated or verified there).
-constexpr std::uint64_t kSetPlayerHealthRecharge = 0x14308F2177663DBB;  // SET_PLAYER_HEALTH_RECHARGE_MULTIPLIER(Player, float)
-constexpr std::uint64_t kChangePedStamina = 0x3F1794613C2B48AB;         // CHANGE_PED_STAMINA(Ped, float)
-constexpr std::uint64_t kSetDispatchCopsForPlayer = 0x7042B9CCAD69C9EC;  // SET_DISPATCH_COPS_FOR_PLAYER(Player, BOOL)
-constexpr std::uint64_t kSetPedIsDrunk = 0xFB20B8A5825E7177;             // SET_PED_IS_DRUNK(Ped, BOOL)
-constexpr std::uint64_t kOverrideOceanBeaufort = 0x077EC09603F21411;     // _OVERRIDE_OCEAN_BEAUFORT_SCALE(int, BOOL)
-// V2 stage 6 (docs/v2/11-stage6-research.md): map, radar and radio.
-constexpr std::uint64_t kSetMinimapHideFow = 0x1B95E258670B3C14;  // SET_MINIMAP_HIDE_FOW(BOOL)
-constexpr std::uint64_t kSetRadarZoom = 0x43ACC5F135472E82;       // SET_RADAR_ZOOM(int), 0 = the game's
-constexpr std::uint64_t kSetRadarZoomToDistance = 0xF55FE44ED5868091;  // SET_RADAR_ZOOM_TO_DISTANCE(float metres)
-constexpr std::uint64_t kSkipRadioForward = 0x71D163DA92244226;   // SKIP_RADIO_FORWARD()
-constexpr std::uint64_t kTurnPlayerRadioOn = 0x5F757FE3CEA9DC72;  // _TURN_PLAYER_RADIO_ON(BOOL)
-constexpr std::uint64_t kTurnPlayerRadioOff = 0xCCF4C8D984F88D22;  // _TURN_PLAYER_RADIO_OFF(BOOL)
-}  // namespace nat
-
-// Relationship groups (joaat of their names; the unnamed ones are as the
-// game's scripts pass them, from scripthook-vi's trainer data).
-constexpr std::uint32_t kPlayerGroup = 0x6F0783F5;    // PLAYER
-constexpr std::uint32_t kCriminalGroup = 0xB94FC338;  // CRIMINAL
-constexpr std::uint32_t kMilitaryGroup = 0xAD7B8C13;  // military
-constexpr std::uint32_t kOtherGroups[] = {0xA448EF1C, 0x4BAD542C, 0x7D0B139E, 0x7BA5D029, 0xCC7D7358, 0x471C5F65};
-// SET_RELATIONSHIP_BETWEEN_GROUPS: 1 respect, 3 neutral, 5 hate.
-constexpr int kRelations[] = {1, 3, 5};
-// fists_or_knife: the weapon collection that leaves only fists (or a knife).
-constexpr std::uint32_t kFistsCollection = 0x9D5558E1;
 
 // Needs that aren't one script native, listed with the natives' hashes below
 // (no native's hash is this small): the game's own functions (GameDirect.h,
@@ -251,36 +129,6 @@ constexpr bool kSizeWorks = false;
 #define VX_NEAR_CARS need::kPools
 #define VX_SHOTS need::kShots
 
-// Weapons: the game's loadouts (named sets of weapons), given as its scripts
-// give them, _GIVE_WEAPON_COLLECTION_TO_PED(ped, joaat(loadout),
-// joaat("LoadOut")) (modpapi/scripthook-vi, checked in game). A loadout
-// replaces what the player carries; its weapons arrive a few seconds later.
-// The names are from scripthook-vi's names table (CC BY 4.0): the four
-// cheat sets match values the game uses, the rest are loadouts its scripts give.
-struct Loadout {
-    const char* name;
-    const char* label;
-};
-constexpr Loadout kLoadouts[] = {
-    {"LOADOUT_CHEAT_HEAVY_WEAPONS", "Heavy weapons (the game's cheat)"},
-    {"LOADOUT_CHEAT_GUNSLINGER_WEAPONS", "Gunslinger (the game's cheat)"},
-    {"LOADOUT_CHEAT_BASIC_WEAPONS", "Basic weapons (the game's cheat)"},
-    {"LOADOUT_CHEAT_STEALTH_WEAPONS", "Stealth (the game's cheat)"},
-    {"LO_SWAT", "SWAT"},
-    {"LO_POLICE_OFFICER", "Police officer"},
-    {"LO_MISSION_DEFAULT_ASSAULT", "Assault rifle"},
-    {"LO_MISSION_DEFAULT_CARBINE", "Carbine"},
-    {"LO_MISSION_DEFAULT_SHOTGUN_PUMP", "Pump shotgun"},
-    {"LO_MISSION_DEFAULT_SMG_TACTICAL", "Tactical SMG"},
-    {"LO_MISSION_DEFAULT_PISTOL", "Pistol"},
-    {"LO_MELEE_BAT_EQUIPPED", "Baseball bat"},
-};
-constexpr const char* kLoadoutType = "LoadOut";
-// Ammunition types, by name (SET_PED_AMMO_BY_TYPE raises one, up to what the
-// player can carry; it never lowers it).
-constexpr const char* kAmmoTypes[] = {"AMMO_PISTOL", "AMMO_REVOLVER", "AMMO_SMG",  "AMMO_RIFLE",
-                                      "AMMO_SHOTGUN", "AMMO_SNIPER", "AMMO_MG", "AMMO_MOLOTOV"};
-
 // Body and clothes/Physique: how much fatter and more muscular each build is
 // than the character's own body (the game's body controls go from -0.5 to 1.5,
 // so 1.5 is as far as a muscle goes).
@@ -322,9 +170,6 @@ constexpr GuardWeapon kGuardWeapons[] = {
 };
 constexpr const char* kOutfitKeys[] = {"Body and clothes/Jason's outfits", "Body and clothes/Lucia's outfits",
                                        "Body and clothes/Other outfits"};
-
-// CLEAR_AREA's flags that clear people and vehicles (0 clears nothing).
-constexpr std::uint64_t kClearAreaFlags = 0x0B5C0583;
 
 // Options done with natives: each is shown when the game has all its natives
 // (and, for `vehicle`, ViceX can tell whether the player is in a vehicle).
@@ -602,41 +447,6 @@ const std::set<std::string> kDrawnOptions{
     "Tools/Game info",                   "Tools/Export settings",
 };
 
-// Player/<proof>: the bit SET_ENTITY_PROOFS takes for it (as in RDR2's natives).
-const std::pair<const char*, std::uint32_t> kProofs[] = {
-    {"Player/Bulletproof", 1},
-    {"Player/Fireproof", 2},
-    {"Player/Explosion-proof", 4},
-    {"Player/No fall or crash damage", 8},
-    {"Player/Melee-proof", 16},
-};
-
-// World/Rain, by the index picked: falling rain in GTA VI comes only from the
-// timecycle (each weather's W_MOD_precip_* module); SET_RAIN stores a value
-// nothing draws (Kerosene's weather research, MIT, and tried in Vodka
-// 2026-12-12: SET_RAIN 1.0 rained nothing). So Rain sets that module as the
-// script's timecycle modifier, and Weather's own clears it.
-constexpr const char* kRainModules[] = {nullptr, "w_mod_precip_0", "w_mod_precip_40_rain", "w_mod_precip_100_heavyrain"};
-// World/Wind, by the index picked; a negative value gives it back to the weather.
-constexpr float kWindSpeeds[] = {-1.0f, 0.0f, 5.0f, 12.0f};
-
-// World/Atmosphere: weather, rain, wind and lightning together.
-struct Scene {
-    const char* id;
-    const char* label;
-    const char* weather;
-    float rain;
-    float wind;
-    bool lightning;
-};
-constexpr Scene kScenes[] = {
-    {"storm", "Tropical storm", "AM_Tropical_Storm", 1.0f, 12.0f, true},
-    {"hurricane", "Hurricane", "AM_Hurricane", 1.0f, 30.0f, true},
-    {"heat", "Heat wave", "AM_HighPressure", 0.0f, 0.0f, false},
-    {"fog", "Foggy calm", "AM_VeryFoggy", 0.0f, 0.5f, false},
-    {"drizzle", "Grey drizzle", "AM_Drizzle", 0.25f, 3.0f, false},
-};
-
 // The settings kept up on the game's thread, by their Hold id (1 and up).
 enum HeldId : int {
     kHeldRagdoll = 1, kHeldInvisible, kHeldStamina, kHeldFastRun, kHeldBreath, kHeldCarGod, kHeldCarDamage,
@@ -704,43 +514,6 @@ const char* OptionOf(int held) {
 
 using A = GameActions;
 
-// The weather types ViceX offers: Leonida's own (the game's weather.xml,
-// "americas" set, build 1.0.2.1, as rage.tools lists it). Each name's joaat is
-// the hash the game's scripts pass (AM_Clear is 0xCF3A0F21, AM_Hurricane
-// 0x03653F47...). A weather the game lacks does nothing and says so in the log.
-const std::vector<Choice> kWeathers{
-    {"AM_Clear", "Clear sky"},
-    {"AM_Sunny", "Sunny"},
-    {"AM_HighPressure", "Hot and dry"},
-    {"AM_Scattered_Clouds", "Scattered clouds"},
-    {"AM_Clouds", "Cloudy"},
-    {"AM_Mixed", "Mixed"},
-    {"AM_Mixed_Heavy", "Heavy clouds"},
-    {"AM_OVERCAST_LIGHT", "Light overcast"},
-    {"AM_Overcast", "Overcast"},
-    {"AM_Haze", "Haze"},
-    {"AM_VeryHaze", "Thick haze"},
-    {"AM_Misty", "Misty"},
-    {"AM_PatchyMist", "Patchy mist"},
-    {"AM_Fog", "Fog"},
-    {"AM_VeryFoggy", "Thick fog"},
-    {"AM_Seafog", "Sea fog"},
-    {"AM_Drizzle", "Drizzle"},
-    {"AM_Shower", "Showers"},
-    {"AM_Rain", "Rain"},
-    {"AM_HeavyRain", "Heavy rain"},
-    {"AM_Thunder", "Thunder"},
-    {"AM_Thunder_Storm", "Thunderstorm"},
-    {"AM_Tropical_Storm", "Tropical storm"},
-    {"AM_Hurricane", "Hurricane"},
-};
-
-// A weather's hash: its name's, or the hash itself ("0x...").
-std::uint32_t WeatherHash(const std::string& id) {
-    if (id.rfind("0x", 0) == 0) return static_cast<std::uint32_t>(std::strtoul(id.c_str(), nullptr, 16));
-    return Joaat(id);
-}
-
 // Explosion types for the shots: the game's explosion tags with a known name,
 // by their index in explosion.meta (build 1.0.2.1, as rage.tools lists them).
 struct ExplosionType {
@@ -792,17 +565,6 @@ Gta6Game::Gta6Game(const std::filesystem::path& dataFolder, const std::atomic<bo
     headers_[static_cast<std::size_t>(Header::Hologram)] = load("menu-header.png");
     headers_[static_cast<std::size_t>(Header::Obsidian)] = load("menu-header-obsidian.png");
 
-    // Indexed by the Icon enum.
-    constexpr std::array<const char*, kIconCount> kIconFiles{
-        nullptr, "ui-search.png", "ui-chevron.png", "ui-arrow-left.png", "ui-toggle-track.png",
-        "ui-toggle-fill.png", "ui-toggle-knob.png", "ui-scanlines.png", "ui-star.png",
-        "ui-mark.png",
-        "ui-corner-top-left.png", "ui-corner-top-right.png", "ui-corner-bottom-left.png", "ui-corner-bottom-right.png",
-        "ui-word-vice.png", "ui-word-x-under.png", "ui-word-x-over.png", "ui-glow.png",
-        "ui-sec-favorites.png", "ui-sec-recent.png", "ui-sec-player.png", "ui-sec-vehicles.png",
-        "ui-sec-weapons.png", "ui-sec-world.png", "ui-sec-teleport.png", "ui-sec-partner.png",
-        "ui-sec-display.png", "ui-sec-settings.png", "ui-sec-active.png",
-    };
     for (std::size_t i = 0; i < kIconFiles.size(); ++i) {
         if (kIconFiles[i] != nullptr) icons_[i] = load(kIconFiles[i]);
     }
@@ -811,39 +573,8 @@ Gta6Game::Gta6Game(const std::filesystem::path& dataFolder, const std::atomic<bo
     ReadGameData();
 }
 
-namespace {
-// How light falls off, 0 where it's brightest to 1 where it's gone: eased,
-// so a glow has no visible edge.
-float Falloff(float t) {
-    if (t >= 1.0f) return 0.0f;
-    const float u = 1.0f - std::max(0.0f, t);
-    const float smooth = u * u * (3.0f - 2.0f * u);
-    return smooth * smooth;  // flat where it's brightest and where it ends, like a soft light
-}
-float Corner(float du, float dv) { return Falloff(std::sqrt(du * du + dv * dv)); }
-}  // namespace
-
 void Gta6Game::MakeLights() {
-    struct Made {
-        Icon icon;
-        int width, height;
-        float (*alpha)(float, float);
-    };
-    // Sized for the largest they're drawn at, so they're only scaled down.
-    static constexpr Made kLights[] = {
-        {Icon::FadeUp, 8, 96, [](float, float v) { return Falloff(1.0f - v); }},
-        {Icon::FadeDown, 8, 96, [](float, float v) { return Falloff(v); }},
-        {Icon::FadeLeft, 96, 8, [](float u, float) { return Falloff(1.0f - u); }},
-        {Icon::FadeRight, 96, 8, [](float u, float) { return Falloff(u); }},
-        {Icon::SoftTopLeft, 96, 96, [](float u, float v) { return Corner(1.0f - u, 1.0f - v); }},
-        {Icon::SoftTopRight, 96, 96, [](float u, float v) { return Corner(u, 1.0f - v); }},
-        {Icon::SoftBottomLeft, 96, 96, [](float u, float v) { return Corner(1.0f - u, v); }},
-        {Icon::SoftBottomRight, 96, 96, [](float u, float v) { return Corner(u, v); }},
-        {Icon::Disc, 128, 128, [](float u, float v) { return Corner(2.0f * u - 1.0f, 2.0f * v - 1.0f); }},
-        {Icon::Line, 256, 4, [](float u, float) { return Falloff(std::fabs(2.0f * u - 1.0f)); }},
-        {Icon::LineUp, 4, 256, [](float, float v) { return Falloff(std::fabs(2.0f * v - 1.0f)); }},
-    };
-    for (const Made& light : kLights) {
+    for (const Light& light : kLights) {
         icons_[static_cast<std::size_t>(light.icon)] = overlay_.MakeLight(light.width, light.height, light.alpha);
     }
 }
@@ -1195,135 +926,17 @@ std::vector<Choice> Gta6Game::WeatherTypes() { return kWeathers; }
 
 void Gta6Game::SetWeather(const std::string& weatherId) { actions_.ForceWeather(WeatherHash(weatherId)); }
 
-// Teleport > Landmarks, from vicex\locations.txt: "GTA VI Landmarks Data"
-// (CC BY 4.0) by gtadb.org and contributors (tools/make-landmarks.mjs). A line
-// per place, "id|x|y|z|region|district|category|flags|name|area"; z 0 means
-// "set down on the ground there". Places flagged closed, demolished, under
-// construction or maybe not there are left out. The positions are placed by
-// the community and approximate.
 std::vector<Place> Gta6Game::Landmarks() {
     std::vector<Place> places;
-    spots_.clear();
-    std::ifstream file(dataFolder_ / "locations.txt");
-    std::string line;
-    while (std::getline(file, line) && places.size() < 2000) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty() || line[0] == '#') continue;
-        std::vector<std::string> cells;
-        std::size_t from = 0;
-        for (std::size_t bar; (bar = line.find('|', from)) != std::string::npos; from = bar + 1) {
-            cells.push_back(line.substr(from, bar - from));
-        }
-        cells.push_back(line.substr(from));
-        if (cells.size() < 9) continue;
-        const std::string& flags = cells[7];
-        if (flags.find("closed") != std::string::npos || flags.find("demolished") != std::string::npos ||
-            flags.find("under-construction") != std::string::npos || flags.find("may-not-exist") != std::string::npos) {
-            continue;
-        }
-        Place place;
-        try {
-            place.position = Vec3{std::stof(cells[1]), std::stof(cells[2]), std::stof(cells[3])};
-        } catch (...) {
-            continue;
-        }
-        if (!std::isfinite(place.position.x) || !std::isfinite(place.position.y) || !std::isfinite(place.position.z)) continue;
-        std::string name = cells[8];
-        if (name.size() >= 2 && name.front() == '"' && name.back() == '"') name = name.substr(1, name.size() - 2);
-        if (name.empty() || name.size() > 60) continue;
-        std::string district = cells[5];
-        if (district.find("(unspecified)") != std::string::npos) district.clear();
-        place.label = district.empty() || district == name ? name : name + " (" + district + ")";
-        spots_.push_back({place, cells[4], cells[6]});
-        places.push_back(std::move(place));
-    }
+    spots_ = ReadSpots(dataFolder_ / "locations.txt");
+    for (const Spot& spot : spots_) places.push_back(spot.place);
     landmarkCount_ = places.size();
     if (!places.empty()) log::Write("Teleport: " + std::to_string(places.size()) + " landmarks from locations.txt");
     return places;
 }
 
-// The vehicles to offer, from vicex\vehicles.txt or worldsmith's
-// vehicles.txt in the mods folder. Names come from the game's data, so
-// they're not part of ViceX: the file ships in the zip, not the source.
-// A line per model, "key name size", and, after it,
-// "| Category/Kind | Name shown" (the game's class and name, from the game's
-// vehicles.meta as rage.tools lists it). Lines without them go in one list
-// until the game says what each model is (ClassifyVehicles).
 std::vector<VehicleCategory> Gta6Game::ReadVehicleList() const {
-    struct Model {
-        std::string name, category, label;
-    };
-    std::vector<Model> models;
-    const auto trim = [](std::string text) {
-        const auto first = text.find_first_not_of(" \t\r");
-        if (first == std::string::npos) return std::string();
-        const auto last = text.find_last_not_of(" \t\r");
-        return text.substr(first, last - first + 1);
-    };
-    for (const auto& path : {dataFolder_ / "vehicles.txt", dataFolder_.parent_path() / "vehicles.txt"}) {
-        std::ifstream file(path);
-        std::string line;
-        while (std::getline(file, line)) {
-            if (line.empty() || line[0] == '#') continue;
-            const auto bar = line.find('|');
-            std::istringstream words(line.substr(0, bar));
-            std::string first, second;
-            words >> first >> second;
-            const bool keyed = first.size() == 16 && !second.empty() &&
-                               first.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos;
-            Model m;
-            m.name = keyed ? second : first;
-            if (m.name.empty() || m.name.size() >= 64) continue;
-            if (bar != std::string::npos) {
-                const std::string rest = line.substr(bar + 1);
-                const auto bar2 = rest.find('|');
-                m.category = trim(rest.substr(0, bar2));
-                if (bar2 != std::string::npos) m.label = trim(rest.substr(bar2 + 1));
-            }
-            if (m.label.empty() || m.label.size() >= 64) m.label = m.name;
-            models.push_back(std::move(m));
-        }
-        if (!models.empty()) break;
-    }
-    std::sort(models.begin(), models.end(), [](const Model& a, const Model& b) { return a.name < b.name; });
-    models.erase(std::unique(models.begin(), models.end(), [](const Model& a, const Model& b) { return a.name == b.name; }),
-                 models.end());
-    if (models.empty()) return {};
-    const bool sorted = std::all_of(models.begin(), models.end(), [](const Model& m) { return !m.category.empty(); });
-    if (!sorted) {
-        VehicleCategory all;
-        all.name = "All vehicles";
-        for (const auto& m : models) all.models.push_back({m.name, m.label});
-        return {all};
-    }
-    // The menu's order of the kinds; a kind not listed goes after them.
-    static const char* const kOrder[] = {"Cars", "Motorcycles and bikes", "Boats", "Aircraft",
-                                         "Emergency and military", "Work vehicles", "Trains"};
-    const auto rank = [](const std::string& category) {
-        const std::string top = category.substr(0, category.find('/'));
-        for (std::size_t i = 0; i < std::size(kOrder); ++i) {
-            if (top == kOrder[i]) return static_cast<int>(i);
-        }
-        return static_cast<int>(std::size(kOrder));
-    };
-    std::vector<VehicleCategory> categories;
-    for (const auto& m : models) {
-        auto it = std::find_if(categories.begin(), categories.end(),
-                               [&](const VehicleCategory& c) { return c.name == m.category; });
-        if (it == categories.end()) {
-            categories.push_back({m.category, {}});
-            it = categories.end() - 1;
-        }
-        it->models.push_back({m.name, m.label});
-    }
-    for (auto& c : categories) {
-        std::sort(c.models.begin(), c.models.end(), [](const Choice& a, const Choice& b) { return a.label < b.label; });
-    }
-    std::stable_sort(categories.begin(), categories.end(), [&](const VehicleCategory& a, const VehicleCategory& b) {
-        const int ra = rank(a.name), rb = rank(b.name);
-        return ra != rb ? ra < rb : a.name < b.name;
-    });
-    return categories;
+    return ReadVehicles({dataFolder_ / "vehicles.txt", dataFolder_.parent_path() / "vehicles.txt"});
 }
 
 void Gta6Game::ClassifyVehicles() {

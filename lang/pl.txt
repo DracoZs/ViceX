@@ -2189,3 +2189,14 @@ Pick a slot, then Select to empty it = Wybierz slot, potem Wybierz, aby go opró
 %d FPS = %d FPS
 Enter to search · Esc to cancel = Enter: szukaj · Esc: anuluj
 Enter to confirm · Esc to cancel = Enter: zatwierdź · Esc: anuluj
+
+# ---- ViceX for PengVIn
+You're in it = Już w nim siedzisz
+You have no last vehicle = Nie masz ostatniego pojazdu
+The other character isn't in the world right now = Drugiej postaci nie ma teraz w świecie
+Couldn't spawn it here = Nie udało się tego tu stworzyć
+Face nearby water to spawn a boat = Stań blisko wody, przodem do niej, aby stworzyć łódź
+Still making the last one = Poprzedni wciąż jest tworzony
+The game couldn't make it = Gra nie zdołała tego stworzyć
+This PengVIn doesn't make vehicles for mods = Ten PengVIn nie tworzy pojazdów dla modów
+Not in ViceX for PengVIn yet = Jeszcze nie ma w ViceX dla PengVIn

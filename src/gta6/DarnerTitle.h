@@ -1,6 +1,9 @@
 // The frame rate the host measures, which it adds to the game window's
 // title: darner writes "Americas | Darner v2026.12.03.01 35 fps ..." (or
 // " | darner " in its post-merge builds), larp writes " | larp 35 fps ...".
+// The hosts made from larp put their own name there or none: " | DarlingLucia
+// 60 fps 16.6 ms/frame ...", Tequila's " | 60 fps 16.6 ms/frame ...".
+// victory-bogdy writes a rate only when told to (BOGDY_TITLE_COUNTERS=1).
 // With frame generation, "... 35 fps (frame gen 70 fps) ...".
 #pragma once
 
@@ -23,6 +26,13 @@ inline std::size_t FindHostTag(const std::wstring& title) {
     for (const wchar_t* tag : {L" | Darner ", L" | darner ", L" | larp "}) {
         const std::size_t at = title.find(tag);
         if (at != std::wstring::npos && (found == std::wstring::npos || at < found)) found = at;
+    }
+    if (found != std::wstring::npos) return found;
+    // Another host's: after a " | ", a rate and then the time of a frame.
+    for (std::size_t at = title.find(L" | "); at != std::wstring::npos; at = title.find(L" | ", at + 1)) {
+        const std::size_t rate = title.find(L" fps", at);
+        if (rate == std::wstring::npos) break;
+        if (title.find(L" ms/frame", rate) != std::wstring::npos && title.find(L" | ", at + 1) > rate) return at;
     }
     return found;
 }

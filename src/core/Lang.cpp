@@ -1,6 +1,7 @@
 #include "core/Lang.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 #include <unordered_map>

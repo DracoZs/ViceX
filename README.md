@@ -2,7 +2,7 @@
 
 # ViceX for GTA VI
 
-A story mode trainer for **GTA VI on PC**, as a mod for [darner](#what-are-darner-larp-and-vodka), [larp](#what-are-darner-larp-and-vodka) or [VODKA](#what-are-darner-larp-and-vodka), the programs that run GTA VI's Xbox Series version on Windows. It has 438 options in a menu with a sidebar (three other looks in Settings), favorites, recent options, named profiles, search, a key of your own for any option and a help line for each. What's new in 2.1: [CHANGELOG.md](CHANGELOG.md).
+A story mode trainer for **GTA VI on PC**, as a mod for [darner](#what-are-darner-larp-and-vodka), [larp](#what-are-darner-larp-and-vodka) or [VODKA](#what-are-darner-larp-and-vodka), the programs that run GTA VI's Xbox Series version on Windows, and for four more made from larp: [LarpMoreBetter, Tequila, DarlingLucia and victory-bogdy](#the-four-newer-builds) (new in 2.1, not tried in the game yet). It has 438 options in a menu with a sidebar (three other looks in Settings), favorites, recent options, named profiles, search, a key of your own for any option and a help line for each. What's new in 2.1: [CHANGELOG.md](CHANGELOG.md).
 
 > [!WARNING]
 > ViceX runs its options through GTA VI's own code on the game's thread. **An option that goes wrong can freeze it**; **Make it mine, the criminal profile, Training and Swap character change your save**. 2.0 has been tried in VODKA, LarpCity and darner, and it works in all three. The longest session was about four hours in VODKA without a crash (2026-12-18), with God mode, Repair, Weather, Time, Infinite ammo, No reload, No recoil and Unlimited special ability. Tried before, with 1.x: Never wanted, Wanted level, Heal and armor, Spawn vehicle, Freeze time, paint, rain, both launches, Spawn person, a bodyguard, No key needed, Landmarks, Give all weapons, the speedometer and the FPS counter. Back up your saves first (in darner: <kbd>F1</kbd>, Tools, Export save) and say on the [Fluxer community](https://fluxer.gg/h3nLqh5s) which options work. [docs/PORTING.md](docs/PORTING.md) says how each one works and what can't be done yet. Every option, with its help line: [docs/FEATURES.md](docs/FEATURES.md) ([français](docs/FEATURES.fr.md), [español](docs/FEATURES.es.md), [русский](docs/FEATURES.ru.md), [中文](docs/FEATURES.zh.md), [Deutsch](docs/FEATURES.de.md)).
@@ -13,13 +13,13 @@ A story mode trainer for **GTA VI on PC**, as a mod for [darner](#what-are-darne
 
 **[Download ViceX](https://github.com/DracoZs/ViceX/releases/latest)**
 
-You need GTA VI running through VODKA, larp or darner. The official download is `ViceX-<version>.zip` from **[ViceX's releases](https://github.com/DracoZs/ViceX/releases)** here, also published on GTA Hub (Draco/ViceX), the same zip for VODKA, larp and darner. ViceX is a mod: the game build loads it from its `mods` folder when the game starts. Nothing to keep open.
+You need GTA VI running through VODKA, larp or darner, or one of [the four newer builds](#the-four-newer-builds). The official download is `ViceX-<version>.zip` from **[ViceX's releases](https://github.com/DracoZs/ViceX/releases)** here, also published on GTA Hub (Draco/ViceX), the same zip for all of them. ViceX is a mod: the game build loads it from its `mods` folder when the game starts. Nothing to keep open.
 
 1. Extract the whole zip (right-click it, **Extract All**).
-2. Close the game, then double-click **`install.bat`** and choose your game build: **[1] VODKA**, **[2] larp** or **[3] darner**. It finds the build on this PC (a game that's running, folders ViceX was installed into, VODKA's own settings, the usual folders) and asks before it changes anything. If it can't find it, **[4]** lets you drag the file you start the game with onto the window.
+2. Close the game, then double-click **`install.bat`** and choose your game build: **[1] LarpCity (larp) or LarpMoreBetter**, **[2] darner**, **[3] Tequila**, **[4] DarlingLucia** or **[5] victory-bogdy**. It finds the build on this PC (a game that's running, folders ViceX was installed into, the usual folders) and asks before it changes anything. If it can't find it, **[6]** lets you drag the file you start the game with onto the window. VODKA has no number in the menu any more: press **[6]** and drag `vodka.exe`. `update.bat` still updates ViceX there.
 3. Start the game as you always do and press <kbd>F4</kbd>.
 
-What `install.bat` does, and nothing else: it checks every file of the zip against `mods\vicex\SHA256SUMS.txt` and stops if one differs; copies `vicex.dll` and the `vicex` folder into the build's `mods` folder (VODKA: beside `vodka.exe`; larp: beside its `bin` folder; darner: `%LOCALAPPDATA%\darner\mods`, and it turns darner's mods folder on with `DARNER_MODS=1` in `darner-settings.txt`, saving the old file first); keeps your `settings.ini` and log; saves what it replaces in a `ViceX-backup` folder beside `mods` (the last 3); checks the copied files again; and notes the install in `%LOCALAPPDATA%\ViceX\installs.txt`. No administrator rights, no registry, no internet. If the game is running, it waits for you to close it.
+What `install.bat` does, and nothing else: it checks every file of the zip against `mods\vicex\SHA256SUMS.txt` and stops if one differs; copies `vicex.dll` and the `vicex` folder into the build's `mods` folder (VODKA: beside `vodka.exe`; larp: beside its `bin` folder; darner: `%LOCALAPPDATA%\darner\mods`, and it turns darner's mods folder on with `DARNER_MODS=1` in `darner-settings.txt`, saving the old file first; the others: [below](#the-four-newer-builds)); keeps your `settings.ini` and log; saves what it replaces in a `ViceX-backup` folder beside `mods` (the last 3); checks the copied files again; and notes the install in `%LOCALAPPDATA%\ViceX\installs.txt`. No administrator rights, no registry, no internet. If the game is running, it waits for you to close it.
 
 - **`update.bat`** checks GTA Hub's public release list for a newer ViceX, says which builds it would update, and downloads only when you say yes. The download is checked against the release's `SHA256SUMS.txt`, then that version's `install.bat` installs it into each build. `update.bat /check` only looks.
 - **`install.bat /restore`** puts back the version the last install replaced; **`install.bat /remove`** takes ViceX out of a build (into `ViceX-backup`, your options too). `install.bat /list` shows every build it finds, with the ViceX in each. `INSTALL.txt` in the zip has the steps, and how to do it by hand: [docs/MANUAL-INSTALL.md](docs/MANUAL-INSTALL.md).
@@ -47,7 +47,7 @@ ViceX is for story mode only. In a game on a [VI:MP](https://vimp.app/) server V
 ### Instalar (español)
 
 1. Descarga `ViceX-<versión>.zip` de las [releases de ViceX](https://github.com/DracoZs/ViceX/releases) (la misma descarga oficial está en GTA Hub) y extrae todo el zip.
-2. Cierra el juego, haz doble clic en **`install.bat`** y elige tu build: **[1] VODKA**, **[2] larp** o **[3] darner**. La busca en el PC y pregunta antes de cambiar nada; con **[4]** arrastras a la ventana el archivo con el que abres el juego. Comprueba cada archivo, guarda lo que sustituye en `ViceX-backup` y conserva tus ajustes.
+2. Cierra el juego, haz doble clic en **`install.bat`** y elige tu build: **[1] LarpCity (larp) o LarpMoreBetter**, **[2] darner**, **[3] Tequila**, **[4] DarlingLucia** o **[5] victory-bogdy** (las tres últimas y LarpMoreBetter aún no se han probado en el juego). La busca en el PC y pregunta antes de cambiar nada; con **[6]** arrastras a la ventana el archivo con el que abres el juego (así también en VODKA, que ya no tiene número). Comprueba cada archivo, guarda lo que sustituye en `ViceX-backup` y conserva tus ajustes.
 3. Abre el juego como siempre y pulsa <kbd>F4</kbd>.
 
 **`update.bat`** busca una versión nueva y solo la descarga si aceptas; la comprueba con su `SHA256SUMS.txt`. **`install.bat /restore`** vuelve a la versión anterior y **`install.bat /remove`** quita ViceX. El launcher de ViceX (2.x) ya no hace falta: ciérralo. Haz antes una copia de tus partidas: algunas opciones pueden congelar el juego, y Make it mine cambia tu partida.
@@ -67,13 +67,13 @@ ViceX is for story mode only. In a game on a [VI:MP](https://vimp.app/) server V
 
 The arrow keys, <kbd>Enter</kbd> and <kbd>Backspace</kbd> work too, but darner also passes them to the game (as the D-pad, A and B), and <kbd>F</kbd> as Y. The number pad doesn't reach the game, so it's the better choice while you play. darner and larp keep <kbd>F5</kbd>–<kbd>F10</kbd> for themselves (<kbd>F5</kbd> switches their on-foot keys, <kbd>F10</kbd> opens their settings), and darner <kbd>F1</kbd>–<kbd>F3</kbd> too. VODKA does the same with <kbd>F5</kbd> (on foot), <kbd>F6</kbd> (cursor lock), <kbd>F8</kbd> (vehicle auto-center), <kbd>F9</kbd> (its overlay) and <kbd>F10</kbd> (its settings), so leave the menu on <kbd>F4</kbd> there.
 
-With a controller, the host's trainer page keeps the D-pad, A, B, LB and RB from the game while the menu is open, so they only move the menu. larp's `bin\launch.ps1` turns it on (`LARP_TRAINER=1`, since larp 1.3). For darner, the page needs `DARNER_TRAINER=1` in darner's environment. Set it once with `setx DARNER_TRAINER 1` and open darner from a new window; with darner's FULL zip, add `$env:DARNER_TRAINER = '1'` to `Darner\bin\launch.ps1` instead, after the lines that clear the `DARNER_*` variables. VODKA has no trainer page: there ViceX itself keeps the same buttons from the game, by holding back what `vodka.exe` reads from the first Xbox controller (XInput) while the menu is open. A PlayStation controller VODKA reads directly isn't held, and doesn't move ViceX's menu either.
+With a controller, the host's trainer page keeps the D-pad, A, B, LB and RB from the game while the menu is open, so they only move the menu. larp's `bin\launch.ps1` turns it on (`LARP_TRAINER=1`, since larp 1.3). For darner, the page needs `DARNER_TRAINER=1` in darner's environment. Set it once with `setx DARNER_TRAINER 1` and open darner from a new window; with darner's FULL zip, add `$env:DARNER_TRAINER = '1'` to `Darner\bin\launch.ps1` instead, after the lines that clear the `DARNER_*` variables. VODKA, Tequila, DarlingLucia and victory-bogdy have no trainer page: there, and in larp and LarpMoreBetter without `LARP_TRAINER=1`, ViceX itself keeps the same buttons from the game, by holding back what the program reads from the Xbox controllers (XInput) while the menu is open. A PlayStation controller the program reads directly isn't held, and doesn't move ViceX's menu either.
 
 Time and the rest of World show only once ViceX has found the game's clock, and they need a story loaded: before that, `vicex.log` says so.
 
 ## How it works
 
-`install.bat` puts ViceX in the game build's `mods` folder: `vicex.dll` at the top, the trainer and data in `vicex\`. VODKA, larp and darner load every DLL at the top of their mods folder with `LoadLibraryW` when the game starts, so nothing has to stay open and nothing is injected. The loader then starts the trainer in `vicex\vicex_core.dll` through two exports, `ws_start` and `ws_stop`, and the trainer finds out which build it's in by itself: the same files serve all three.
+`install.bat` puts ViceX in the game build's `mods` folder: `vicex.dll` at the top, the trainer and data in `vicex\`. VODKA, larp and darner load every DLL at the top of their mods folder with `LoadLibraryW` when the game starts, so nothing has to stay open and nothing is injected. The loader then starts the trainer in `vicex\vicex_core.dll` through two exports, `ws_start` and `ws_stop`, and the trainer finds out which build it's in by itself: the same files serve all of them.
 
 darner and larp draw the game with their own Direct3D 12 renderer and there's no script loader for GTA VI, so ViceX draws its menu in a see-through, click-through window over the game. It shows only while the game is in front, and needs the host's borderless full screen or a window, which is how both run.
 
@@ -85,11 +85,22 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 darner and larp are separate programs that run GTA VI's Xbox Series build (`game_scarlett_master.exe`, version 1.0.2.1) on Windows. VODKA ([skuza-oss/vodka](https://github.com/skuza-oss/vodka), NVIDIA RTX cards only) is a fork of larp with its own launcher, `vodka-launcher.exe`, and installer: you start the game there, and it loads ViceX from `mods` beside `vodka.exe`. None of them is part of ViceX and each has its own terms; you need your own copy of the game. ViceX doesn't include, change or download any of the game's or the host's files.
 
+### The four newer builds
+
+Also made from larp, each with its own terms. ViceX 2.1 was fitted to them from their public code and **hasn't been tried in the game in any of them yet**; tell us how it goes.
+
+| Build | Where `install.bat` puts ViceX | Good to know |
+|---|---|---|
+| [LarpMoreBetter](https://github.com/larp-more-better/larp-more-better) | `mods` beside its `bin` folder | It uses <kbd>F2</kbd>, <kbd>F9</kbd> and <kbd>F10</kbd>; ViceX's <kbd>F2</kbd> (Prompts) can be changed in Settings › Keys |
+| [Tequila](https://github.com/neon-agi/tequila) | `runner\mods` in its folder | `TEQUILA_NO_MODS=1` turns its mods off |
+| [DarlingLucia](https://github.com/Praisser/DarlingLucia) | `%LOCALAPPDATA%\DarlingLucia\Mods`, or `Mods` in the data folder picked in its launcher | Its launcher keeps mods off and has no button for it: `install.bat` sets `allowNativeMods` to true in `launcher-settings.json`, saving the old file first. That lets every mod in the folder load. It replaces some of the game's own functions; ViceX leaves those alone, so a saved weapon may come back without one of its parts |
+| victory-bogdy (on [Radicle](https://radicle.network/nodes/oak.radicle.garden/rad%3AzAcnoYcDAjaT2pVwiEwrtdHZ2DRk)) | `mods` beside `victory-amd.exe`, in the engine version you choose | Each engine version has its own folder: run `install.bat` again after it updates. ViceX's FPS counter has no rate to show unless the engine runs with `BOGDY_TITLE_COUNTERS=1` |
+
 ## Building
 
 You need Windows x64, Visual Studio 2022 with the C++ workload, CMake 3.21 or newer, and Node.js 22 or newer for the downloads.
 
-This is ViceX on GitHub, for VODKA, larp and darner alike: its source, with no game files, no game data lists and no built files in the repository. The built mod is in the [releases](https://github.com/DracoZs/ViceX/releases). ViceX is developed and also published on GTA Hub, as Draco/ViceX.
+This is ViceX on GitHub, for every game build alike: its source, with no game files, no game data lists and no built files in the repository. The built mod is in the [releases](https://github.com/DracoZs/ViceX/releases). ViceX is developed and also published on GTA Hub, as Draco/ViceX.
 
 ```powershell
 cmake -B build -A x64

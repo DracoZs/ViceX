@@ -97,7 +97,7 @@ short MenuKeyBlock::HookedGetAsyncKeyState(int virtualKey) {
 void MenuKeyBlock::Install() {
     if (g_slotCount > 0) return;  // already in place
 
-    // The host exe's import table: darner.exe or larp.exe, whichever runs us.
+    // The host exe's import table, whichever host runs us (Host.h).
     const HMODULE exe = GetModuleHandleW(nullptr);
     if (exe == nullptr) {
         log::Write("Menu keys: no host exe found");

@@ -1,5 +1,5 @@
 // The game's image in memory, for ViceX's own thread: finding it, and reading
-// and writing it without upsetting the host (darner or larp).
+// and writing it without upsetting the host (Host.h names them).
 //
 // The host maps GTA VI as a DLL named <host>-image-<hash>.dll, after it has
 // loaded the mods, so the image may not be there yet when ViceX starts.
@@ -27,8 +27,12 @@ struct ImageSection {
     bool writable = false;
 };
 
-// The biggest <-image-*.dll of at least minBytes: darner's is
-// darner-image-<hash>.dll, larp's larp-image-<hash>.dll; the game is by far
+// Whether a module's name is one a host gives the game's files:
+// <host>-image-<hash>.dll (darner-, larp-, tequila-, bogdy-image-...; the
+// hosts made from larp keep its name or put theirs), the hash in hex.
+bool IsGameImageName(const wchar_t* module);
+
+// The biggest module of that name, of at least minBytes: the game is by far
 // the biggest of them.
 bool FindGameImage(std::uint32_t minBytes, GameImage& image);
 

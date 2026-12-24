@@ -36,6 +36,8 @@
 
 #include "gta6/GameDirect.h"
 #include "gta6/GameMemory.h"
+#include "gta6/GameNames.h"
+#include "gta6/NativeHashes.h"
 #include "gta6/SceneFile.h"
 #include "gta6/ViceHookBridge.h"
 
@@ -150,94 +152,6 @@ std::uintptr_t HandlerLock(const std::uint8_t* code, std::size_t size, std::uint
 bool StillUsableAfterFault(std::vector<std::pair<std::uint64_t, int>>& missed, std::uint64_t hash,
                            std::uintptr_t faultAddress);
 
-// A model's key: the low 64 bits of MurmurHash3_x64_128 (seed 0) of its
-// lower-cased name.
-std::uint64_t ModelKey(const std::string& name);
-// The game's 32-bit name hash (Jenkins one-at-a-time, lower-cased).
-std::uint32_t Joaat(const std::string& name);
-
-// Native hashes (modpapi/scripthook-vi's database, build 1.0.2.1).
-namespace native {
-constexpr std::uint64_t kPlayerPedId = 0x6471F11FF69D8A77;
-constexpr std::uint64_t kSetEntityInvincible = 0x3BD903475A3C78C9;
-constexpr std::uint64_t kSetEntityCoords = 0xF9F5FD94F97BC258;
-constexpr std::uint64_t kClearPlayerWantedLevel = 0x6D738559B1B46693;
-constexpr std::uint64_t kGetEntityCoords = 0x6C660BB25792A0F9;
-constexpr std::uint64_t kGetVehiclePedIsUsing = 0xE5D157829F6B52FE;
-constexpr std::uint64_t kIsPedInAnyVehicle = 0xE2DA35F466854298;
-constexpr std::uint64_t kGetClosestVehicle = 0xC9BAE7E4AD0BA2FC;
-constexpr std::uint64_t kGetEntityModel = 0x6DEF2C9A2589560C;
-constexpr std::uint64_t kGetPlayersLastVehicle = 0xF4F4E615D069188D;
-constexpr std::uint64_t kSetPedIntoVehicle = 0x61E3F9C208A4F29D;
-constexpr std::uint64_t kSetVehicleIsStolen = 0x200DA36593CD037E;
-constexpr std::uint64_t kSetVehicleHasBeenOwnedByPlayer = 0x12C6863A44A5C057;
-constexpr std::uint64_t kSetVehicleInfluencesWantedLevel = 0x02AFE25D3E7BD0BF;
-constexpr std::uint64_t kCancelAllPoliceReports = 0x898F4E904B06F050;
-constexpr std::uint64_t kIsWaypointActive = 0x3954A11BDFD4E440;
-constexpr std::uint64_t kIsGameplayCamRendering = 0xB7CB1BED799F158E;
-constexpr std::uint64_t kIsCinematicCamRendering = 0xCE552407408387F8;
-constexpr std::uint64_t kGetWaypointCoords = 0x3C0878C4D64CF2F8;
-constexpr std::uint64_t kGetGroundZAndNormal = 0x9CE61954D5D63565;
-constexpr std::uint64_t kFreezeEntityPosition = 0x294E68AB82610485;
-constexpr std::uint64_t kIsPedJumping = 0xFF5F4068312543A6;
-constexpr std::uint64_t kGetEntityForwardVector = 0xA44F6468DBED263F;
-constexpr std::uint64_t kSetEntityVelocity = 0x91692E90E3664484;
-constexpr std::uint64_t kGetGameplayCamRot = 0xA7D6A859FDAD2D4A;
-constexpr std::uint64_t kGetEntityHeading = 0x91D0AAF83DCF226A;
-constexpr std::uint64_t kGetPedNearbyPeds = 0x8173B594DC070A03;
-constexpr std::uint64_t kGetPedNearbyVehicles = 0x05DEF27D30079634;
-constexpr std::uint64_t kGetScreenCoordFromWorldCoord = 0x3374F13934AF2850;
-constexpr std::uint64_t kGetEntityHealth = 0x158C3F087DC97878;
-constexpr std::uint64_t kGetEntityMaxHealth = 0x92E8F3C3EA28A89F;
-constexpr std::uint64_t kSetEntityHealth = 0x742054EA53D89812;
-constexpr std::uint64_t kGetPedRelationshipGroupHash = 0x9D26A0FB82422FB7;
-constexpr std::uint64_t kIsPedInCombat = 0x9959D871B7A60E03;
-constexpr std::uint64_t kIsPedDeadOrDying = 0x7736AFC7CCE82124;
-constexpr std::uint64_t kIsEntityDead = 0x18AFB44582A4E077;
-constexpr std::uint64_t kExplodeVehicle = 0x13A896288A231261;
-constexpr std::uint64_t kSetVehicleDoorsLocked = 0xF8A2AA2669087595;
-constexpr std::uint64_t kAddExplosion = 0x6256DACF8290A709;
-constexpr std::uint64_t kIsPedShooting = 0x32F80E5ECB9E97D7;
-constexpr std::uint64_t kGetGameplayCamCoord = 0xF467A691A6ACDFDF;
-constexpr std::uint64_t kStartShapeTestNow = 0x5CE1AA79C886F927;  // START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE
-constexpr std::uint64_t kGetShapeTestResult = 0xAEF704E212175383;
-constexpr std::uint64_t kGetPedVital = 0x8A0D044446E8FB87;
-constexpr std::uint64_t kGetPedVitalMax = 0x9B2B5774602469A3;
-constexpr std::uint64_t kSetPedVital = 0xC3357AF4A6E5DEC9;
-constexpr std::uint64_t kSecondPlayerPed = 0xDA47D31E9BE29968;
-constexpr std::uint64_t kIsControlPressed = 0x6A8DA5B50C5DE432;
-constexpr std::uint64_t kGetEntitySpeed = 0x5ACC207E04945AEF;
-constexpr std::uint64_t kSetVehicleForwardSpeed = 0x60ED09180606D50B;
-constexpr std::uint64_t kIsPedBeingArrested = 0xBA0129776F5F60C5;
-constexpr std::uint64_t kResetPlayerArrestState = 0x3CE0E8AFED6E86CE;
-constexpr std::uint64_t kClearPedTasks = 0xE9500D321E10C3ED;
-constexpr std::uint64_t kGetOffsetInWorldCoords = 0x4F1ED7B7E7660CD7;  // GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS
-constexpr std::uint64_t kSetEntityHeading = 0xBA3B9AE430D463F9;
-constexpr std::uint64_t kSetVehicleOnGroundProperly = 0xFE1F80AD8D9CCCDA;
-constexpr std::uint64_t kIsEntityInAir = 0xB68DFF497791C813;
-constexpr std::uint64_t kIsPedFalling = 0x0E3B205C046D5EFD;
-constexpr std::uint64_t kSetPedAccuracy = 0xE2B62149851047A3;
-constexpr std::uint64_t kRemoveAllPedAmmo = 0x14344DEBE47C3F21;
-constexpr std::uint64_t kSetPedMaxHealth = 0xB0CBE62C0A09C873;
-constexpr std::uint64_t kGetPlayerIndex = 0x26A8372BB81C7A4F;
-constexpr std::uint64_t kPlayerCharacterHash = 0x6BB683FC651CCE47;  // VI_GET_PLAYER_CHARACTER_HASH
-constexpr std::uint64_t kDecorExistOn = 0xCB9B2320262E3240;
-constexpr std::uint64_t kDecorGetInt = 0x889D0264BB249D8D;
-constexpr std::uint64_t kDecorSetInt = 0xAD59F6F01770B280;
-constexpr std::uint64_t kDecorSetBool = 0x64E3C88D01D91B9F;
-constexpr std::uint64_t kSetEntityAsMissionEntity = 0xF7D1A79123E63D77;
-constexpr std::uint64_t kSetEntityVisible = 0x37B27ED0E86B4B03;          // (entity, visible)
-constexpr std::uint64_t kGiveWeaponCollectionToPed = 0x338DA2FB7665FB50;  // (ped, collection, "LoadOut")
-constexpr std::uint64_t kDeleteVehicle = 0x73B58F071DF56F62;
-// Unnamed in the database; what worldsmith's Make it mine calls:
-constexpr std::uint64_t kVehicleRecord = 0xB06B500DCD937238;          // (vehicle, true) -> the game's record of it
-constexpr std::uint64_t kCharacterVehicle = 0x65F45909812A5248;       // (character id, vehicle)
-constexpr std::uint64_t kCharacterVehicleState = 0xC663AE0D5D968A80;  // (character id, 7, 8 or 9)
-constexpr std::uint64_t kCharacterVehicleOn = 0x480014E54CD33903;     // (character id, true)
-constexpr std::uint64_t kCreatePedAsync = 0x84FAC91ED5FE7B56;         // VI_CREATE_PED_ASYNC
-constexpr std::uint64_t kCreateObjectAsync = 0xB5D931480F975EE7;      // VI_CREATE_OBJECT_ASYNC
-constexpr std::uint64_t kGetIdOfThisThread = 0x9410969FAAADA3CB;
-}  // namespace native
 
 // Natives the command console and actions.txt never call: each closed the
 // game when called plainly. VI_CREATE_PED_ASYNC needs the calling program's
@@ -259,12 +173,6 @@ bool ReadGame(std::uintptr_t at, void* out, std::size_t size);
 inline bool MayReleaseNativeLock(std::uint32_t holder, std::uint32_t self, bool holderIsAnotherThreadHere) {
     return holder == self || !holderIsAnotherThreadHere;
 }
-
-// The relationship group the game's police are in (joaat "cop").
-constexpr std::uint32_t kCopGroup = 0xA49E591C;
-// The controls the game's horn and jump are on (joaat "INPUT_VEH_HORN", "INPUT_JUMP").
-constexpr std::uint32_t kHornControl = 0x63A0D258;
-constexpr std::uint32_t kJumpControl = 0xD9D0E1C0;
 
 // The script array a native like GET_PED_NEARBY_PEDS hands back: its count at
 // +8, the size of one element at +0x10, the elements from +0x28 (the game's

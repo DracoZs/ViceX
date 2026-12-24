@@ -8,6 +8,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstring>
+#include <cwchar>
+#include <cwctype>
 #include <iterator>
 
 namespace vicex::gta6 {
@@ -105,6 +107,16 @@ bool CopyGuarded(void* to, const void* from, std::size_t size) {
 
 }  // namespace
 
+bool IsGameImageName(const wchar_t* module) {
+    constexpr wchar_t kMark[] = L"-image-";
+    const wchar_t* const mark = std::wcsstr(module, kMark);
+    if (mark == nullptr || mark == module) return false;
+    const wchar_t* at = mark + std::size(kMark) - 1;
+    const wchar_t* const hash = at;
+    while (std::iswxdigit(*at)) ++at;
+    return at - hash >= 8 && _wcsicmp(at, L".dll") == 0;
+}
+
 bool FindGameImage(std::uint32_t minBytes, GameImage& image) {
     image = {};
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
@@ -112,12 +124,7 @@ bool FindGameImage(std::uint32_t minBytes, GameImage& image) {
     MODULEENTRY32W entry{};
     entry.dwSize = sizeof(entry);
     for (BOOL more = Module32FirstW(snapshot, &entry); more; more = Module32NextW(snapshot, &entry)) {
-        // darner maps the title as darner-image-<hash>.dll, larp as
-        // larp-image-<hash>.dll; the title's own DLLs get other names.
-        if (_wcsnicmp(entry.szModule, L"darner-image-", 13) != 0 &&
-            _wcsnicmp(entry.szModule, L"larp-image-", 11) != 0) {
-            continue;
-        }
+        if (!IsGameImageName(entry.szModule)) continue;
         if (entry.modBaseSize >= minBytes && entry.modBaseSize > image.size) {
             image.base = reinterpret_cast<std::uintptr_t>(entry.modBaseAddr);
             image.size = entry.modBaseSize;

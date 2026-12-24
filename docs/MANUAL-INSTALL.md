@@ -27,6 +27,10 @@ mods\
 | **VODKA** | `mods` beside `vodka.exe` (VODKA's launcher's **Mods › Open folder** opens it) | VODKA's README, "Mods" (observed) | **Not yet** |
 | **larp** | `mods` beside the larp launcher (or beside `bin\` when the exe is in `bin\`); portable larp reads only its own | another trainer's README (reported); VODKA says its mod loading is based on LarpCity's | **Not yet** |
 | **darner** | `%LOCALAPPDATA%\darner\mods` (or the folder chosen in darner's F1 menu). Builds from 2026-12-11 load it by default; older ones need `DARNER_MODS=1` in `darner-settings.txt` | ViceX 1.0.x installed here; another trainer's README for the setting (reported) | 1.0.x yes; **1.2.x not yet** |
+| **LarpMoreBetter** | `mods` beside its `bin` folder | its public code | **Not yet** |
+| **Tequila** | `runner\mods` in Tequila's folder, beside `runner\bin` | its docs and public code | **Not yet** |
+| **DarlingLucia** | `%LOCALAPPDATA%\DarlingLucia\Mods`; with its launcher closed, also set `"allowNativeMods": true` in `launcher-settings.json`, in the folder above | its public code | **Not yet** |
+| **victory-bogdy** | `mods` beside `victory-amd.exe`, in each version's folder in `%LOCALAPPDATA%\VIctoryBogdy\launcher\versions` | its public code | **Not yet** |
 
 Put ViceX in **one** place only. If a second copy loads anyway (larp searches more than one folder; the old ViceX launcher, if it's still open, may load it too), ViceX releases after 1.2.1 start only the first and writes "another ViceX is already running in this game" in `vicex\vicex.log`.
 

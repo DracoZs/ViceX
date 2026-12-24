@@ -12,6 +12,8 @@
 #include <sstream>
 #include <system_error>
 
+#include "gta6/Host.h"
+
 namespace vicex::gta6::crash {
 namespace {
 
@@ -57,6 +59,11 @@ bool IsViceX(const std::string& module) {
 
 // The game's own code: each host maps it from a file named <host>-image-<hash>.dll.
 bool IsGame(const std::string& module) { return module.find("-image-") != std::string::npos; }
+
+// The programs that run the game (Host.h; the module names here are in lower case).
+bool IsHost(const std::string& module) {
+    return HostFromExeName(std::wstring(module.begin(), module.end())) != Host::Unknown;
+}
 
 bool IsGraphics(const std::string& module) {
     for (const char* name : {"nvwgf2um", "nvoglv", "nvlddmkm", "nvngx", "nvapi", "amdxx", "amdxc", "atidxx", "atiumd", "igd", "igc",
@@ -150,7 +157,7 @@ Verdict Judge(const Record& record, const std::vector<std::string>& mods) {
     else if (isMod(verdict.module)) verdict.where = Where::OtherMod;
     else if (IsGame(verdict.module)) verdict.where = Where::Game;
     else if (IsGraphics(verdict.module)) verdict.where = Where::Graphics;
-    else if (verdict.module == "vodka.exe" || verdict.module == "larp.exe" || verdict.module == "darner.exe") verdict.where = Where::Host;
+    else if (IsHost(verdict.module)) verdict.where = Where::Host;
     else if (Starts(verdict.module, "ntdll") || Starts(verdict.module, "kernel") || Starts(verdict.module, "ucrtbase") ||
              Starts(verdict.module, "vcruntime") || Starts(verdict.module, "msvcp") || Starts(verdict.module, "win32u")) {
         // Windows's own code fails on what it was given: whoever called it says more.

@@ -1169,7 +1169,7 @@ void Trainer::BuildMenu() {
         MenuItem& row = menu_.AddSubmenu(settings, "Not available here", page);
         row.help = "Options this game build or host doesn't have, and why";
         for (const auto& [label, why] : unavailable) {
-            MenuItem& item = menu_.AddAction(page, label, [this, why] { Notify(why); });
+            MenuItem& item = menu_.AddAction(page, label, [this, why = why] { Notify(why); });
             item.help = why;
             item.searchable = false;  // not a favorite, not a search result: it does nothing
         }

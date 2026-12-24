@@ -156,6 +156,16 @@ if(VICEX_BUILD_TESTS)
   vicex_warnings(clock_test)
   add_dependencies(clock_test clock_fake_image)
   add_test(NAME clock COMMAND clock_test $<TARGET_FILE:clock_fake_image>)
+  # The same, linked as LarpMoreBetter is: xinput1_4.dll is a delayed import.
+  add_executable(clock_test_delay tests/clock_test.cpp src/gta6/GameClock.cpp src/gta6/GameMemory.cpp
+                 src/gta6/DarnerPadHold.cpp src/gta6/XInputPadHold.cpp src/gta6/Log.cpp)
+  target_include_directories(clock_test_delay PRIVATE src)
+  target_compile_definitions(clock_test_delay PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE VICEX_TEST_DELAYED_XINPUT)
+  target_link_libraries(clock_test_delay PRIVATE delayimp)
+  target_link_options(clock_test_delay PRIVATE /DELAYLOAD:xinput1_4.dll)
+  vicex_warnings(clock_test_delay)
+  add_dependencies(clock_test_delay clock_fake_image)
+  add_test(NAME clock_delayed_xinput COMMAND clock_test_delay $<TARGET_FILE:clock_fake_image>)
 
   # The player against stand-ins in the test's own process (tests/player_test.cpp).
   add_executable(player_test tests/player_test.cpp src/gta6/GamePlayer.cpp src/gta6/GameMemory.cpp)

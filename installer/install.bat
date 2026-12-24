@@ -3,16 +3,19 @@ rem ============================================================================
 rem  ViceX installer
 rem
 rem  Extract the zip anywhere, then double-click this file. It asks which game build you want ViceX in
-rem  (VODKA, larp or darner), finds that build on this PC and copies ViceX into the folder the build
+rem  (LarpCity, LarpMoreBetter, darner, Tequila, DarlingLucia or victory-bogdy), finds that build on this PC and copies ViceX into the folder the build
 rem  loads mods from. Nothing is changed until you say yes.
 rem
 rem  What it does, and nothing else:
 rem   - checks every file of this zip against mods\vicex\SHA256SUMS.txt first, and stops if one differs;
 rem   - copies mods\vicex.dll and the mods\vicex folder into the build's mods folder:
-rem       VODKA    the mods folder beside vodka.exe
-rem       larp     the mods folder beside larp's bin folder
+rem       LarpCity and LarpMoreBetter  the mods folder beside their bin folder
 rem       darner   %LOCALAPPDATA%\darner\mods (darner's home), and turns darner's mods folder on
 rem                (DARNER_MODS=1 in darner-settings.txt; the old file is saved first);
+rem       Tequila  the mods folder beside Tequila's bin folder (runner\mods)
+rem       DarlingLucia  %LOCALAPPDATA%\DarlingLucia\Mods (its launcher's), and lets its launcher load mods
+rem                ("allowNativeMods" in launcher-settings.json; the old file is saved first);
+rem       victory-bogdy  the mods folder beside victory-amd.exe, in the engine version you choose;
 rem   - keeps your options (vicex\settings.ini, the log: they aren't in the zip), and takes them from the old
 rem     ViceX launcher's copy the first time;
 rem   - saves what it replaces in a ViceX-backup folder beside the mods folder (the last 3 are kept), so
@@ -22,8 +25,8 @@ rem  No administrator rights, no changes to the registry, no internet: only upda
 rem  Rather do it by hand? INSTALL.txt has the steps.
 rem
 rem  Options (double-clicking needs none):
-rem    install.bat vodka            that build: finds its folder (also larp or darner)
-rem    install.bat "D:\Games\vodka" that folder: the one you start the game from, its exe, or its mods folder
+rem    install.bat larp             that build: finds its folder (also darner, tequila, darlinglucia or bogdy)
+rem    install.bat "D:\Games\larp"  that folder: the one you start the game from, its exe, or its mods folder
 rem    /remove     takes ViceX out of a build (into ViceX-backup, so nothing is lost)
 rem    /restore    puts back the version the last install replaced
 rem    /list       prints every build found on this PC, one line each: build|mods folder|ViceX version there
@@ -47,7 +50,7 @@ exit /b %ERRORLEVEL%
 
 ###VICEX-INSTALLER###
 # Test hooks, never set by players: VICEX_INSTALLER_HOME stands in for %LOCALAPPDATA%\ViceX,
-# VICEX_TEST_LOCALAPPDATA for %LOCALAPPDATA% (darner's home), VICEX_TEST_SEARCH for the folders searched
+# VICEX_TEST_LOCALAPPDATA for %LOCALAPPDATA% (darner's home, DarlingLucia's, victory-bogdy's), VICEX_TEST_SEARCH for the folders searched
 # (separated by ;). With VICEX_INSTALLER_HOME set, nothing outside the test's folders is read or looked at:
 # no running games, no old launcher, no VODKA settings, no registry.
 $ErrorActionPreference = 'Stop'
@@ -58,9 +61,18 @@ $Local = if ($env:VICEX_TEST_LOCALAPPDATA) { $env:VICEX_TEST_LOCALAPPDATA } else
 $StateDir = if ($Testing) { $env:VICEX_INSTALLER_HOME } else { Join-Path $env:LOCALAPPDATA 'ViceX' }
 $InstallsFile = Join-Path $StateDir 'installs.txt'
 $Stamp = Get-Date -Format 'yyyy-MM-dd_HHmmss'
-$Builds = [ordered]@{ vodka = 'VODKA'; larp = 'larp'; darner = 'darner' }
-# The processes each build's game runs as (VODKA's first releases ran as larp.exe).
-$Processes = @{ vodka = @('vodka', 'larp'); larp = @('larp'); darner = @('darner') }
+# VODKA isn't offered any more, but a folder of it is still known: update.bat and /remove work where ViceX is there.
+$Builds = [ordered]@{ vodka = 'VODKA'; larp = 'LarpCity or LarpMoreBetter'; darner = 'darner'; tequila = 'Tequila'
+                      darlinglucia = 'DarlingLucia'; bogdy = 'victory-bogdy' }
+$Offered = @('larp', 'darner', 'tequila', 'darlinglucia', 'bogdy')
+$AllBuilds = 'LarpCity, LarpMoreBetter, darner, Tequila, DarlingLucia and victory-bogdy'
+# The processes each build's game runs as (VODKA's first releases ran as larp.exe; LarpMoreBetter has builds for one
+# processor; DarlingLucia's launcher starts the game as victory.exe, and would write its settings over ours).
+$Processes = @{ vodka = @('vodka', 'larp'); larp = @('larp', 'larp-znver5', 'larp-alderlake'); darner = @('darner')
+                tequila = @('tequila'); darlinglucia = @('victory', 'DarlingLucia', 'DarlingLucia Launcher')
+                bogdy = @('victory-amd', 'bogdy') }
+# The ones whose exe isn't in the folder their mods are in.
+$HomeBuilds = @('darner', 'darlinglucia')
 
 # ---- Options -----------------------------------------------------------------------------------------------
 $Yes = $false; $NoPause = $false; $Action = 'install'; $Want = $null
@@ -302,9 +314,34 @@ function Darner-Home {
     if (-not $Testing -and $env:DARNER_HOME) { $home_ = $env:DARNER_HOME.Trim('"') }
     return $home_.TrimEnd('\')
 }
+# DarlingLucia's launcher has the game load mods from its home: %LOCALAPPDATA%\DarlingLucia, or the data folder picked
+# in its settings. '' when the launcher has never run here.
+function Lucia-Settings { return (Join-Path $Local 'DarlingLucia\launcher-settings.json') }
+function Lucia-Home {
+    $file = Lucia-Settings
+    if (-not (Test-Path -LiteralPath $file)) { return '' }
+    try {
+        $dir = [string]([IO.File]::ReadAllText($file) | ConvertFrom-Json).dataDir
+        if ($dir.Trim()) { return $dir.Trim().TrimEnd('\') }
+    } catch {}
+    return (Split-Path -Parent $file)
+}
+# victory-bogdy's launcher keeps each engine version in a folder of its own, with its own mods folder. The newest first.
+function Bogdy-Versions {
+    $launcher = Join-Path $Local 'VIctoryBogdy\launcher'
+    $roots = @(Join-Path $launcher 'versions')
+    try {
+        $dir = [string]([IO.File]::ReadAllText((Join-Path $launcher 'config.json')) | ConvertFrom-Json).install_dir
+        if ($dir.Trim()) { $roots += $dir.Trim().TrimEnd('\') }
+    } catch {}
+    return @($roots | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-ChildItem -LiteralPath $_ -Directory -ErrorAction SilentlyContinue } |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'victory-amd.exe') } | Sort-Object LastWriteTime -Descending | ForEach-Object { $_.FullName })
+}
 function Target([string]$build, [string]$root) {
     $root = $root.TrimEnd('\')
-    return [pscustomobject]@{ Build = $build; Name = $Builds[$build]; Root = $root; Mods = (Join-Path $root 'mods') }
+    $name = $Builds[$build]
+    if ($build -eq 'larp') { $name = if (Test-Path -LiteralPath (Join-Path $root 'lmb.toml')) { 'LarpMoreBetter' } else { 'LarpCity' } }
+    return [pscustomobject]@{ Build = $build; Name = $name; Root = $root; Mods = (Join-Path $root 'mods') }
 }
 # What a folder or file is: a build's folder, its exe, its bin or mods folder. $null when it's none of them.
 function Resolve-Build([string]$path) {
@@ -316,9 +353,26 @@ function Resolve-Build([string]$path) {
     $f = $f.TrimEnd('\')
     $leaf = Split-Path -Leaf $f
     if ($leaf -ieq 'mods') {
-        $up = Resolve-Build (Split-Path -Parent $f)
+        $root = Split-Path -Parent $f
+        # A DarlingLucia folder ViceX was put in stays the one meant (update.bat names it), wherever its home is now.
+        if ((Test-Path -LiteralPath (Join-Path $f 'vicex.dll')) -and @(Read-Installs | Where-Object { $_.Build -eq 'darlinglucia' -and $_.Mods -ieq $f }).Count -gt 0) {
+            return Target 'darlinglucia' $root
+        }
+        $up = Resolve-Build $root
         if ($up) { return $up }
     }
+    # DarlingLucia first: a folder of its own may hold larp's files too, being made from it.
+    $lucia = Lucia-Home
+    if ($lucia -and $f -ieq $lucia) { return Target 'darlinglucia' $lucia }
+    foreach ($exe in 'DarlingLucia.exe', 'bin\DarlingLucia.exe', 'DarlingLucia Launcher.exe') {
+        if (-not (Test-Path -LiteralPath (Join-Path $f $exe))) { continue }
+        if ($lucia) { return Target 'darlinglucia' $lucia }
+        if ($leaf -ieq 'bin') { $f = Split-Path -Parent $f }
+        return Target 'darlinglucia' $f  # without its launcher: the mods folder beside bin
+    }
+    foreach ($exe in 'victory-amd.exe', 'bogdy.exe') { if (Test-Path -LiteralPath (Join-Path $f $exe)) { return Target 'bogdy' $f } }
+    if ($leaf -ieq 'bin' -and (Test-Path -LiteralPath (Join-Path $f 'tequila.exe'))) { $f = Split-Path -Parent $f }
+    foreach ($dir in $f, (Join-Path $f 'runner')) { if (Test-Path -LiteralPath (Join-Path $dir 'bin\tequila.exe')) { return Target 'tequila' $dir } }
     if ($leaf -ieq 'bin' -and (Get-ChildItem -LiteralPath $f -Filter 'larp*.exe' -ErrorAction SilentlyContinue)) { $f = Split-Path -Parent $f }
     if (Test-Path -LiteralPath (Join-Path $f 'vodka.exe')) { return Target 'vodka' $f }
     if ((Test-Path -LiteralPath (Join-Path $f 'larp.exe')) -and (Test-Path -LiteralPath (Join-Path $f 'vodka-launcher.exe'))) { return Target 'vodka' $f }
@@ -352,7 +406,7 @@ function Find-Builds([string]$only) {
     }
     # A game that is running, then folders ViceX was installed into, then what the old launcher and VODKA know.
     if (-not $Testing) {
-        foreach ($p in Get-Process -Name vodka, larp, darner -ErrorAction SilentlyContinue) { try { & $add (Resolve-Build $p.Path) } catch {} }
+        foreach ($p in Get-Process -Name @($Processes.Values | ForEach-Object { $_ }) -ErrorAction SilentlyContinue) { try { & $add (Resolve-Build $p.Path) } catch {} }
     }
     foreach ($i in @(Read-Installs)) { & $add (Resolve-Build $i.Mods) }
     if (-not $Testing) {
@@ -366,7 +420,11 @@ function Find-Builds([string]$only) {
         } catch {}
         try { & $add (Resolve-Build ([string](Get-ItemProperty -Path 'HKCU:\Software\VODKA' -Name InstallDir -ErrorAction Stop).InstallDir)) } catch {}
         & $add (Resolve-Build (Join-Path $env:LOCALAPPDATA 'VODKA'))
+        try { & $add (Resolve-Build ([string](Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TEQUILA' -Name InstallLocation -ErrorAction Stop).InstallLocation)) } catch {}
     }
+    $lucia = Lucia-Home
+    if ($lucia) { & $add (Target 'darlinglucia' $lucia) }
+    foreach ($dir in @(Bogdy-Versions)) { & $add (Target 'bogdy' $dir) }
     $darner = Darner-Home
     if (Test-Path -LiteralPath $darner) { & $add (Target 'darner' $darner) }
     # Then a look through the usual places, a few folders deep.
@@ -387,8 +445,8 @@ function Find-Builds([string]$only) {
         foreach ($dir in Get-ChildItem -LiteralPath $b[0] -Directory -Recurse -Depth ($b[1] - 1) -Force -ErrorAction SilentlyContinue) {
             Show-Busy
             if ($dir.Name -in 'AppData', 'node_modules', '.git', 'Windows', '$Recycle.Bin', 'ProgramData') { continue }
-            if ((Test-Path -LiteralPath (Join-Path $dir.FullName 'vodka.exe')) -or (Test-Path -LiteralPath (Join-Path $dir.FullName 'bin\larp.exe'))) {
-                & $add (Resolve-Build $dir.FullName)
+            foreach ($exe in 'vodka.exe', 'bin\larp.exe', 'bin\tequila.exe', 'victory-amd.exe', 'bin\DarlingLucia.exe') {
+                if (Test-Path -LiteralPath (Join-Path $dir.FullName $exe)) { & $add (Resolve-Build $dir.FullName); break }
             }
         }
     }
@@ -409,7 +467,7 @@ function Wait-Closed($t) {
         if (-not $Testing) {
             foreach ($p in Get-Process -Name $Processes[$t.Build] -ErrorAction SilentlyContinue) {
                 $where = try { $p.Path } catch { $null }
-                if ($t.Build -eq 'darner' -or -not $where -or $where.StartsWith($t.Root, [StringComparison]::OrdinalIgnoreCase)) { $running += $p }
+                if ($HomeBuilds -contains $t.Build -or -not $where -or $where.StartsWith($t.Root, [StringComparison]::OrdinalIgnoreCase)) { $running += $p }
             }
         }
         $locked = $false
@@ -503,11 +561,32 @@ function Darner-ModsOn($t, [string]$backup) {
         Say '     DARNER_MODS=1'
     }
 }
+# DarlingLucia's launcher keeps mods off ("allowNativeMods": false in its settings, and no button for it) until that
+# says true. Only that word is changed; the old file goes in the backup.
+function Lucia-ModsOn($t, [string]$backup) {
+    $file = Lucia-Settings
+    if (-not (Test-Path -LiteralPath $file)) { return }
+    try {
+        $text = [IO.File]::ReadAllText($file)
+        if ($text -match '"allowNativeMods"\s*:\s*true') { Say '   DarlingLucia''s launcher loads mods already.'; return }
+        $new = [regex]::Replace($text, '("allowNativeMods"\s*:\s*)false', '${1}true')
+        if ($new -ceq $text) { throw 'the setting isn''t in the file' }
+        New-Item -ItemType Directory -Force -Path $backup | Out-Null
+        Copy-Item -LiteralPath $file -Destination $backup -Force
+        [IO.File]::WriteAllText($file, $new, (New-Object Text.UTF8Encoding($false)))
+        Say '   DarlingLucia''s launcher had mods turned off. Turned on, for everything in that folder:'
+        Say "   `"allowNativeMods`": true in `"$file`"."
+    } catch {
+        Say "   Couldn't let DarlingLucia's launcher load mods ($($_.Exception.Message)). With it closed, put this in"
+        Say "   `"$file`":"
+        Say '     "allowNativeMods": true'
+    }
+}
 # Other places the same build may load a second ViceX from. Told, never touched.
 function Warn-Others($t) {
     $others = @()
     if ($t.Build -eq 'larp') { $others += Join-Path $t.Root 'bin\mods' }
-    if ($t.Build -ne 'darner' -and -not $Testing -and $env:LARP_MODS_DIR) { $others += $env:LARP_MODS_DIR }
+    if ($t.Build -in 'vodka', 'larp' -and -not $Testing -and $env:LARP_MODS_DIR) { $others += $env:LARP_MODS_DIR }
     foreach ($o in $others) {
         if (Test-Path -LiteralPath (Join-Path $o 'vicex.dll')) {
             Say "   Note: there's another ViceX in `"$o`", which $($t.Name) may load too. ViceX starts only once a game,"
@@ -527,6 +606,7 @@ function Install-Into($t) {
     try {
         $saved = Save-Current $t $backup
         if ($t.Build -eq 'darner') { Darner-ModsOn $t $backup }
+        if ($t.Build -eq 'darlinglucia' -and $t.Root -ieq (Lucia-Home)) { Lucia-ModsOn $t $backup }
         Copy-ViceX $Payload $t
     } catch {
         Say "   Couldn't copy ViceX: $($_.Exception.Message)"
@@ -545,6 +625,7 @@ function Install-Into($t) {
     Trim-Backups $t
     if ($saved) { Say "   Installed. What was there before is saved in `"$backup`"." } else { Say '   Installed.' }
     Warn-Others $t
+    if ($t.Build -eq 'bogdy') { Say '   victory-bogdy keeps each engine version in its own folder: after it updates, run install.bat again.' }
     return $true
 }
 function Remove-From($t) {
@@ -582,8 +663,9 @@ function Restore-Into($t) {
 function Ask-Folder {
     while ($true) {
         Write-Host ''
-        Say 'Drag the file you start the game with onto this window and press Enter (vodka.exe or'
-        Say 'vodka-launcher.exe, larp.exe or larp''s launcher, darner.exe), or paste the folder it is in.'
+        Say 'Drag the file you start the game with onto this window and press Enter'
+        Say '(larp.exe or larp-launcher.exe, darner.exe, tequila.exe, DarlingLucia''s launcher,'
+        Say 'victory-amd.exe), or paste the folder it is in.'
         Say 'How: open the folder in File Explorer, click its address bar, press Ctrl+C, then right-click here.'
         Say 'An empty line quits.'
         $p = AskLine 'File or folder: '
@@ -591,7 +673,7 @@ function Ask-Folder {
         $t = Resolve-Build $p
         if ($t) { return $t }
         if (-not (Test-Path -LiteralPath $p)) { Say "`"$p`" doesn't exist. Check the path and try again." }
-        else { Say "There's no vodka.exe, bin\larp.exe or darner.exe in `"$p`", and it isn't darner's home. Try the folder you start the game from." }
+        else { Say "There's no bin\larp.exe, darner.exe, bin\tequila.exe, DarlingLucia.exe or victory-amd.exe in `"$p`". Try the folder you start the game from." }
     }
 }
 # Where to act among `list`: one, after asking. 'A' as the answer installs into all of them (install only).
@@ -662,43 +744,46 @@ if ($Want) {
     if ($Builds.Contains($Want.ToLowerInvariant())) { $only = $Want.ToLowerInvariant() }
     else {
         $t = Resolve-Build $Want
-        if (-not $t) { Say "`"$Want`" isn't a VODKA, larp or darner folder (no vodka.exe, bin\larp.exe or darner.exe there)."; Finish 1 }
+        if (-not $t) { Say "`"$Want`" isn't a game build's folder (no bin\larp.exe, darner.exe, bin\tequila.exe, DarlingLucia.exe or victory-amd.exe there)."; Finish 1 }
         $targets = @($t)
     }
 } elseif (-not $Yes) {
+    $WhichBuild = 'Which build? 1 = LarpCity or LarpMoreBetter, 2 = darner, 3 = Tequila, 4 = DarlingLucia, 5 = victory-bogdy, 6 = show the folder, Q = quit: '
     Say
     if ($Action -eq 'install') {
         Say 'Which game build do you want ViceX in?'
         Say
-        Say '  [1] VODKA'
-        Say '  [2] larp'
-        Say '  [3] darner'
-        Say '  [4] I''ll show you the folder   (if [1] to [3] can''t find your game, or find the wrong one)'
+        Say '  [1] LarpCity or LarpMoreBetter'
+        Say '  [2] darner'
+        Say '  [3] Tequila'
+        Say '  [4] DarlingLucia'
+        Say '  [5] victory-bogdy'
+        Say '  [6] I''ll show you the folder   (if the others can''t find your game, or find the wrong one)'
         Say
         Say '  [R] Remove ViceX from a build    [B] Put back the previous version    [Q] Quit'
         Say
-        $k = Ask 'Press 1, 2, 3, 4, R, B or Q: ' '1234RBQ'
+        $k = Ask 'Press 1 to 6, R, B or Q: ' '123456RBQ'
     } else {
-        $k = Ask 'Which build? 1 = VODKA, 2 = larp, 3 = darner, 4 = show the folder, Q = quit: ' '1234Q'
+        $k = Ask $WhichBuild '123456Q'
     }
     switch ($k) {
         'Q' { Say 'Nothing was changed.'; Finish 0 }
         'R' { $Action = 'remove' }
         'B' { $Action = 'restore' }
-        '4' { $t = Ask-Folder; if (-not $t) { Say 'Nothing was changed.'; Finish 0 }; $targets = @($t) }
-        default { $only = @('vodka', 'larp', 'darner')[[int]([string]$k) - 1] }
+        '6' { $t = Ask-Folder; if (-not $t) { Say 'Nothing was changed.'; Finish 0 }; $targets = @($t) }
+        default { $only = $Offered[[int]([string]$k) - 1] }
     }
     if (($Action -eq 'remove' -or $Action -eq 'restore') -and $targets.Count -eq 0 -and -not $only) {
-        $k = Ask 'Which build? 1 = VODKA, 2 = larp, 3 = darner, 4 = show the folder, Q = quit: ' '1234Q'
+        $k = Ask $WhichBuild '123456Q'
         if ($k -eq 'Q') { Say 'Nothing was changed.'; Finish 0 }
-        if ($k -eq '4') { $t = Ask-Folder; if (-not $t) { Say 'Nothing was changed.'; Finish 0 }; $targets = @($t) }
-        else { $only = @('vodka', 'larp', 'darner')[[int]([string]$k) - 1] }
+        if ($k -eq '6') { $t = Ask-Folder; if (-not $t) { Say 'Nothing was changed.'; Finish 0 }; $targets = @($t) }
+        else { $only = $Offered[[int]([string]$k) - 1] }
     }
 }
 
 if ($targets.Count -eq 0) {
     Say
-    $label = if ($only) { $Builds[$only] } else { 'VODKA, larp and darner' }
+    $label = if ($only) { $Builds[$only] } else { $AllBuilds }
     Say "Looking for $label on this PC..."
     $found = @(Find-Builds $only)
     if ($Action -ne 'install') {

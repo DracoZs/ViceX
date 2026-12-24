@@ -1,16 +1,17 @@
 ViceX for GTA VI - installing
 =============================
 
-ViceX is a story mode trainer for GTA VI run by VODKA, larp or darner. It is a mod: the game build loads it
-from its mods folder when the game starts.
+ViceX is a story mode trainer for GTA VI run by LarpCity, LarpMoreBetter, darner, Tequila, DarlingLucia or
+victory-bogdy. It is a mod: the game build loads it from its mods folder when the game starts.
 
 The easy way
 ------------
 1. Extract the whole zip (right-click it, Extract All). Don't run anything from inside the zip.
 2. Close the game.
-3. Double-click install.bat. Choose your game build: [1] VODKA, [2] larp or [3] darner. It finds the build
-   on this PC and asks before it changes anything. If it can't find it, choose [4] and drag the file you
-   start the game with (vodka.exe, larp.exe, darner.exe) onto the window.
+3. Double-click install.bat. Choose your game build: [1] LarpCity or LarpMoreBetter, [2] darner,
+   [3] Tequila, [4] DarlingLucia or [5] victory-bogdy. It finds the build on this PC and asks before it
+   changes anything. If it can't find it, choose [6] and drag the file you start the game with (larp.exe,
+   darner.exe, tequila.exe...) onto the window.
 4. Start the game as you always do and press F4 for the ViceX menu.
 
 Later:
@@ -30,10 +31,16 @@ By hand
 -------
 Copy vicex.dll and the vicex folder from this zip's mods folder into the game build's mods folder, side by
 side:
-- VODKA:  the mods folder beside vodka.exe
-- larp:   the mods folder beside larp's bin folder
+- LarpCity and LarpMoreBetter: the mods folder beside the bin folder
 - darner: %LOCALAPPDATA%\darner\mods (or the folder chosen in darner's F1 menu); some darner builds also need
           the line DARNER_MODS=1 in darner-settings.txt, in the folder above mods
+- Tequila: runner\mods in Tequila's folder (the mods folder beside its bin folder)
+- DarlingLucia: %LOCALAPPDATA%\DarlingLucia\Mods. Its launcher keeps mods off: with it closed, open
+          launcher-settings.json, in the folder above Mods, and set "allowNativeMods" to true
+- victory-bogdy: the mods folder beside victory-amd.exe. Each engine version has its own folder, in
+          %LOCALAPPDATA%\VIctoryBogdy\launcher\versions: after it updates, install ViceX again
+If a key does something in the game build too (LarpMoreBetter uses F2, F9 and F10), change ViceX's in
+Settings > Keys.
 To remove it, delete vicex.dll and the vicex folder from mods.
 
 Something wrong? ViceX writes what it found in mods\vicex\vicex.log. Ask on the ViceX community:
@@ -49,9 +56,10 @@ ViceX para GTA VI - instalar
 
 1. Extrae todo el zip (clic derecho, Extraer todo). No ejecutes nada desde dentro del zip.
 2. Cierra el juego.
-3. Haz doble clic en install.bat y elige tu build: [1] VODKA, [2] larp o [3] darner. La busca en el PC y
-   pregunta antes de cambiar nada. Si no la encuentra, elige [4] y arrastra a la ventana el archivo con el
-   que abres el juego (vodka.exe, larp.exe, darner.exe).
+3. Haz doble clic en install.bat y elige tu build: [1] LarpCity o LarpMoreBetter, [2] darner,
+   [3] Tequila, [4] DarlingLucia o [5] victory-bogdy. La busca en el PC y pregunta antes de cambiar nada.
+   Si no la encuentra, elige [6] y arrastra a la ventana el archivo con el que abres el juego (larp.exe,
+   darner.exe, tequila.exe...).
 4. Abre el juego como siempre y pulsa F4 para el menu de ViceX.
 
 update.bat busca una version nueva y la instala si dices que si. "install.bat /restore" vuelve a la version
@@ -59,4 +67,5 @@ anterior y "install.bat /remove" quita ViceX. "restore-save.bat" recupera una co
 juego, abrelo y elige la copia (antes se copia la partida que tengas en ese momento). Tus opciones (vicex\settings.ini) se conservan siempre.
 En VI:MP y en el multijugador de darner ViceX se queda apagado. Sus archivos siguen en mods, asi que un servidor que no admita
 otros mods puede rechazarte: usa install.bat /remove antes de jugar alli.
+victory-bogdy guarda cada version del motor en su carpeta: cuando se actualice, usa install.bat otra vez.
 A mano: copia vicex.dll y la carpeta vicex de la carpeta mods de este zip a la carpeta mods de tu build.
