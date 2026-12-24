@@ -6,11 +6,15 @@ Your own ViceX, and a safer one: copies of your saves, the FPS each option costs
 
 ### New: four more game builds
 
-ViceX now knows **LarpMoreBetter**, **Tequila**, **DarlingLucia** and **victory-bogdy**, all made from larp. `install.bat` finds them, and `update.bat` and `restore-save.bat` know them too. This was made from their public code: **it hasn't been tried in the game in any of the four yet**. Tell us how it goes.
+ViceX now knows **LarpMoreBetter**, **Tequila**, **DarlingLucia** and **victory-bogdy**, all made from larp. `install.bat` finds them, and `update.bat` and `restore-save.bat` know them too. It has been tried in the game in all four.
 
 - **DarlingLucia** keeps mods off, and its launcher has no button for it: `install.bat` turns them on in its settings (`allowNativeMods`), says so and saves the old file. ViceX leaves alone the parts of the game that DarlingLucia changes, so a saved weapon may come back there without one of its parts.
 - **victory-bogdy** keeps each engine version in its own folder: after it updates, run `install.bat` again. Its window shows no frame rate, so ViceX's FPS counter has none to show unless the engine runs with `BOGDY_TITLE_COUNTERS=1`.
 - **LarpMoreBetter** uses F2, F9 and F10 itself. ViceX's F2 can be changed in **Settings > Keys**.
+
+### New: a test version for PengVIn, on Linux
+
+[PengVIn](https://radicle.network/nodes/iris.radicle.network/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b) has its own ViceX, `ViceX-PengVIn-2.1.0.zip`. **We only have Windows, so we haven't been able to run it ourselves**: try it and tell us what fails. It has fewer options than on Windows.
 
 ### New: your saves, FPS and crashes
 

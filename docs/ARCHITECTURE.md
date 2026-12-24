@@ -21,6 +21,7 @@ ViceX is a C++17 core with one adapter, GTA VI on PC run by VODKA, larp, darner 
                                   └──────────────────────────────┘
 ```
 
+There's a second adapter, `src/pengvin`, for PengVIn on Linux: [PENGVIN.md](PENGVIN.md).
 
 ## The core (`src/core`)
 

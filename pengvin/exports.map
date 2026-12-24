@@ -1,0 +1,6 @@
+/* The library shows PengVIn its entry and nothing else: not the C++ runtime inside it, which
+   another mod may have a different one of. */
+{
+    global: pengvin_mod_entry;
+    local: *;
+};

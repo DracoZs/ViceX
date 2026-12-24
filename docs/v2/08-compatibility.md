@@ -16,6 +16,10 @@ Confidence: **High** (verified in the game on that version), **Medium** (verifie
 | larp | 1.4 rc1 | 1.2.0 | Players report the menu doesn't open (also another trainer's) | 2026-12-15 | report | Low (negative) |
 | darner | builds from 2026-12 | 1.2.0 | Not retested with 1.2.0's fixes | — | — | Low |
 | CNF / CNFxDarner | — | 1.0.x | A player reports it doesn't work | 2026-12-06 | report | Low (negative) |
-| VIctory and forks | — | — | Never tried | — | — | None |
+| LarpMoreBetter | — | ViceX | Tried in the game | 2026-12 | the developer's word; version and options not noted | Medium |
+| Tequila | — | ViceX | Tried in the game | 2026-12 | the developer's word; version and options not noted | Medium |
+| DarlingLucia | — | ViceX | Tried in the game | 2026-12 | the developer's word; version and options not noted | Medium |
+| victory-bogdy | — | ViceX | Tried in the game | 2026-12 | the developer's word; version and options not noted | Medium |
+| PengVIn (Linux) | — | 2.1.0, its own version | Not tried: the developers only have Windows. Published as a test version | — | — | None |
 
 Shared vs host-specific code: the core and the game adapter are shared; host-specific pieces are input holds (`DarnerPadHold` for darner and larp's trainer page, `XInputPadHold` for VODKA), how the game image is named (`darner-image-*`, `larp-image-*`), and where each host's files and logs are (launcher). Game functions are checked by code bytes on every host at start, so a different game build hides options instead of calling the wrong code.

@@ -1,11 +1,11 @@
-![ViceX 2.0: story mode trainer for GTA VI on PC](branding/png/banner-v2.png)
+![ViceX 2.1: story mode trainer for GTA VI on PC](branding/png/banner-2.1.png)
 
 # ViceX for GTA VI
 
-A story mode trainer for **GTA VI on PC**, as a mod for [darner](#what-are-darner-larp-and-vodka), [larp](#what-are-darner-larp-and-vodka) or [VODKA](#what-are-darner-larp-and-vodka), the programs that run GTA VI's Xbox Series version on Windows, and for four more made from larp: [LarpMoreBetter, Tequila, DarlingLucia and victory-bogdy](#the-four-newer-builds) (new in 2.1, not tried in the game yet). It has 438 options in a menu with a sidebar (three other looks in Settings), favorites, recent options, named profiles, search, a key of your own for any option and a help line for each. What's new in 2.1: [CHANGELOG.md](CHANGELOG.md).
+A story mode trainer for **GTA VI on PC**, as a mod for [darner](#what-are-darner-larp-and-vodka), [larp](#what-are-darner-larp-and-vodka) or [VODKA](#what-are-darner-larp-and-vodka), the programs that run GTA VI's Xbox Series version on Windows, and for four more made from larp: [LarpMoreBetter, Tequila, DarlingLucia and victory-bogdy](#the-four-newer-builds) (new in 2.1). On Linux there's a test version for [PengVIn](#pengvin-linux). It has 438 options in a menu with a sidebar (three other looks in Settings), favorites, recent options, named profiles, search, a key of your own for any option and a help line for each. What's new in 2.1: [CHANGELOG.md](CHANGELOG.md).
 
 > [!WARNING]
-> ViceX runs its options through GTA VI's own code on the game's thread. **An option that goes wrong can freeze it**; **Make it mine, the criminal profile, Training and Swap character change your save**. 2.0 has been tried in VODKA, LarpCity and darner, and it works in all three. The longest session was about four hours in VODKA without a crash (2026-12-18), with God mode, Repair, Weather, Time, Infinite ammo, No reload, No recoil and Unlimited special ability. Tried before, with 1.x: Never wanted, Wanted level, Heal and armor, Spawn vehicle, Freeze time, paint, rain, both launches, Spawn person, a bodyguard, No key needed, Landmarks, Give all weapons, the speedometer and the FPS counter. Back up your saves first (in darner: <kbd>F1</kbd>, Tools, Export save) and say on the [Fluxer community](https://fluxer.gg/h3nLqh5s) which options work. [docs/PORTING.md](docs/PORTING.md) says how each one works and what can't be done yet. Every option, with its help line: [docs/FEATURES.md](docs/FEATURES.md) ([français](docs/FEATURES.fr.md), [español](docs/FEATURES.es.md), [русский](docs/FEATURES.ru.md), [中文](docs/FEATURES.zh.md), [Deutsch](docs/FEATURES.de.md)).
+> ViceX runs its options through GTA VI's own code on the game's thread. **An option that goes wrong can freeze it**; **Make it mine, the criminal profile, Training and Swap character change your save**. ViceX has been tried in the game in VODKA, LarpCity, darner, LarpMoreBetter, Tequila, DarlingLucia and victory-bogdy. The longest session was about four hours in VODKA without a crash (2026-12-18), with God mode, Repair, Weather, Time, Infinite ammo, No reload, No recoil and Unlimited special ability. Tried before, with 1.x: Never wanted, Wanted level, Heal and armor, Spawn vehicle, Freeze time, paint, rain, both launches, Spawn person, a bodyguard, No key needed, Landmarks, Give all weapons, the speedometer and the FPS counter. Back up your saves first (in darner: <kbd>F1</kbd>, Tools, Export save) and say on the [Fluxer community](https://fluxer.gg/h3nLqh5s) which options work. [docs/PORTING.md](docs/PORTING.md) says how each one works and what can't be done yet. Every option, with its help line: [docs/FEATURES.md](docs/FEATURES.md) ([français](docs/FEATURES.fr.md), [español](docs/FEATURES.es.md), [русский](docs/FEATURES.ru.md), [中文](docs/FEATURES.zh.md), [Deutsch](docs/FEATURES.de.md)).
 >
 > Players say the menu doesn't open in larp 1.4 rc1; that isn't solved. Report what you find. The loader and the menu are also tested on Windows on every push (see [Building](#building)).
 
@@ -46,7 +46,7 @@ ViceX is for story mode only. In a game on a [VI:MP](https://vimp.app/) server V
 
 ### Instalar (español)
 
-1. Descarga `ViceX-<versión>.zip` de las [releases de ViceX](https://github.com/DracoZs/ViceX/releases) (la misma descarga oficial está en GTA Hub) y extrae todo el zip.
+1. Descarga `ViceX-<versión>.zip` de las [releases de ViceX](https://github.com/DracoZs/ViceX/releases) (la misma descarga oficial está en GTA Hub) y extrae todo el zip. (En Linux, con PengVIn, hay una versión de prueba aparte: `ViceX-PengVIn-<versión>.zip`. Nosotros solo tenemos Windows y no hemos podido probarla; si la usas, cuéntanos cómo va.)
 2. Cierra el juego, haz doble clic en **`install.bat`** y elige tu build: **[1] LarpCity (larp) o LarpMoreBetter**, **[2] darner**, **[3] Tequila**, **[4] DarlingLucia** o **[5] victory-bogdy** (las tres últimas y LarpMoreBetter aún no se han probado en el juego). La busca en el PC y pregunta antes de cambiar nada; con **[6]** arrastras a la ventana el archivo con el que abres el juego (así también en VODKA, que ya no tiene número). Comprueba cada archivo, guarda lo que sustituye en `ViceX-backup` y conserva tus ajustes.
 3. Abre el juego como siempre y pulsa <kbd>F4</kbd>.
 
@@ -87,7 +87,7 @@ darner and larp are separate programs that run GTA VI's Xbox Series build (`game
 
 ### The four newer builds
 
-Also made from larp, each with its own terms. ViceX 2.1 was fitted to them from their public code and **hasn't been tried in the game in any of them yet**; tell us how it goes.
+Also made from larp, each with its own terms. ViceX has been tried in the game in all four; if something fails in yours, tell us.
 
 | Build | Where `install.bat` puts ViceX | Good to know |
 |---|---|---|
@@ -95,6 +95,10 @@ Also made from larp, each with its own terms. ViceX 2.1 was fitted to them from 
 | [Tequila](https://github.com/neon-agi/tequila) | `runner\mods` in its folder | `TEQUILA_NO_MODS=1` turns its mods off |
 | [DarlingLucia](https://github.com/Praisser/DarlingLucia) | `%LOCALAPPDATA%\DarlingLucia\Mods`, or `Mods` in the data folder picked in its launcher | Its launcher keeps mods off and has no button for it: `install.bat` sets `allowNativeMods` to true in `launcher-settings.json`, saving the old file first. That lets every mod in the folder load. It replaces some of the game's own functions; ViceX leaves those alone, so a saved weapon may come back without one of its parts |
 | victory-bogdy (on [Radicle](https://radicle.network/nodes/oak.radicle.garden/rad%3AzAcnoYcDAjaT2pVwiEwrtdHZ2DRk)) | `mods` beside `victory-amd.exe`, in the engine version you choose | Each engine version has its own folder: run `install.bat` again after it updates. ViceX's FPS counter has no rate to show unless the engine runs with `BOGDY_TITLE_COUNTERS=1` |
+
+### PengVIn (Linux)
+
+[PengVIn](https://radicle.network/nodes/iris.radicle.network/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b) runs GTA VI on Linux. ViceX has its own version for it, `ViceX-PengVIn-<version>.zip`, in the same release. **It's a test version: we only have Windows, so we haven't been able to run it ourselves.** You can try it: copy its `vicex` folder into PengVIn's `mods` folder and turn ViceX on in the launcher's **Mods**. It has fewer options than on Windows. Back up your saves first, and [tell us](https://fluxer.gg/h3nLqh5s) what works and what doesn't (`.pengvin/logs/vicex.log` helps). How it's made: [docs/PENGVIN.md](docs/PENGVIN.md).
 
 ## Building
 
