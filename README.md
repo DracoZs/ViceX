@@ -151,7 +151,7 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What are darner, larp and VODKA
 
-darner and larp are separate programs that run GTA VI's Xbox Series build (`game_scarlett_master.exe`, version 1.0.2.1) on Windows. VODKA ([skuza-oss/vodka](https://github.com/skuza-oss/vodka), NVIDIA RTX cards only) is a fork of larp with its own launcher, `vodka-launcher.exe`, and installer: you start the game there, and it loads ViceX from `mods` beside `vodka.exe`. None of them is part of ViceX and each has its own terms; you need your own copy of the game. ViceX doesn't include, change or download any of the game's or the host's files.
+darner and larp are separate programs that run GTA VI's Xbox Series build (`game_scarlett_master.exe`, version 1.0.2.1) on Windows. VODKA (by skuza, NVIDIA RTX cards only; its author ended it on 2026-12-24) is a fork of larp with its own launcher, `vodka-launcher.exe`, and installer: you start the game there, and it loads ViceX from `mods` beside `vodka.exe`. None of them is part of ViceX and each has its own terms; you need your own copy of the game. ViceX doesn't include, change or download any of the game's or the host's files.
 
 ### The four newer builds
 
