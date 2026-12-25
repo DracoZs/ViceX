@@ -1,25 +1,87 @@
-![ViceX 2.1: story mode trainer for GTA VI on PC](branding/png/banner-2.1.png)
+<p align="center">
+  <img src="branding/png/banner-2.1.png" alt="ViceX 2.1: story mode trainer for GTA VI on PC" width="100%">
+</p>
 
-# ViceX for GTA VI
+<h1 align="center">ViceX for GTA VI</h1>
 
-A story mode trainer for **GTA VI on PC**, as a mod for [darner](#what-are-darner-larp-and-vodka), [larp](#what-are-darner-larp-and-vodka) or [VODKA](#what-are-darner-larp-and-vodka), the programs that run GTA VI's Xbox Series version on Windows, and for four more made from larp: [LarpMoreBetter, Tequila, DarlingLucia and victory-bogdy](#the-four-newer-builds) (new in 2.1). On Linux there's a test version for [PengVIn](#pengvin-linux). It has 438 options in a menu with a sidebar (three other looks in Settings), favorites, recent options, named profiles, search, a key of your own for any option and a help line for each. What's new in 2.1: [CHANGELOG.md](CHANGELOG.md).
+<p align="center">
+  <b>A free story mode trainer for GTA VI on PC.</b><br>
+  438 options, 12 languages, no telemetry. Press <kbd>F4</kbd> and play by your own rules.
+</p>
 
-> [!WARNING]
-> ViceX runs its options through GTA VI's own code on the game's thread. **An option that goes wrong can freeze it**; **Make it mine, the criminal profile, Training and Swap character change your save**. ViceX has been tried in the game in VODKA, LarpCity, darner, LarpMoreBetter, Tequila, DarlingLucia and victory-bogdy. The longest session was about four hours in VODKA without a crash (2026-12-18), with God mode, Repair, Weather, Time, Infinite ammo, No reload, No recoil and Unlimited special ability. Tried before, with 1.x: Never wanted, Wanted level, Heal and armor, Spawn vehicle, Freeze time, paint, rain, both launches, Spawn person, a bodyguard, No key needed, Landmarks, Give all weapons, the speedometer and the FPS counter. Back up your saves first (in darner: <kbd>F1</kbd>, Tools, Export save) and say on the [Fluxer community](https://fluxer.gg/h3nLqh5s) which options work. [docs/PORTING.md](docs/PORTING.md) says how each one works and what can't be done yet. Every option, with its help line: [docs/FEATURES.md](docs/FEATURES.md) ([français](docs/FEATURES.fr.md), [español](docs/FEATURES.es.md), [русский](docs/FEATURES.ru.md), [中文](docs/FEATURES.zh.md), [Deutsch](docs/FEATURES.de.md)).
->
-> Players say the menu doesn't open in larp 1.4 rc1; that isn't solved. Report what you find. The loader and the menu are also tested on Windows on every push (see [Building](#building)).
+<p align="center">
+  <b><a href="https://github.com/DracoZs/ViceX/releases/latest">Download</a></b> ·
+  <a href="https://dracozs.github.io/ViceX/">Website</a> ·
+  <a href="https://fluxer.gg/h3nLqh5s">Fluxer community</a> ·
+  <a href="docs/FEATURES.md">Every option</a> ·
+  <a href="CHANGELOG.md">What's new</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/DracoZs/ViceX/releases/latest"><img src="https://img.shields.io/github/v/release/DracoZs/ViceX?label=version&color=6d4aff" alt="Latest version"></a>
+  <a href="https://github.com/DracoZs/ViceX/releases"><img src="https://img.shields.io/github/downloads/DracoZs/ViceX/total?label=downloads&color=6d4aff" alt="Downloads"></a>
+</p>
+
+<p align="center">
+  <img src="branding/readme/menu-demo.gif" alt="The ViceX menu opens, goes to World, Sandbox, and turns on Tornado and Black hole" width="800">
+</p>
+
+## What you can do
+
+| | |
+|---|---|
+| **Your character** | God mode, never wanted, outfits from the game's own clothes with ten places to save them, animations, playing as the other character |
+| **Your garage** | Spawn vehicles by category, change parts and paint, save them, jump with them, time your drag runs |
+| **Your weapons** | Every weapon, five loadouts that keep their parts, infinite ammo, no recoil, more damage |
+| **The world** | Time, weather, wind and snow, traffic, game speed, gravity |
+| **Chaos** | Tornado, black hole, zombies, meteor shower, car rain, telekinesis, super punch, and a Chaos mode with surprises |
+| **People** | Up to six bodyguards, animals, and options for anyone you aim at |
+
+Search finds any option by name. You can pin favorites, open them in a quick wheel, give any option its own key, and save profiles.
+
+| Player | Vehicles | World › Sandbox |
+|:---:|:---:|:---:|
+| <img src="branding/readme/menu-player.png" alt="ViceX's Player page" width="260"> | <img src="branding/readme/menu-vehicles.png" alt="ViceX's Vehicles page" width="260"> | <img src="branding/readme/menu-sandbox.png" alt="ViceX's Sandbox page with Tornado on" width="260"> |
+
+<p align="center"><sub>Pictures of the real menu, drawn by ViceX's own code without the game behind it.</sub></p>
+
+## Why ViceX
+
+- **It watches your FPS.** The menu redraws only when something in it changes, and **Tools › FPS cost** shows what each option that's on takes on your PC.
+- **It looks after your saves.** It copies them when the game starts and before an option that changes them, and `restore-save.bat` puts one back.
+- **It keeps to itself.** No telemetry and no injector: your game build loads it from its own `mods` folder. Nothing about you goes in the log.
+- **You can check it.** The source is here to read, and `install.bat` compares every file with its checksum before it copies anything.
+
+## Works with
+
+| Game build | Tried in the game |
+|---|---|
+| [VODKA, LarpCity (larp) and darner](#what-are-darner-larp-and-vodka) | Yes |
+| [LarpMoreBetter, Tequila, DarlingLucia and victory-bogdy](#the-four-newer-builds) | Yes |
+| [PengVIn (Linux)](#pengvin-linux) | Not by us: it's a test version, and we only have Windows |
 
 ## Install
 
-**[Download ViceX](https://github.com/DracoZs/ViceX/releases/latest)**
+1. **[Download ViceX](https://github.com/DracoZs/ViceX/releases/latest)** (`ViceX-<version>.zip`) and extract the whole zip: right-click it, **Extract All**.
+2. Close the game, double-click **`install.bat`** and choose your game build. For VODKA, press **[6]** and drag `vodka.exe` onto the window.
+3. Start the game as you always do and press <kbd>F4</kbd>.
+
+Already have ViceX? Close the game and run `update.bat`.
+
+> [!IMPORTANT]
+> **Back up your saves first.** ViceX runs its options through the game's own code, so one that goes wrong can freeze the game. **Make it mine, the criminal profile, Training and Swap character change your save.** ViceX is for story mode only.
+
+If something fails, tell us on [Fluxer](https://fluxer.gg/h3nLqh5s) and attach `vicex.log`. If ViceX is useful to you, a star helps other players find it.
+
+[Instalar en español](#instalar-español)
+
+### What `install.bat` does
 
 You need GTA VI running through VODKA, larp or darner, or one of [the four newer builds](#the-four-newer-builds). The official download is `ViceX-<version>.zip` from **[ViceX's releases](https://github.com/DracoZs/ViceX/releases)** here, also published on GTA Hub (Draco/ViceX), the same zip for all of them. ViceX is a mod: the game build loads it from its `mods` folder when the game starts. Nothing to keep open.
 
-1. Extract the whole zip (right-click it, **Extract All**).
-2. Close the game, then double-click **`install.bat`** and choose your game build: **[1] LarpCity (larp) or LarpMoreBetter**, **[2] darner**, **[3] Tequila**, **[4] DarlingLucia** or **[5] victory-bogdy**. It finds the build on this PC (a game that's running, folders ViceX was installed into, the usual folders) and asks before it changes anything. If it can't find it, **[6]** lets you drag the file you start the game with onto the window. VODKA has no number in the menu any more: press **[6]** and drag `vodka.exe`. `update.bat` still updates ViceX there.
-3. Start the game as you always do and press <kbd>F4</kbd>.
+Its menu: **[1] LarpCity (larp) or LarpMoreBetter**, **[2] darner**, **[3] Tequila**, **[4] DarlingLucia** or **[5] victory-bogdy**. It finds the build on this PC (a game that's running, folders ViceX was installed into, the usual folders) and asks before it changes anything. If it can't find it, **[6]** lets you drag the file you start the game with onto the window. VODKA has no number in the menu any more: press **[6]** and drag `vodka.exe`. `update.bat` still updates ViceX there.
 
-What `install.bat` does, and nothing else: it checks every file of the zip against `mods\vicex\SHA256SUMS.txt` and stops if one differs; copies `vicex.dll` and the `vicex` folder into the build's `mods` folder (VODKA: beside `vodka.exe`; larp: beside its `bin` folder; darner: `%LOCALAPPDATA%\darner\mods`, and it turns darner's mods folder on with `DARNER_MODS=1` in `darner-settings.txt`, saving the old file first; the others: [below](#the-four-newer-builds)); keeps your `settings.ini` and log; saves what it replaces in a `ViceX-backup` folder beside `mods` (the last 3); checks the copied files again; and notes the install in `%LOCALAPPDATA%\ViceX\installs.txt`. No administrator rights, no registry, no internet. If the game is running, it waits for you to close it.
+It does this and nothing else: it checks every file of the zip against `mods\vicex\SHA256SUMS.txt` and stops if one differs; copies `vicex.dll` and the `vicex` folder into the build's `mods` folder (VODKA: beside `vodka.exe`; larp: beside its `bin` folder; darner: `%LOCALAPPDATA%\darner\mods`, and it turns darner's mods folder on with `DARNER_MODS=1` in `darner-settings.txt`, saving the old file first; the others: [below](#the-four-newer-builds)); keeps your `settings.ini` and log; saves what it replaces in a `ViceX-backup` folder beside `mods` (the last 3); checks the copied files again; and notes the install in `%LOCALAPPDATA%\ViceX\installs.txt`. No administrator rights, no registry, no internet. If the game is running, it waits for you to close it.
 
 - **`update.bat`** checks GTA Hub's public release list for a newer ViceX, says which builds it would update, and downloads only when you say yes. The download is checked against the release's `SHA256SUMS.txt`, then that version's `install.bat` installs it into each build. `update.bat /check` only looks.
 - **`install.bat /restore`** puts back the version the last install replaced; **`install.bat /remove`** takes ViceX out of a build (into `ViceX-backup`, your options too). `install.bat /list` shows every build it finds, with the ViceX in each. `INSTALL.txt` in the zip has the steps, and how to do it by hand: [docs/MANUAL-INSTALL.md](docs/MANUAL-INSTALL.md).
@@ -47,7 +109,7 @@ ViceX is for story mode only. In a game on a [VI:MP](https://vimp.app/) server V
 ### Instalar (español)
 
 1. Descarga `ViceX-<versión>.zip` de las [releases de ViceX](https://github.com/DracoZs/ViceX/releases) (la misma descarga oficial está en GTA Hub) y extrae todo el zip. (En Linux, con PengVIn, hay una versión de prueba aparte: `ViceX-PengVIn-<versión>.zip`. Nosotros solo tenemos Windows y no hemos podido probarla; si la usas, cuéntanos cómo va.)
-2. Cierra el juego, haz doble clic en **`install.bat`** y elige tu build: **[1] LarpCity (larp) o LarpMoreBetter**, **[2] darner**, **[3] Tequila**, **[4] DarlingLucia** o **[5] victory-bogdy** (las tres últimas y LarpMoreBetter aún no se han probado en el juego). La busca en el PC y pregunta antes de cambiar nada; con **[6]** arrastras a la ventana el archivo con el que abres el juego (así también en VODKA, que ya no tiene número). Comprueba cada archivo, guarda lo que sustituye en `ViceX-backup` y conserva tus ajustes.
+2. Cierra el juego, haz doble clic en **`install.bat`** y elige tu build: **[1] LarpCity (larp) o LarpMoreBetter**, **[2] darner**, **[3] Tequila**, **[4] DarlingLucia** o **[5] victory-bogdy**. La busca en el PC y pregunta antes de cambiar nada; con **[6]** arrastras a la ventana el archivo con el que abres el juego (así también en VODKA, que ya no tiene número). Comprueba cada archivo, guarda lo que sustituye en `ViceX-backup` y conserva tus ajustes.
 3. Abre el juego como siempre y pulsa <kbd>F4</kbd>.
 
 **`update.bat`** busca una versión nueva y solo la descarga si aceptas; la comprueba con su `SHA256SUMS.txt`. **`install.bat /restore`** vuelve a la versión anterior y **`install.bat /remove`** quita ViceX. El launcher de ViceX (2.x) ya no hace falta: ciérralo. Haz antes una copia de tus partidas: algunas opciones pueden congelar el juego, y Make it mine cambia tu partida.
@@ -70,6 +132,12 @@ The arrow keys, <kbd>Enter</kbd> and <kbd>Backspace</kbd> work too, but darner a
 With a controller, the host's trainer page keeps the D-pad, A, B, LB and RB from the game while the menu is open, so they only move the menu. larp's `bin\launch.ps1` turns it on (`LARP_TRAINER=1`, since larp 1.3). For darner, the page needs `DARNER_TRAINER=1` in darner's environment. Set it once with `setx DARNER_TRAINER 1` and open darner from a new window; with darner's FULL zip, add `$env:DARNER_TRAINER = '1'` to `Darner\bin\launch.ps1` instead, after the lines that clear the `DARNER_*` variables. VODKA, Tequila, DarlingLucia and victory-bogdy have no trainer page: there, and in larp and LarpMoreBetter without `LARP_TRAINER=1`, ViceX itself keeps the same buttons from the game, by holding back what the program reads from the Xbox controllers (XInput) while the menu is open. A PlayStation controller the program reads directly isn't held, and doesn't move ViceX's menu either.
 
 Time and the rest of World show only once ViceX has found the game's clock, and they need a story loaded: before that, `vicex.log` says so.
+
+## What has been tried
+
+ViceX has been tried in the game in VODKA, LarpCity, darner, LarpMoreBetter, Tequila, DarlingLucia and victory-bogdy. The longest session was about four hours in VODKA without a crash (2026-12-18), with God mode, Repair, Weather, Time, Infinite ammo, No reload, No recoil and Unlimited special ability. Tried before, with 1.x: Never wanted, Wanted level, Heal and armor, Spawn vehicle, Freeze time, paint, rain, both launches, Spawn person, a bodyguard, No key needed, Landmarks, Give all weapons, the speedometer and the FPS counter. Say on the [Fluxer community](https://fluxer.gg/h3nLqh5s) which options work for you.
+
+Players say the menu doesn't open in larp 1.4 rc1; that isn't solved. The loader and the menu are also tested on Windows on every push (see [Building](#building)). [docs/PORTING.md](docs/PORTING.md) says how each option works and what can't be done yet. Every option, with its help line: [docs/FEATURES.md](docs/FEATURES.md) ([français](docs/FEATURES.fr.md), [español](docs/FEATURES.es.md), [русский](docs/FEATURES.ru.md), [中文](docs/FEATURES.zh.md), [Deutsch](docs/FEATURES.de.md)).
 
 ## How it works
 
