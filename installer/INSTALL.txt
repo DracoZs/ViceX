@@ -44,8 +44,8 @@ If a key does something in the game build too (LarpMoreBetter uses F2, F9 and F1
 Settings > Keys.
 To remove it, delete vicex.dll and the vicex folder from mods.
 
-Something wrong? ViceX writes what it found in mods\vicex\vicex.log. Ask on the ViceX community:
-https://fluxer.gg/h3nLqh5s
+Something wrong? ViceX writes what it found in mods\vicex\vicex.log. Ask on our Discord:
+https://discord.gg/DhajENR5vJ
 After a crash, Tools > Copy crash report in the menu gives you what to paste there.
 Story mode only. The copies of your saves are in %LOCALAPPDATA%\ViceX\save-copies. The terms are in mods\vicex\TERMS.txt.
 In VI:MP and darner's multiplayer ViceX stays idle: no menu, no options. Its files are still in mods, so a server that

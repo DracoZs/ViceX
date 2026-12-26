@@ -214,7 +214,7 @@ The launcher gets an installer, a first-start welcome, a reworked window, and it
 
 A new ViceX launcher, released on its own (`ViceX-Launcher-2.0.0.exe`, GTA Hub tag `launcher-v2.0.0`). It no longer carries the mod inside: it installs, updates and loads ViceX for darner and for larp, each in its own folder (`%USERPROFILE%\vicex-darner`, `%USERPROFILE%\vicex-larp`). ViceX's own version stays 1.1.0.
 
-- **A new window.** Home with a card for each host (installed and latest version, status, Launch), GTA Hub's latest releases and recent activity; a page for Darner and for LARP with the release notes, where the host is (found, or Locate…) and the install; Settings; Support (Fluxer, GTA Hub, logs, Copy diagnostics). Notifications, dialogs and short animations; Direct2D, redrawn only while something moves. Keys: F5 or Ctrl+R checks for updates, Ctrl+1–5 switches pages, Esc closes a dialog.
+- **A new window.** Home with a card for each host (installed and latest version, status, Launch), GTA Hub's latest releases and recent activity; a page for Darner and for LARP with the release notes, where the host is (found, or Locate…) and the install; Settings; Support (community, GTA Hub, logs, Copy diagnostics). Notifications, dialogs and short animations; Direct2D, redrawn only while something moves. Keys: F5 or Ctrl+R checks for updates, Ctrl+1–5 switches pages, Esc closes a dialog.
 - **Copy diagnostics** puts what a bug report needs on the clipboard: the launcher's and each edition's version, the host's version (for example LarpCity's) and the end of each `vicex.log`, with your user folder hidden.
 - **Check for updates.** Reads GTA Hub's public release lists (no account, no key, HTTPS only), for ViceX on both hosts and for the launcher. One check at a time; the result shows on each card and in the notifications. Optionally at every start. Betas only if you switch them on. When GTA Hub can't be reached, the last answer is shown, marked as such.
 - **Nothing downloads without your yes.** Install and Update open a dialog with the version, the size and the notes first.
@@ -225,7 +225,7 @@ A new ViceX launcher, released on its own (`ViceX-Launcher-2.0.0.exe`, GTA Hub t
 
 ## 1.1.0 (2026-12-08)
 
-The larp release. ViceX now runs on **larp** as well as darner, and this version gathers the four 1.0.3 betas with the fixes for what testers reported on them in the Fluxer community. Tried in the game through LarpCity 1.2.5-rc.1: the menu opens and works, and Add cash and Add bank money add money (vicex.log shows the balance going up). Back up your saves first: the options below marked "not tried in the game" can still go wrong.
+The larp release. ViceX now runs on **larp** as well as darner, and this version gathers the four 1.0.3 betas with the fixes for what testers reported on them in the community. Tried in the game through LarpCity 1.2.5-rc.1: the menu opens and works, and Add cash and Add bank money add money (vicex.log shows the balance going up). Back up your saves first: the options below marked "not tried in the game" can still go wrong.
 
 - **larp support.** The launcher finds `larp.exe` once the game runs inside it (`larp-image-*.dll`) and injects ViceX the same way it does for darner. The trainer reads larp's window title for the FPS counter, and the controller's menu buttons go through larp's shared page with `LARP_TRAINER=1`. Tried with LarpCity 1.2.5-rc.1.
 - **The menu's keys stay out of the game.** While the menu is open, the arrows, Enter and Backspace read as up to the game (WASD and the other keys still get through). ViceX swaps the host's own `GetAsyncKeyState` import for this and now gives it back when it stops, so a reload or an exit leaves the host as it found it.
@@ -254,7 +254,7 @@ Fix: the menu's keys no longer reach the game while the menu is open. darner and
 
 First beta of the larp-compatible build. The launcher now detects **larp** as well as darner: it finds `larp.exe` once the game is running inside it (the `larp-image-*.dll` module loaded) and injects `vicex.dll` the same way. The trainer finds the game's image under its larp name and reads the FPS from larp's window title (`| larp`). The controller's menu buttons work through larp's shared page with `LARP_TRAINER=1` (or `DARNER_TRAINER=1`).
 
-- larp support is detected and wired, but **not tried in the game yet** — report what works on the Fluxer community.
+- larp support is detected and wired, but **not tried in the game yet** — report what works to the community.
 - Everything else is the 1.0.3 build: single-file `ViceX.exe`, unpacked to `C:\Users\<you>\vicex\`.
 
 ## 1.0.3 (2026-12-10)
@@ -267,7 +267,7 @@ ViceX is now a single file. **ViceX.exe** carries the whole mod inside it: downl
 
 ## 1.0.2 (2026-12-10)
 
-New: a build without the gym, outfits, bodyguards and vehicle liveries, and a menu that works with darner's new test build. The menu opens and works in the game; the options still go to the [Fluxer community](https://fluxer.gg/h3nLqh5s) to say which work — back up your saves first.
+New: a build without the gym, outfits, bodyguards and vehicle liveries, and a menu that works with darner's new test build. The menu opens and works in the game; the options still go to the community to say which work — back up your saves first.
 
 - **Body and clothes › Physique: your character's build without the gym.** Skinny, Slim, Average, Athletic, Toned, Muscular, Bodybuilder, Out of shape, Heavyset or Strongman, for Jason or Lucia, whoever you play. It sets the body's own muscle and weight shapes (arms, chest, back, belly, legs...) through the game's code, as the gym would, and leaves the others (breasts, hips, shoulders' width) as they are. It's kept with your settings and set again after each load, character switch or outfit change; Game's own makes ViceX stop changing it (load the save to see your gym build again). The shapes come from the zip's `vicex\body.txt`.
 - **Body and clothes › outfits.** Random outfit, and the game's own outfits by name: Jason's (82), Lucia's (134) and Other outfits (137, made for anyone; not all fit). An outfit that isn't for the character you play says so. From the zip's `vicex\outfits.txt`.
@@ -277,7 +277,7 @@ New: a build without the gym, outfits, bodyguards and vehicle liveries, and a me
 - **The menu's pages are grouped.** Body and clothes is inside Player, NPCs and Police inside World, Camera and HUD and ESP inside Display; Missions and Tools stay on the main menu.
 - **Works with darner's new test build** (v2026.12.05.01-test): it reads the new window title and skips the new preload window, and the controller's menu buttons stay out of the game while the menu is open. That darner needs a build that loads `vicex.dll` from the mods folder (this one does); the previous darner works as before.
 - 22 more of the game's functions (menyoo-dx12's findings for build 1.0.2.1), each checked by its first 32 bytes at start: an option whose functions don't check out stays hidden.
-- The community moved from Discord to Fluxer: https://fluxer.gg/h3nLqh5s.
+- The community moved. (Today it's on Discord: https://discord.gg/DhajENR5vJ.)
 - Credits: WorldSmith (research and development) and Cavs.
 
 ## 1.0.1 (2026-12-05)

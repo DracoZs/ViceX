@@ -12,7 +12,7 @@
 <p align="center">
   <b><a href="https://github.com/DracoZs/ViceX/releases/latest">Download</a></b> ·
   <a href="https://dracozs.github.io/ViceX/">Website</a> ·
-  <a href="https://fluxer.gg/h3nLqh5s">Fluxer community</a> ·
+  <a href="https://discord.gg/DhajENR5vJ">Discord</a> ·
   <a href="docs/FEATURES.md">Every option</a> ·
   <a href="CHANGELOG.md">What's new</a>
 </p>
@@ -20,6 +20,11 @@
 <p align="center">
   <a href="https://github.com/DracoZs/ViceX/releases/latest"><img src="https://img.shields.io/github/v/release/DracoZs/ViceX?label=version&color=6d4aff" alt="Latest version"></a>
   <a href="https://github.com/DracoZs/ViceX/releases"><img src="https://img.shields.io/github/downloads/DracoZs/ViceX/total?label=downloads&color=6d4aff" alt="Downloads"></a>
+</p>
+
+<p align="center">
+  <a href="https://discord.gg/DhajENR5vJ"><img src="https://img.shields.io/badge/Join%20our%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join our Discord" height="44"></a><br>
+  <sub>Help, bug reports and news: this is where we are now.</sub>
 </p>
 
 <p align="center">
@@ -78,7 +83,7 @@ Already have ViceX? Close the game and run `update.bat`.
 > [!IMPORTANT]
 > **Back up your saves first.** ViceX runs its options through the game's own code, so one that goes wrong can freeze the game. **Make it mine, the criminal profile, Training and Swap character change your save.** ViceX is for story mode only.
 
-If something fails, tell us on [Fluxer](https://fluxer.gg/h3nLqh5s) and attach `vicex.log`. If ViceX is useful to you, a star helps other players find it.
+If something fails, tell us on **[Discord](https://discord.gg/DhajENR5vJ)** and attach `vicex.log`. If ViceX is useful to you, a star helps other players find it.
 
 [Instalar en español](#instalar-español)
 
@@ -142,7 +147,7 @@ Time and the rest of World show only once ViceX has found the game's clock, and 
 
 ## What has been tried
 
-ViceX has been tried in the game in VODKA, LarpCity, darner, LarpMoreBetter, Tequila, DarlingLucia and victory-bogdy. The longest session was about four hours in VODKA without a crash (2026-12-18), with God mode, Repair, Weather, Time, Infinite ammo, No reload, No recoil and Unlimited special ability. Tried before, with 1.x: Never wanted, Wanted level, Heal and armor, Spawn vehicle, Freeze time, paint, rain, both launches, Spawn person, a bodyguard, No key needed, Landmarks, Give all weapons, the speedometer and the FPS counter. Say on the [Fluxer community](https://fluxer.gg/h3nLqh5s) which options work for you.
+ViceX has been tried in the game in VODKA, LarpCity, darner, LarpMoreBetter, Tequila, DarlingLucia and victory-bogdy. The longest session was about four hours in VODKA without a crash (2026-12-18), with God mode, Repair, Weather, Time, Infinite ammo, No reload, No recoil and Unlimited special ability. Tried before, with 1.x: Never wanted, Wanted level, Heal and armor, Spawn vehicle, Freeze time, paint, rain, both launches, Spawn person, a bodyguard, No key needed, Landmarks, Give all weapons, the speedometer and the FPS counter. Say on [Discord](https://discord.gg/DhajENR5vJ) which options work for you.
 
 Players say the menu doesn't open in larp 1.4 rc1; that isn't solved. Darner's **Native** start is supported since 2.1.1, but we haven't tried it there yet; with 2.1.0, or if an option is missing, start the game as **Classic** in darner's F1 menu. The loader and the menu are also tested on Windows on every push (see [Building](#building)). [docs/PORTING.md](docs/PORTING.md) says how each option works and what can't be done yet. Every option, with its help line: [docs/FEATURES.md](docs/FEATURES.md) ([français](docs/FEATURES.fr.md), [español](docs/FEATURES.es.md), [русский](docs/FEATURES.ru.md), [中文](docs/FEATURES.zh.md), [Deutsch](docs/FEATURES.de.md)).
 
@@ -173,7 +178,7 @@ Also made from larp, each with its own terms. ViceX has been tried in the game i
 
 ### PengVIn (Linux)
 
-[PengVIn](https://radicle.network/nodes/iris.radicle.network/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b) runs GTA VI on Linux. ViceX has its own version for it, `ViceX-PengVIn-<version>.zip`, in the same release. **It's a test version: we only have Windows, so we haven't been able to run it ourselves.** You can try it: copy its `vicex` folder into PengVIn's `mods` folder and turn ViceX on in the launcher's **Mods**. It has fewer options than on Windows. Back up your saves first, and [tell us](https://fluxer.gg/h3nLqh5s) what works and what doesn't (`.pengvin/logs/vicex.log` helps). How it's made: [docs/PENGVIN.md](docs/PENGVIN.md).
+[PengVIn](https://radicle.network/nodes/iris.radicle.network/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b) runs GTA VI on Linux. ViceX has its own version for it, `ViceX-PengVIn-<version>.zip`, in the same release. **It's a test version: we only have Windows, so we haven't been able to run it ourselves.** You can try it: copy its `vicex` folder into PengVIn's `mods` folder and turn ViceX on in the launcher's **Mods**. It has fewer options than on Windows. Back up your saves first, and [tell us](https://discord.gg/DhajENR5vJ) what works and what doesn't (`.pengvin/logs/vicex.log` helps). How it's made: [docs/PENGVIN.md](docs/PENGVIN.md).
 
 ## Building
 
@@ -196,7 +201,7 @@ For working on ViceX only (players don't need it): with `vicex\vicex.dev` in the
 
 ## Help
 
-Questions and bug reports: the ViceX community on Fluxer, https://fluxer.gg/h3nLqh5s. When something goes wrong, `vicex.log` helps: it's in `mods\vicex\` of your game build, and `install.bat /list` says where each build's is and which ViceX it has.
+Questions and bug reports: **[join our Discord](https://discord.gg/DhajENR5vJ)**. When something goes wrong, `vicex.log` helps: it's in `mods\vicex\` of your game build, and `install.bat /list` says where each build's is and which ViceX it has.
 
 ## Terms and license
 

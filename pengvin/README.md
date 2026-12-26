@@ -2,7 +2,7 @@
 
 ViceX is a trainer for GTA VI story mode: a menu with options for your character, vehicles, weapons, the world, the police and teleports. This is its version for [PengVIn](https://radicle.network/nodes/iris.radicle.network/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b), on Linux.
 
-**It's a test version.** We only have Windows, so we haven't been able to run it in PengVIn: it has only been tested against a stand-in. Back up your saves first, and tell us what works and what doesn't on Fluxer (https://fluxer.gg/h3nLqh5s) or in the issues of https://github.com/DracoZs/ViceX.
+**It's a test version.** We only have Windows, so we haven't been able to run it in PengVIn: it has only been tested against a stand-in. Back up your saves first, and tell us what works and what doesn't on Discord (https://discord.gg/DhajENR5vJ) or in the issues of https://github.com/DracoZs/ViceX.
 
 ## Install
 
