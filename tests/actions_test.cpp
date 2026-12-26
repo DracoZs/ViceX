@@ -13,10 +13,13 @@
 #include <string>
 #include <vector>
 
+#include "gta6/AutoDrive.h"
 #include "gta6/Challenges.h"
 #include "gta6/SavedLists.h"
 #include "gta6/SceneFile.h"
 #include "gta6/GameActions.h"
+#include "gta6/TrackerWork.h"
+#include "gta6/Upright.h"
 
 namespace {
 
@@ -27,6 +30,7 @@ void Check(bool ok, const char* what) {
     if (!ok) ++g_failures;
 }
 
+using vicex::gta6::TrackerWork;
 using vicex::gta6::ErrorBlockHash;
 using vicex::gta6::HandlerLock;
 using vicex::gta6::StillUsableAfterFault;
@@ -186,6 +190,10 @@ void Faults() {
     std::vector<std::pair<std::uint64_t, int>> missed;
     const std::uint64_t setCoords = 0xF9F5FD94F97BC258, closest = 0xC9BAE7E4AD0BA2FC;
     Check(StillUsableAfterFault(missed, setCoords, 0x60), "a stale handle's first fault keeps the native");
+    bool kept = true;
+    for (int i = 0; i < 10; ++i) kept = StillUsableAfterFault(missed, vicex::gta6::native::kSetEntityAsMissionEntity, 0x0) && kept;
+    Check(kept, "the one that readies a vehicle to be deleted is never turned off by that");
+    Check(!StillUsableAfterFault(missed, vicex::gta6::native::kSetEntityAsMissionEntity, 0x12345678), "but by any other fault it is");
     Check(StillUsableAfterFault(missed, closest, 0x650), "another native counts on its own");
     Check(StillUsableAfterFault(missed, setCoords, 0x8), "a second one keeps it too");
     Check(!StillUsableAfterFault(missed, setCoords, 0x60), "the third turns it off");
@@ -794,6 +802,332 @@ void Scenes() {
     Check(ReadScene(many).objects.size() == kMostSceneObjects && ReadScene("").objects.empty(), "a scene has a most");
 }
 
+// A vehicle that leans, behind the commands Flip upright uses. The game's own
+// "on the ground" keeps the lean, as players saw.
+struct LeaningCar {
+    float upright = 1.0f, heading = 0.0f, noseX = 0.0f, noseY = 1.0f, z = 30.0f, ground = 29.4f;
+    bool inAir = false;
+    std::vector<std::uint64_t> missing;
+    std::vector<std::uint64_t> order;
+
+    bool operator()(std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+        namespace up = vicex::gta6::upright;
+        for (std::uint64_t m : missing) {
+            if (m == hash) return false;
+        }
+        const std::uint64_t* a = args.begin();
+        for (int i = 0; i < 4; ++i) out[i] = 0;
+        Check(a[0] == 7 && a[1] == 8 ? true : hash == native::kGetGroundZAndNormal, "Flip upright: asked about your vehicle");
+        if (hash == native::kIsEntityInAir) out[0] = inAir;
+        else if (hash == up::kUprightValue) out[0] = up::Slot(upright);
+        else if (hash == native::kGetEntityCoords) out[0] = up::Slot(100.0f) | up::Slot(200.0f) << 32, out[1] = up::Slot(z);
+        else if (hash == native::kGetEntityHeading) out[0] = up::Slot(heading);
+        else if (hash == native::kGetEntityForwardVector) out[0] = up::Slot(noseX) | up::Slot(noseY) << 32;
+        else if (hash == native::kGetGroundZAndNormal) *reinterpret_cast<float*>(a[2]) = ground, out[0] = 1;
+        else order.push_back(hash);
+        if (hash == up::kSetEntityRotation) {
+            Check(args.size() == 6 && a[2] == 0 && a[3] == 0, "Flip upright: turned level");
+            upright = 1.0f;
+            heading = 0.0f;
+        }
+        if (hash == native::kSetEntityHeading) heading = up::FromSlot(a[2]);
+        if (hash == native::kSetEntityCoords) z = up::FromSlot(a[3]);
+        if (hash == native::kSetVehicleOnGroundProperly) z = ground + 0.6f;
+        return true;
+    }
+};
+
+void FlipUpright() {
+    namespace up = vicex::gta6::upright;
+    using up::Result;
+    const auto flip = [](LeaningCar& car) { return up::PutUpright(7, 8, 0.6f, car); };
+    const std::vector<std::uint64_t> whole{up::kSetEntityRotation, native::kSetEntityHeading, native::kSetEntityCoords,
+                                           native::kSetEntityVelocity, native::kSetVehicleOnGroundProperly};
+    LeaningCar side;
+    side.upright = 0.02f;
+    side.noseX = -1.0f, side.noseY = 0.0f;
+    side.heading = 270.0f;
+    Check(flip(side) == Result::Turned && side.order == whole && side.upright == 1.0f, "on its side: turned level, lifted, stopped and set down");
+    Check(std::fabs(side.heading - 90.0f) < 0.01f, "it keeps the way its nose pointed");
+    LeaningCar roof;
+    roof.upright = -1.0f;
+    roof.inAir = true;  // no wheel touches the ground
+    Check(flip(roof) == Result::Turned && roof.order == whole, "on its roof, though the game says it's in the air");
+    LeaningCar plane;
+    plane.upright = -1.0f, plane.inAir = true, plane.z = 300.0f;
+    Check(flip(plane) == Result::InTheAir && plane.order == std::vector<std::uint64_t>{up::kSetEntityRotation, native::kSetEntityHeading} && plane.z == 300.0f,
+          "a plane upside down is turned where it is, and not brought down");
+    LeaningCar flying;
+    flying.inAir = true, flying.z = 300.0f;
+    Check(flip(flying) == Result::OnWheels && flying.order.empty(), "one flying level is left alone (Fix everything asks too)");
+    LeaningCar fine;
+    Check(flip(fine) == Result::OnWheels && fine.order == std::vector<std::uint64_t>{native::kSetVehicleOnGroundProperly}, "on its wheels: only set down, as before");
+    LeaningCar nose;
+    nose.upright = 0.0f, nose.noseX = 0.05f, nose.noseY = 0.05f, nose.heading = 120.0f;
+    Check(flip(nose) == Result::Turned && nose.heading == 120.0f, "standing on its nose: the game's heading");
+    LeaningCar old;
+    old.upright = -1.0f;
+    old.missing = {up::kSetEntityRotation};
+    Check(flip(old) == Result::Unknown && old.order == std::vector<std::uint64_t>{native::kSetVehicleOnGroundProperly}, "without the turning command: as before");
+    old.missing = {up::kUprightValue};
+    Check(flip(old) == Result::Unknown && up::IsUpright(7, 8, old), "and without the leaning one");
+    LeaningCar still;
+    still.upright = 0.1f;
+    Check(!up::IsUpright(7, 8, still) && up::IsUpright(7, 8, fine), "whether it stayed up");
+}
+
+// A vehicle behind the commands the autopilot uses, driven by the last order
+// it was given until CLEAR_PED_TASKS takes it away. A simulation: what the
+// real game does with each order can only be seen in the game.
+struct DrivenCar {
+    using Place = vicex::gta6::autodrive::Place;
+    enum class Order { None, Route, Around, Place };
+    Place at{0.0f, 0.0f, 10.0f}, waypoint{1000.0f, 0.0f, 0.0f}, road{980.0f, 0.0f, 12.0f}, to;
+    bool hasWaypoint = true, seated = true, dead = false, boat = false;
+    bool routeWorks = true, blocked = false;
+    Order order = Order::None;
+    bool pedals = true;  // yours: no order of the vehicle's own holds the accelerator and the brake
+    int first = 0;
+    float pace = 0.0f, speed = 0.0f;
+    std::uint32_t flags = 0;
+    int orders = 0, clears = 0;
+
+    bool operator()(std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+        namespace ad = vicex::gta6::autodrive;
+        const std::uint64_t* a = args.begin();
+        for (int i = 0; i < 4; ++i) out[i] = 0;
+        if (hash == ad::kInSeat) out[0] = 1, out[1] = seated ? 2 : 0;
+        else if (hash == ad::kModelIsBoat) out[0] = boat;
+        else if (hash == native::kIsPedDeadOrDying) out[0] = dead;
+        else if (hash == native::kGetEntitySpeed) out[0] = ad::Slot(speed);
+        else if (hash == native::kGetEntityCoords) out[0] = at.Xy(), out[1] = ad::Slot(at.z);
+        else if (hash == native::kIsWaypointActive) out[0] = hasWaypoint;
+        else if (hash == native::kGetWaypointCoords) out[0] = waypoint.Xy(), out[1] = ad::Slot(waypoint.z);
+        else if (hash == ad::kRoadNear) std::memcpy(reinterpret_cast<void*>(a[2]), &road, sizeof(road)), out[0] = 1;
+        else if (hash == ad::kWander) {
+            Check(args.size() == 7 && a[0] == 1 && a[1] == 2 && a[2] == 3 && a[3] == 4, "the autopilot drives you, in your vehicle");
+            flags = static_cast<std::uint32_t>(a[5]);
+            order = (flags & ad::kFollowRoute) != 0 ? Order::Route : Order::Around, pedals = false, first = 0;
+            pace = ad::FromSlot(a[4]), ++orders;
+        } else if (hash == ad::kDriveToCoord) {
+            Check(args.size() == 12 && a[2] == 3 && a[3] == 4, "to a place, in your vehicle");
+            to = {ad::FromSlot(a[4]), ad::FromSlot(a[4], 1), ad::FromSlot(a[5])};
+            flags = static_cast<std::uint32_t>(a[9]);
+            order = Order::Place, pedals = false, first = 0, pace = ad::FromSlot(a[6]), ++orders;
+        } else if (hash == ad::kCruiseSpeed) pace = ad::FromSlot(a[2]);
+        else if (hash == native::kClearPedTasks) order = Order::None, ++clears;
+        else if (hash == ad::kClearVehicleOrders) Check(a[0] == 3 && a[1] == 4, "the orders taken away are your vehicle's"), ++first;
+        else if (hash == ad::kClearVehicleControls) Check(a[0] == 3 && a[1] == 4 && first > 0, "the vehicle's first list of orders goes first"), pedals = true;
+        else if (hash == native::kSetVehicleForwardSpeed) speed = ad::FromSlot(a[2]);
+        return true;
+    }
+    void Move(float seconds) {
+        if (order == Order::None) return;
+        const bool goes = !blocked && (order != Order::Route || routeWorks);
+        speed = goes ? pace : 0.0f;
+        const Place end = order == Order::Place ? to : road;
+        const float left = vicex::gta6::autodrive::Flat(at, end), step = speed * seconds;
+        if (order == Order::Around || left < 0.01f) {
+            at.y += step;
+        } else {
+            at.x += (end.x - at.x) / left * std::min(step, left);
+            at.y += (end.y - at.y) / left * std::min(step, left);
+        }
+    }
+};
+
+void Autopilot() {
+    namespace ad = vicex::gta6::autodrive;
+    using ad::Event;
+    using ad::Goal;
+    const std::uint64_t me[2] = {1, 2}, car[2] = {3, 4}, other[2] = {5, 6}, none[2] = {};
+    struct Trip {
+        ad::Driver driver;
+        ad::Style style;
+        unsigned long long now = 1000;
+        bool yours = false;
+        std::vector<Event> told;
+        Event Run(DrivenCar& c, const std::uint64_t* me, const std::uint64_t* car, float seconds) {
+            for (float t = 0.0f; t < seconds && driver.On(); t += 0.05f) {
+                c.Move(0.05f);
+                now += 50;
+                const Event e = driver.Step(style, me, car, yours, now, c);
+                if (e != Event::None) told.push_back(e);
+            }
+            return told.empty() ? Event::None : told.back();
+        }
+    };
+    {
+        DrivenCar c;
+        Trip t;
+        Check(t.driver.Start(Goal::Waypoint, t.style, me, car, t.now, c) == Event::Going && c.order == DrivenCar::Order::Route && c.orders == 1,
+              "Autopilot: along the map's route first");
+        Check(t.Run(c, me, car, 20.0f) == Event::None && c.at.x > 400.0f && c.orders == 1, "one order is enough while it gets closer");
+        t.style.speed = 50.0f;
+        t.Run(c, me, car, 1.0f);
+        Check(c.pace == 50.0f && c.orders == 1, "another speed doesn't start it over");
+        Check(t.Run(c, me, car, 60.0f) == Event::Arrived && !t.driver.On() && c.speed == 0.0f && c.clears == 1 && c.pedals && c.at.x > 960.0f && c.at.x < 985.0f,
+              "it slows down, stops there and says so");
+    }
+    {
+        DrivenCar c;
+        c.routeWorks = false;  // what the player saw: the order is taken and nothing moves, in the calm style
+        Trip t;
+        t.driver.Start(Goal::Waypoint, t.style, me, car, t.now, c);
+        Check(t.Run(c, me, car, 6.0f) == Event::OtherWay && c.order == DrivenCar::Order::Place && c.to.x == 980.0f,
+              "standing still: the road by the waypoint instead");
+        Check(t.Run(c, me, car, 90.0f) == Event::Arrived, "and it gets there");
+    }
+    {
+        DrivenCar c;
+        c.blocked = true;
+        Trip t;
+        t.style.patient = false;
+        t.driver.Start(Goal::Waypoint, t.style, me, car, t.now, c);
+        Check(t.Run(c, me, car, 120.0f) == Event::Stuck && !t.driver.On() && c.order == DrivenCar::Order::None && t.told.size() <= 4,
+              "nothing gets it through: it says so and lets go");
+    }
+    {
+        DrivenCar c;
+        Trip t;
+        t.driver.Start(Goal::Waypoint, t.style, me, car, t.now, c);
+        t.Run(c, me, car, 5.0f);
+        c.blocked = true;
+        Check(t.Run(c, me, car, 20.0f) == Event::None && c.orders == 1, "calm: a red light isn't being stuck");
+        Check(t.Run(c, me, car, 10.0f) == Event::OtherWay && c.orders == 2, "for ever, it is");
+    }
+    {
+        DrivenCar c;
+        c.road = {980.0f, 0.0f, 12.0f};
+        Trip t;
+        t.driver.Start(Goal::Around, t.style, me, car, t.now, c);
+        Check(c.order == DrivenCar::Order::Around && (c.flags & ad::kFollowRoute) == 0, "Cruise around: no route");
+        Check(t.Run(c, me, car, 300.0f) == Event::None && t.driver.On() && c.orders == 1, "with no end");
+        t.yours = true;
+        Check(t.Run(c, me, car, 0.1f) == Event::YouDrive && !t.driver.On() && c.order == DrivenCar::Order::None && c.pedals, "a driving key ends it at once, with its pedals");
+    }
+    {
+        DrivenCar c;
+        Trip t;
+        t.yours = true;  // W still held from driving
+        t.driver.Start(Goal::Around, t.style, me, car, t.now, c);
+        Check(t.Run(c, me, car, 2.0f) == Event::None, "a key held from before doesn't end it at once");
+        t.yours = false;
+        t.Run(c, me, car, 0.1f);
+        t.yours = true;
+        Check(t.Run(c, me, car, 0.1f) == Event::YouDrive, "pressed again, it does");
+        Trip held;
+        held.yours = true;
+        held.driver.Start(Goal::Around, held.style, me, car, held.now, c);
+        Check(held.Run(c, me, car, 4.0f) == Event::YouDrive, "nor for ever");
+    }
+    {
+        DrivenCar c;
+        Trip t;
+        t.driver.Start(Goal::Around, t.style, me, car, t.now, c);
+        t.driver.End(me, none, c);
+        Check(!t.driver.On() && c.order == DrivenCar::Order::None && c.pedals, "Stop autopilot ends it, and gives the pedals back");
+        c.pedals = false, c.first = 0;
+        t.driver.End(me, car, c);
+        Check(c.pedals, "also when it's off: the order may be another mod's");
+        t.driver.End(me, none, c);
+        t.driver.Start(Goal::Around, t.style, me, car, t.now, c);
+        c.seated = false;
+        Check(t.Run(c, me, car, 1.0f) == Event::LeftSeat && c.order == DrivenCar::Order::None, "leaving the seat too");
+        c.seated = true;
+        t.told.clear();
+        t.driver.Start(Goal::Around, t.style, me, car, t.now, c);
+        Check(t.Run(c, me, none, 1.0f) == Event::LeftSeat && c.order == DrivenCar::Order::None && c.pedals, "and leaving the vehicle, which doesn't drive on alone");
+        t.told.clear();
+        t.driver.Start(Goal::Around, t.style, me, car, t.now, c);
+        Check(t.Run(c, me, other, 1.0f) == Event::LeftSeat, "and another vehicle");
+        t.told.clear();
+        t.driver.Start(Goal::Around, t.style, me, car, t.now, c);
+        c.dead = true;
+        Check(t.Run(c, me, car, 1.0f) == Event::None && !t.driver.On() && c.pedals, "and dying, without a word");
+    }
+    {
+        DrivenCar c;
+        Trip t;
+        t.driver.Start(Goal::Waypoint, t.style, me, car, t.now, c);
+        t.Run(c, me, car, 5.0f);
+        c.waypoint = {0.0f, 800.0f, 0.0f}, c.road = {0.0f, 790.0f, 10.0f};
+        t.Run(c, me, car, 1.0f);
+        Check(c.orders == 2 && t.driver.On(), "a waypoint that moves is followed");
+        c.hasWaypoint = false;
+        Check(t.Run(c, me, car, 1.0f) == Event::WaypointGone && c.order == DrivenCar::Order::None, "one taken away far off ends it");
+    }
+    {
+        DrivenCar c;
+        Trip t;
+        t.driver.Start(Goal::Waypoint, t.style, me, car, t.now, c);
+        while (t.driver.On() && c.at.x < 930.0f) t.Run(c, me, car, 0.1f);
+        c.hasWaypoint = false;
+        Check(t.Run(c, me, car, 10.0f) == Event::Arrived, "one the game takes away on the last stretch is an arrival");
+    }
+    {
+        DrivenCar c;
+        Trip t;
+        t.style = {28.0f, 786468u | 4194304u, true, false};
+        t.driver.Start(Goal::Waypoint, t.style, me, car, t.now, c);
+        Check(c.order == DrivenCar::Order::Place && c.to.x == 1000.0f, "Off-road: straight at the waypoint");
+        t.Run(c, me, car, 2.0f);
+        t.style = {28.0f, 786603u, false, true};
+        t.Run(c, me, car, 0.2f);
+        Check(c.orders == 1, "another style waits for the menu to stop on it");
+        t.Run(c, me, car, 1.0f);
+        Check(c.orders == 2 && c.order == DrivenCar::Order::Route && c.flags == (786603u | ad::kFollowRoute), "then it's asked for once, by road");
+    }
+    {
+        DrivenCar c;
+        ad::Driver d;
+        Check(d.Start(Goal::Waypoint, {}, me, none, 1, c) == Event::NoSeat, "on foot it doesn't start");
+        c.seated = false;
+        Check(d.Start(Goal::Around, {}, me, car, 1, c) == Event::NoSeat, "nor as a passenger");
+        c.seated = true, c.boat = true;
+        Check(d.Start(Goal::Around, {}, me, car, 1, c) == Event::NotACar, "nor in a boat");
+        c.boat = false, c.hasWaypoint = false;
+        Check(d.Start(Goal::Waypoint, {}, me, car, 1, c) == Event::NoWaypoint, "nor without a waypoint");
+        c.hasWaypoint = true, c.waypoint = {5.0f, 5.0f, 0.0f};
+        Check(d.Start(Goal::Waypoint, {}, me, car, 1, c) == Event::AlreadyThere && !d.On() && c.orders == 0, "nor when you're there");
+    }
+}
+
+// Remove tracker: waits for the vehicle's parts, and never says it's gone without looking.
+void Trackers() {
+    using W = TrackerWork;
+    using R = W::Result;
+    // A vehicle just made: no list, then one that grows, then still.
+    W fresh;
+    Check(fresh.Next({0, 0}) == W::Do::Wait && fresh.Next({0, 0}) == W::Do::Wait, "no parts yet: waits");
+    Check(fresh.Next({12, 0}) == W::Do::Wait && fresh.Next({31, 1}) == W::Do::Wait, "its parts still coming: waits");
+    Check(fresh.Next({31, 1}) == W::Do::TakeOff, "then the game's own removal");
+    Check(fresh.Next({30, 0}) == W::Do::Wait, "a part less: looks once more");
+    Check(fresh.Next({30, 0}) == W::Do::End && fresh.Ended() == R::Removed && fresh.Found() == 1, "gone, seen gone");
+    Check(fresh.Next({30, 1}) == W::Do::End && fresh.Ended() == R::Removed, "ended is ended");
+    // The game's removal did nothing (it faulted before, or won't be called).
+    W old;
+    old.Next({30, 2});
+    Check(old.Next({30, 2}) == W::Do::TakeOff && old.Next({30, 2}) == W::Do::TakeOffOld, "still there: the other way");
+    old.Next({28, 0});
+    Check(old.Next({28, 0}) == W::Do::End && old.Ended() == R::Removed && old.Found() == 2, "both off");
+    W stuck;
+    int looks = 0;
+    while (stuck.Next({30, 1}) != W::Do::End && looks < 1000) ++looks;
+    Check(stuck.Ended() == R::Stuck && looks < 20, "won't come off: says so, soon");
+    W none;
+    none.Next({30, 0});
+    Check(none.Next({30, 0}) == W::Do::End && none.Ended() == R::NoTracker, "none on it: says so");
+    W gone;
+    looks = 0;
+    while (gone.Next({-1, 0}) != W::Do::End && looks < 1000) ++looks;
+    Check(gone.Ended() == R::NoList && looks == W::kMostBlind - 1, "the vehicle went away: gives up");
+    W restless;  // a list that never settles doesn't hold it forever
+    looks = 0;
+    while (restless.Next({10 + looks % 2, 1}) == W::Do::Wait && looks < 1000) ++looks;
+    Check(looks <= W::kMostMoving, "a list that keeps changing isn't waited for forever");
+}
+
 int main() {
     FunctionTable();
     Positions();
@@ -821,6 +1155,9 @@ int main() {
     Drag();
     Jumps();
     Cruise();
+    FlipUpright();
+    Trackers();
+    Autopilot();
     std::printf(g_failures == 0 ? "all passed\n" : "%d failed\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

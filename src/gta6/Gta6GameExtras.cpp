@@ -620,6 +620,8 @@ bool Gta6Game::SetExtra(const std::string& key, bool on) {
 
 void Gta6Game::EndExtras() {
     actions_.StopToys();
+    // The game's driver would go on without ViceX; ~Gta6Game waits for this.
+    if (actions_.Driving()) actions_.Extra(Op::DriveStop);
     if (!actions_.PlayingAs()) return;
     actions_.Extra(Op::BackToYou);
     for (int i = 0; i < 30 && actions_.PlayingAs(); ++i) Sleep(50);

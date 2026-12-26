@@ -20,7 +20,7 @@ for %%f in (AddOns Holo Lang LangData Menu Overlays PadInput Settings Trainer Tr
   call set "CORESRC=%%CORESRC%% "%SRC%\src\core\%%f.cpp""
   call set "COREOBJS=%%COREOBJS%% "%O%\%%f.obj""
 )
-for %%f in (CoreMain CrashReport DarnerPadHold GameActions GameActionsDirect GameActionsExtras GameActionsMore GameActionsScenes GameTraining GameWeaponParts GameDirect GameClock GameMemory GamePlayer Gta6Game Gta6GameExtras Gta6GameFun Gta6GameKits Gta6GameTrust Log MenuKeyBlock MenuSounds Overlay Probe SaveGuard TextPrompt ViceHookBridge Watch XInputPadHold) do (
+for %%f in (CoreMain CrashReport DarnerPadHold GameActions GameActionsDirect GameActionsExtras GameActionsMore GameActionsScenes GameTraining GameWeaponParts GameDirect GameClock GameMemory GamePlayer Gta6Game Gta6GameExtras Gta6GameFun Gta6GameKits Gta6GameTrust ImportSlots Log MenuKeyBlock MenuSounds Overlay Probe SaveGuard TextPrompt ViceHookBridge Watch XInputPadHold) do (
   call set "GAMESRC=%%GAMESRC%% "%SRC%\src\gta6\%%f.cpp""
   call set "COREOBJS=%%COREOBJS%% "%O%\%%f.obj""
 )

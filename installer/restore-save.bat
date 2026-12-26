@@ -39,7 +39,7 @@ exit /b %ERRORLEVEL%
 $ErrorActionPreference = 'Stop'
 $Testing = [bool]$env:VICEX_INSTALLER_HOME
 $Root = Join-Path $(if ($Testing) { $env:VICEX_INSTALLER_HOME } else { Join-Path $env:LOCALAPPDATA 'ViceX' }) 'save-copies'
-$Builds = [ordered]@{ vodka = 'VODKA'; larp = 'LarpCity or LarpMoreBetter'; darner = 'darner'; tequila = 'Tequila'; darlinglucia = 'DarlingLucia'
+$Builds = [ordered]@{ vodka = 'vodka-continued or VODKA'; larp = 'LarpCity or LarpMoreBetter'; darner = 'darner'; tequila = 'Tequila'; darlinglucia = 'DarlingLucia'
                       bogdy = 'victory-bogdy'; other = 'another build' }
 $Reasons = @{ 'start' = 'when the game started'; 'before-change' = 'before an option that changes the save'
               'yours' = 'you asked for it'; 'before-restore' = 'before another copy was put back' }
@@ -105,7 +105,7 @@ function Copy-Checked([string]$from, [string]$to) {
         if ((Get-FileHash -LiteralPath $f.FullName).Hash -ne (Get-FileHash -LiteralPath $target).Hash) { throw "$($f.Name) didn't copy whole" }
     }
 }
-function Running { if ($Testing) { return @() }; return @(Get-Process -Name vodka, larp, larp-znver5, larp-alderlake, darner, tequila, DarlingLucia, victory, victory-amd, bogdy -ErrorAction SilentlyContinue) }
+function Running { if ($Testing) { return @() }; return @(Get-Process -Name vodka, vodka-continued, larp, 'larp-*', MiniXS, darner, tequila, DarlingLucia, victory, victory-amd, bogdy -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*launcher*' }) }
 
 if ($List) {
     foreach ($b in $Builds.Keys) { foreach ($c in @(Read-Copies $b)) { Write-Output "$($c.Build)|$($c.Name)|$($c.Files)|$($c.Bytes)" } }

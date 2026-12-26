@@ -9,6 +9,10 @@
 // the controller from the game while its menu is open: darner and larp share
 // a page for it (DARNER_TRAINER=1, LARP_TRAINER=1, DarnerPadHold.h), the
 // others have none (XInputPadHold.h).
+//
+// Darner Native is darner without that image: the game itself is the process's
+// exe, and darner_native.dll stands for the host (ImportSlots.h). It has no
+// page for trainers either.
 #pragma once
 
 #include <windows.h>
@@ -21,14 +25,45 @@ namespace vicex::gta6 {
 
 enum class Host { Unknown, Darner, Larp, Vodka, Tequila, DarlingLucia, Bogdy };
 
+// A program that comes with a host and doesn't run the game.
+inline bool IsHelperName(std::wstring_view name) {
+    for (std::wstring_view other : {L"launcher", L"setup", L"install", L"update"}) {
+        if (name.find(other) != std::wstring_view::npos) return true;
+    }
+    return false;
+}
+
+// larp's builds for one kind of processor, from any of the projects made from
+// it: larp-v3.exe, larp-zen4.exe, larp-znver5.exe, larp-alderlake.exe... In
+// lower case. Its launcher isn't one: it doesn't run the game.
+inline bool IsLarpFlavour(std::wstring_view name) {
+    constexpr std::wstring_view kStart = L"larp-", kEnd = L".exe";
+    if (name.size() <= kStart.size() + kEnd.size() || name.substr(0, kStart.size()) != kStart ||
+        name.substr(name.size() - kEnd.size()) != kEnd) {
+        return false;
+    }
+    return !IsHelperName(name);
+}
+
+// VODKA under another name, such as vodka-continued.exe; not its launcher.
+inline bool IsVodkaFlavour(std::wstring_view name) {
+    constexpr std::wstring_view kStart = L"vodka-", kEnd = L".exe";
+    if (name.size() <= kStart.size() + kEnd.size() || name.substr(0, kStart.size()) != kStart ||
+        name.substr(name.size() - kEnd.size()) != kEnd) {
+        return false;
+    }
+    return !IsHelperName(name);
+}
+
 // From the exe's file name, any case: "vodka.exe" -> Vodka.
 inline Host HostFromExeName(std::wstring_view fileName) {
     std::wstring name(fileName);
     for (wchar_t& c : name) c = static_cast<wchar_t>(std::towlower(c));
     if (name == L"darner.exe") return Host::Darner;
-    // LarpMoreBetter's builds for one processor: larp-znver5.exe, larp-alderlake.exe.
-    if (name == L"larp.exe" || name == L"larp-znver5.exe" || name == L"larp-alderlake.exe") return Host::Larp;
-    if (name == L"vodka.exe") return Host::Vodka;
+    if (name == L"larp.exe" || IsLarpFlavour(name)) return Host::Larp;
+    // Made from larp too, and it maps the game the same way.
+    if (name == L"minixs.exe") return Host::Larp;
+    if (name == L"vodka.exe" || IsVodkaFlavour(name)) return Host::Vodka;
     if (name == L"tequila.exe") return Host::Tequila;
     // Its launcher starts the game under a second name, victory.exe.
     if (name == L"darlinglucia.exe" || name == L"victory.exe") return Host::DarlingLucia;
@@ -51,8 +86,10 @@ inline const char* HostName(Host host) {
 
 // Whether the pad is held on the host's own XInputGetState import. darner has
 // its page for that. larp has one too, off unless LARP_TRAINER says otherwise
-// (`trainerPage`), and the hosts made from it have none.
-inline bool HoldsPadOnImport(Host host, bool trainerPage) {
+// (`trainerPage`), and the hosts made from it have none; nor has Darner Native
+// (`native`).
+inline bool HoldsPadOnImport(Host host, bool trainerPage, bool native = false) {
+    if (native) return true;
     switch (host) {
         case Host::Larp: return !trainerPage;
         case Host::Vodka:

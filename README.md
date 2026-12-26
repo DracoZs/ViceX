@@ -57,13 +57,14 @@ Search finds any option by name. You can pin favorites, open them in a quick whe
 | Game build | Tried in the game |
 |---|---|
 | [VODKA, LarpCity (larp) and darner](#what-are-darner-larp-and-vodka) | Yes |
+| [vodka-continued](#what-are-darner-larp-and-vodka) | By a player, with 2.1.0; not by us yet |
 | [LarpMoreBetter, Tequila, DarlingLucia and victory-bogdy](#the-four-newer-builds) | Yes |
 | [PengVIn (Linux)](#pengvin-linux) | Not by us: it's a test version, and we only have Windows |
 
 ## Install
 
 1. **[Download ViceX](https://github.com/DracoZs/ViceX/releases/latest)** (`ViceX-<version>.zip`) and extract the whole zip: right-click it, **Extract All**.
-2. Close the game, double-click **`install.bat`** and choose your game build. For VODKA, press **[6]** and drag `vodka.exe` onto the window.
+2. Close the game, double-click **`install.bat`** and choose your game build. For VODKA, choose **[6] vodka-continued**: it looks for both.
 3. Start the game as you always do and press <kbd>F4</kbd>.
 
 Already have ViceX? Close the game and run `update.bat`.
@@ -79,9 +80,9 @@ If something fails, tell us on [Fluxer](https://fluxer.gg/h3nLqh5s) and attach `
 
 You need GTA VI running through VODKA, larp or darner, or one of [the four newer builds](#the-four-newer-builds). The official download is `ViceX-<version>.zip` from **[ViceX's releases](https://github.com/DracoZs/ViceX/releases)** here, also published on GTA Hub (Draco/ViceX), the same zip for all of them. ViceX is a mod: the game build loads it from its `mods` folder when the game starts. Nothing to keep open.
 
-Its menu: **[1] LarpCity (larp) or LarpMoreBetter**, **[2] darner**, **[3] Tequila**, **[4] DarlingLucia** or **[5] victory-bogdy**. It finds the build on this PC (a game that's running, folders ViceX was installed into, the usual folders) and asks before it changes anything. If it can't find it, **[6]** lets you drag the file you start the game with onto the window. VODKA has no number in the menu any more: press **[6]** and drag `vodka.exe`. `update.bat` still updates ViceX there.
+Its menu: **[1] LarpCity (larp) or LarpMoreBetter**, **[2] darner**, **[3] Tequila**, **[4] DarlingLucia**, **[5] victory-bogdy** or **[6] vodka-continued**. It finds the build on this PC (a game that's running, folders ViceX was installed into, the usual folders) and asks before it changes anything. If it can't find it, **[7]** lets you drag the file you start the game with onto the window. **[6]** finds the original VODKA too, and `update.bat` still updates ViceX there.
 
-It does this and nothing else: it checks every file of the zip against `mods\vicex\SHA256SUMS.txt` and stops if one differs; copies `vicex.dll` and the `vicex` folder into the build's `mods` folder (VODKA: beside `vodka.exe`; larp: beside its `bin` folder; darner: `%LOCALAPPDATA%\darner\mods`, and it turns darner's mods folder on with `DARNER_MODS=1` in `darner-settings.txt`, saving the old file first; the others: [below](#the-four-newer-builds)); keeps your `settings.ini` and log; saves what it replaces in a `ViceX-backup` folder beside `mods` (the last 3); checks the copied files again; and notes the install in `%LOCALAPPDATA%\ViceX\installs.txt`. No administrator rights, no registry, no internet. If the game is running, it waits for you to close it.
+It does this and nothing else: it checks every file of the zip against `mods\vicex\SHA256SUMS.txt` and stops if one differs; copies `vicex.dll` and the `vicex` folder into the build's `mods` folder (VODKA and vodka-continued: beside `vodka.exe` or `vodka-continued.exe`; larp: beside its `bin` folder; darner: `%LOCALAPPDATA%\darner\mods`, and it turns darner's mods folder on with `DARNER_MODS=1` in `darner-settings.txt`, saving the old file first; the others: [below](#the-four-newer-builds)); keeps your `settings.ini` and log; saves what it replaces in a `ViceX-backup` folder beside `mods` (the last 3); checks the copied files again; and notes the install in `%LOCALAPPDATA%\ViceX\installs.txt`. No administrator rights, no registry, no internet. If the game is running, it waits for you to close it.
 
 - **`update.bat`** checks GTA Hub's public release list for a newer ViceX, says which builds it would update, and downloads only when you say yes. The download is checked against the release's `SHA256SUMS.txt`, then that version's `install.bat` installs it into each build. `update.bat /check` only looks.
 - **`install.bat /restore`** puts back the version the last install replaced; **`install.bat /remove`** takes ViceX out of a build (into `ViceX-backup`, your options too). `install.bat /list` shows every build it finds, with the ViceX in each. `INSTALL.txt` in the zip has the steps, and how to do it by hand: [docs/MANUAL-INSTALL.md](docs/MANUAL-INSTALL.md).
@@ -109,7 +110,7 @@ ViceX is for story mode only. In a game on a [VI:MP](https://vimp.app/) server V
 ### Instalar (español)
 
 1. Descarga `ViceX-<versión>.zip` de las [releases de ViceX](https://github.com/DracoZs/ViceX/releases) (la misma descarga oficial está en GTA Hub) y extrae todo el zip. (En Linux, con PengVIn, hay una versión de prueba aparte: `ViceX-PengVIn-<versión>.zip`. Nosotros solo tenemos Windows y no hemos podido probarla; si la usas, cuéntanos cómo va.)
-2. Cierra el juego, haz doble clic en **`install.bat`** y elige tu build: **[1] LarpCity (larp) o LarpMoreBetter**, **[2] darner**, **[3] Tequila**, **[4] DarlingLucia** o **[5] victory-bogdy**. La busca en el PC y pregunta antes de cambiar nada; con **[6]** arrastras a la ventana el archivo con el que abres el juego (así también en VODKA, que ya no tiene número). Comprueba cada archivo, guarda lo que sustituye en `ViceX-backup` y conserva tus ajustes.
+2. Cierra el juego, haz doble clic en **`install.bat`** y elige tu build: **[1] LarpCity (larp) o LarpMoreBetter**, **[2] darner**, **[3] Tequila**, **[4] DarlingLucia**, **[5] victory-bogdy** o **[6] vodka-continued** (que también busca VODKA). La busca en el PC y pregunta antes de cambiar nada; con **[7]** arrastras a la ventana el archivo con el que abres el juego. Comprueba cada archivo, guarda lo que sustituye en `ViceX-backup` y conserva tus ajustes.
 3. Abre el juego como siempre y pulsa <kbd>F4</kbd>.
 
 **`update.bat`** busca una versión nueva y solo la descarga si aceptas; la comprueba con su `SHA256SUMS.txt`. **`install.bat /restore`** vuelve a la versión anterior y **`install.bat /remove`** quita ViceX. El launcher de ViceX (2.x) ya no hace falta: ciérralo. Haz antes una copia de tus partidas: algunas opciones pueden congelar el juego, y Make it mine cambia tu partida.
@@ -137,7 +138,7 @@ Time and the rest of World show only once ViceX has found the game's clock, and 
 
 ViceX has been tried in the game in VODKA, LarpCity, darner, LarpMoreBetter, Tequila, DarlingLucia and victory-bogdy. The longest session was about four hours in VODKA without a crash (2026-12-18), with God mode, Repair, Weather, Time, Infinite ammo, No reload, No recoil and Unlimited special ability. Tried before, with 1.x: Never wanted, Wanted level, Heal and armor, Spawn vehicle, Freeze time, paint, rain, both launches, Spawn person, a bodyguard, No key needed, Landmarks, Give all weapons, the speedometer and the FPS counter. Say on the [Fluxer community](https://fluxer.gg/h3nLqh5s) which options work for you.
 
-Players say the menu doesn't open in larp 1.4 rc1; that isn't solved. The loader and the menu are also tested on Windows on every push (see [Building](#building)). [docs/PORTING.md](docs/PORTING.md) says how each option works and what can't be done yet. Every option, with its help line: [docs/FEATURES.md](docs/FEATURES.md) ([français](docs/FEATURES.fr.md), [español](docs/FEATURES.es.md), [русский](docs/FEATURES.ru.md), [中文](docs/FEATURES.zh.md), [Deutsch](docs/FEATURES.de.md)).
+Players say the menu doesn't open in larp 1.4 rc1; that isn't solved. Darner's **Native** start is supported since 2.1.1, but we haven't tried it there yet; with 2.1.0, or if an option is missing, start the game as **Classic** in darner's F1 menu. The loader and the menu are also tested on Windows on every push (see [Building](#building)). [docs/PORTING.md](docs/PORTING.md) says how each option works and what can't be done yet. Every option, with its help line: [docs/FEATURES.md](docs/FEATURES.md) ([français](docs/FEATURES.fr.md), [español](docs/FEATURES.es.md), [русский](docs/FEATURES.ru.md), [中文](docs/FEATURES.zh.md), [Deutsch](docs/FEATURES.de.md)).
 
 ## How it works
 
@@ -151,7 +152,7 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What are darner, larp and VODKA
 
-darner and larp are separate programs that run GTA VI's Xbox Series build (`game_scarlett_master.exe`, version 1.0.2.1) on Windows. VODKA (by skuza, NVIDIA RTX cards only; its author ended it on 2026-12-24) is a fork of larp with its own launcher, `vodka-launcher.exe`, and installer: you start the game there, and it loads ViceX from `mods` beside `vodka.exe`. None of them is part of ViceX and each has its own terms; you need your own copy of the game. ViceX doesn't include, change or download any of the game's or the host's files.
+darner and larp are separate programs that run GTA VI's Xbox Series build (`game_scarlett_master.exe`, version 1.0.2.1) on Windows. VODKA (by skuza, NVIDIA RTX cards only; its author ended it on 2026-12-24) is a fork of larp with its own launcher, `vodka-launcher.exe`, and installer: you start the game there, and it loads ViceX from `mods` beside `vodka.exe`. **vodka-continued** (by ClemEsBot1) carries VODKA on under its own name, and loads mods the same way, from `mods` beside `vodka-continued.exe`; ViceX treats it as VODKA. None of them is part of ViceX and each has its own terms; you need your own copy of the game. ViceX doesn't include, change or download any of the game's or the host's files.
 
 ### The four newer builds
 

@@ -123,7 +123,8 @@ int WithOfflineClient(const std::wstring& vicex, const std::wstring& core, bool 
 }
 
 // A story game where a co-op session starts later: darner writes it to this process's log, or Menyoo's thread appears.
-int WithSession(const std::wstring& vicex, const std::wstring& core, bool byLog) {
+// `native`: as Darner Native does, the log has another process's number and DARNER_LOG_FILE names it.
+int WithSession(const std::wstring& vicex, const std::wstring& core, bool byLog, bool native = false) {
     const std::wstring home = TempFolder(), mods = home + L"\\mods", folder = mods + L"\\vicex", logs = home + L"\\logs";
     for (const auto& each : {home, mods, folder, logs}) CreateDirectoryW(each.c_str(), nullptr);
     CopyFileW(vicex.c_str(), (mods + L"\\vicex.dll").c_str(), FALSE);
@@ -131,7 +132,9 @@ int WithSession(const std::wstring& vicex, const std::wstring& core, bool byLog)
     const std::wstring id = std::to_wstring(GetCurrentProcessId());
     // Another game's log, with a session on: none of ViceX's business.
     std::ofstream(logs + L"\\darner-play-20260101-000000-1" + id + L".log") << "INFO online: Menyoo DX12's multiplayer attached\n";
-    std::ofstream log(logs + L"\\darner-play-20260101-000000-" + id + L".log", std::ios::binary);
+    const std::wstring own = logs + L"\\darner-play-20260101-000000-" + (native ? L"2" : L"") + id + L".log";
+    std::ofstream log(own, std::ios::binary);
+    if (native) SetEnvironmentVariableW(L"DARNER_LOG_FILE", own.c_str());
     log << std::string(200000, 'x') << "\nINFO online: a story game\n" << std::flush;
     Check(LoadLibraryW((mods + L"\\vicex.dll").c_str()) != nullptr, "in darner, vicex.dll loads");
     const std::wstring calls = folder + L"\\calls.txt";
@@ -188,6 +191,7 @@ int wmain(int argc, wchar_t** argv) {
     if (argc > 3 && std::wstring(argv[3]) == L"--vimp-joined") return WithOfflineClient(argv[1], argv[2], true);
     if (argc > 3 && std::wstring(argv[3]) == L"--session-log") return WithSession(argv[1], argv[2], true);
     if (argc > 3 && std::wstring(argv[3]) == L"--session-thread") return WithSession(argv[1], argv[2], false);
+    if (argc > 3 && std::wstring(argv[3]) == L"--session-native") return WithSession(argv[1], argv[2], true, true);
     const std::wstring mods = TempFolder();
     const std::wstring folder = mods + L"\\vicex";
     CreateDirectoryW(mods.c_str(), nullptr);
@@ -263,6 +267,7 @@ int wmain(int argc, wchar_t** argv) {
           "vicex.log says VI:MP's client is there");
 
     Check(RunSelf(argv, L"--session-log"), "ViceX stops when darner's multiplayer starts");
+    Check(RunSelf(argv, L"--session-native"), "and in Darner Native, whose log has another process's number");
     Check(RunSelf(argv, L"--session-thread"), "ViceX stops when a Menyoo co-op session starts");
 
     // A story game with VI:MP installed, the same after joining a server, and a game VI:MP starts itself.

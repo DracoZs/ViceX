@@ -240,10 +240,19 @@ public:
     }
 
 private:
-    // <darner's folder>\logs\darner-play-<date>-<time>-<process id>.log, read from where the last look ended.
+    // Darner Native runs the game in a second process, and tells it with DARNER_LOG_FILE which file to write to.
+    static std::wstring ToldLog() {
+        std::wstring path(32768, L'\0');
+        path.resize(GetEnvironmentVariableW(L"DARNER_LOG_FILE", path.data(), static_cast<DWORD>(path.size())));
+        return GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES ? std::wstring() : path;
+    }
+
+    // That file, or <darner's folder>\logs\darner-play-<date>-<time>-<process id>.log, read from where the last look
+    // ended.
     bool InDarnersLog() {
         constexpr const char* kMarks[] = {"multiplayer attached", "[COOP] Direct P2P", "[COOP] Connected to"};
         constexpr std::size_t kKeep = 64;  // more than the longest mark, so one cut in two is seen
+        if (log_.empty()) log_ = ToldLog();
         if (log_.empty()) {
             const std::wstring logs = Parent(g_modsFolder) + L"\\logs\\";
             WIN32_FIND_DATAW found{};

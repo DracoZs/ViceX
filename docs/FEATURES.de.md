@@ -1,4 +1,4 @@
-# ViceX-Funktionen (2.1.0)
+# ViceX-Funktionen (2.1.1)
 
 Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus dem Menü selbst erstellt von `tools/dev/vicex-features.cpp`: nicht von Hand bearbeiten. Welche Optionen auf welchem Host geprüft sind, steht in [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -222,7 +222,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 
 - **Fahrzeug löschen** (Aktion): Entfernt das Fahrzeug, in dem du sitzt
 - **Zu meinem machen** (Aktion): Das Fahrzeug, in dem du sitzt, wird dein Auto im Spielstand; dein aktuelles Auto kommt auf einen freien Garagenplatz, du brauchst also einen (sichere zuerst deinen Spielstand)
-- **Tracker entfernen** (Aktion): Entfernt die Tracker vom Fahrzeug (das erste Mal dauert ein paar Sekunden)
+- **Tracker entfernen** (Aktion): Entfernt alle Tracker von deinem Fahrzeug, auch die fortgeschrittenen, und sagt dir, ob einer dran war
 - **Türen deines letzten Fahrzeugs** (Auswahl): Sperrt oder entsperrt dein Fahrzeug von überall; Auswählen wendet an
 - **Letztes Fahrzeug holen** (Aktion): Dein letztes Fahrzeug, vor dir
 - **Zuletzt erzeugtes löschen** (Aktion): Entfernt das zuletzt erzeugte Fahrzeug, wo immer es ist
@@ -595,6 +595,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Favoriten-Tastenkürzel** (Auswahl): Führt deine ersten neun Favoriten ohne Menü aus, in der Reihenfolge der Liste
 - **Tastenkürzel** (Auswahl): Die Tasten deiner Optionen: K auf einer Option gibt ihr eine. Auswählen entfernt die gezeigte
 - **Zurücksetzen** (Aktion): Schaltet alle Optionen aus. Orte, Profile und Favoriten bleiben
+- **Stern auf GitHub** (Aktion): Kopiert den Link. Ein Stern hilft anderen, ViceX zu finden
 - **Über ViceX** (Aktion): Zeigt die laufende Version und die Credits
 
 ### Hologramm

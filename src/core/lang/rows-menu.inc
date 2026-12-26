@@ -186,6 +186,7 @@
 {"Vehicle repaired", "Véhicule réparé", "Vehículo reparado", "Транспорт починен", "载具已修复", "Fahrzeug repariert"},
 {"Flip upright", "Remettre sur roues", "Enderezar", "Поставить на колёса", "翻正", "Aufrichten"},
 {"Vehicle flipped upright", "Véhicule remis sur ses roues", "Vehículo enderezado", "Транспорт поставлен на колёса", "载具已翻正", "Fahrzeug aufgerichtet"},
+{"No room to turn it upright here", "Pas la place de le redresser ici", "No hay sitio para enderezarlo aquí", "Здесь нет места, чтобы поставить его на колёса", "这里没有空间翻正载具", "Hier ist kein Platz, um es aufzurichten"},
 {"Wash", "Laver", "Lavar", "Помыть", "清洗", "Waschen"},
 {"Vehicle washed", "Véhicule lavé", "Vehículo lavado", "Транспорт вымыт", "载具已清洗", "Fahrzeug gewaschen"},
 {"Max performance", "Performances max", "Rendimiento máximo", "Макс. тюнинг", "性能拉满", "Maximale Leistung"},

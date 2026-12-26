@@ -1,5 +1,6 @@
 #include "gta6/XInputPadHold.h"
 
+#include "gta6/ImportSlots.h"
 #include "gta6/Log.h"
 
 #include <windows.h>
@@ -37,15 +38,6 @@ constexpr unsigned long long kHoldMs = 300;
 // After the slots are given back, before the DLL may go.
 constexpr DWORD kLeaveHookMs = 50;
 
-bool PointSlot(void** slot, void* to) {
-    DWORD protection = 0;
-    if (!VirtualProtect(slot, sizeof(*slot), PAGE_READWRITE, &protection)) return false;
-    InterlockedExchangePointer(slot, to);
-    DWORD ignored = 0;
-    VirtualProtect(slot, sizeof(*slot), protection, &ignored);
-    return true;
-}
-
 // xinput1_4 and xinput1_3 (xinput9_1_0 numbers its exports differently).
 bool IsXInputDll(const char* name) {
     return _stricmp(name, "xinput1_4.dll") == 0 || _stricmp(name, "xinput1_3.dll") == 0;
@@ -54,13 +46,7 @@ bool IsXInputDll(const char* name) {
 // The hosts import XInputGetState by name; the Windows SDK's xinput.lib
 // imports it as ordinal 2. Ordinal 100 is XInputGetStateEx, which
 // they don't import, and it's left alone.
-constexpr ULONGLONG kXInputGetStateOrdinal = 2;
-
-bool IsXInputGetState(const char* base, const IMAGE_THUNK_DATA& entry) {
-    if (IMAGE_SNAP_BY_ORDINAL(entry.u1.Ordinal)) return IMAGE_ORDINAL(entry.u1.Ordinal) == kXInputGetStateOrdinal;
-    const auto* imported = reinterpret_cast<const IMAGE_IMPORT_BY_NAME*>(base + entry.u1.AddressOfData);
-    return std::strcmp(reinterpret_cast<const char*>(imported->Name), "XInputGetState") == 0;
-}
+constexpr unsigned kXInputGetStateOrdinal = 2;
 
 }  // namespace
 
@@ -111,56 +97,21 @@ bool XInputPadHold::Hook(void** slot) {
 
 void XInputPadHold::Install() {
     if (g_slotCount > 0) return;  // already in place
-
-    const HMODULE exe = GetModuleHandleW(nullptr);
-    if (exe == nullptr) {
-        log::Write("Controller: no host exe found");
-        return;
-    }
-    char* const base = reinterpret_cast<char*>(exe);
-    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return;
-    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-    if (nt->Signature != IMAGE_NT_SIGNATURE) return;
-    const auto table = [&](int entry) {
-        const auto& directory = nt->OptionalHeader.DataDirectory[entry];
-        return directory.VirtualAddress == 0 ? nullptr : base + directory.VirtualAddress;
-    };
     int patched = 0;
-
-    if (const auto* descriptor = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR*>(table(IMAGE_DIRECTORY_ENTRY_IMPORT))) {
-        for (; descriptor->Name != 0; ++descriptor) {
-            if (!IsXInputDll(base + descriptor->Name)) continue;
-            auto* thunk = reinterpret_cast<IMAGE_THUNK_DATA*>(base + descriptor->FirstThunk);
-            const auto* names = reinterpret_cast<const IMAGE_THUNK_DATA*>(
-                base + (descriptor->OriginalFirstThunk != 0 ? descriptor->OriginalFirstThunk : descriptor->FirstThunk));
-            for (std::size_t i = 0; names[i].u1.AddressOfData != 0; ++i) {
-                if (!IsXInputGetState(base, names[i])) continue;
-                void** slot = reinterpret_cast<void**>(&thunk[i].u1.Function);
-                if (g_original == nullptr) g_original = reinterpret_cast<XInputGetStateFn>(*slot);
-                if (Hook(slot)) ++patched;
-            }
-        }
-    }
-
-    // Delayed imports: until the host's first call the slot leads to the
-    // linker's helper, which finds the function and writes it into the slot
-    // itself, over this hook. So the hook never goes through the old value:
-    // it calls the function found here.
-    if (const auto* descriptor = reinterpret_cast<const IMAGE_DELAYLOAD_DESCRIPTOR*>(table(IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT))) {
-        for (; descriptor->DllNameRVA != 0; ++descriptor) {
-            if (descriptor->Attributes.RvaBased == 0 || !IsXInputDll(base + descriptor->DllNameRVA)) continue;
-            auto* thunk = reinterpret_cast<IMAGE_THUNK_DATA*>(base + descriptor->ImportAddressTableRVA);
-            const auto* names = reinterpret_cast<const IMAGE_THUNK_DATA*>(base + descriptor->ImportNameTableRVA);
-            for (std::size_t i = 0; names[i].u1.AddressOfData != 0; ++i) {
-                if (!IsXInputGetState(base, names[i])) continue;
-                if (g_original == nullptr) {
-                    // Kept loaded: the host's own use of it may outlive ViceX's.
-                    const HMODULE xinput = LoadLibraryExA(base + descriptor->DllNameRVA, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-                    if (xinput != nullptr) g_original = reinterpret_cast<XInputGetStateFn>(GetProcAddress(xinput, "XInputGetState"));
+    for (const HMODULE module : HostModules()) {
+        for (const ImportSlot& slot : FindImportSlots(module, &IsXInputDll, "XInputGetState", kXInputGetStateOrdinal)) {
+            if (g_original == nullptr) {
+                if (!slot.delayed) {
+                    g_original = reinterpret_cast<XInputGetStateFn>(*slot.at);
+                } else if (const HMODULE xinput = LoadLibraryExA(slot.dll, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {
+                    // The linker's helper would write over this hook, so the
+                    // hook never goes through the old value: it calls the
+                    // function found here. Kept loaded: the host's own use of
+                    // it may outlive ViceX's.
+                    g_original = reinterpret_cast<XInputGetStateFn>(GetProcAddress(xinput, "XInputGetState"));
                 }
-                if (g_original != nullptr && Hook(reinterpret_cast<void**>(&thunk[i].u1.Function))) ++patched;
             }
+            if (g_original != nullptr && Hook(slot.at)) ++patched;
         }
     }
     log::Write(patched > 0 ? "Controller: " + std::to_string(patched) +

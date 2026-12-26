@@ -46,6 +46,8 @@ public:
     // starting the game.
     bool Track();
     HWND GameWindow() const { return game_; }
+    // Whether the game has its window yet, whoever asks.
+    static bool GameHasWindow();
     // Whether the player is looking at the game: its window, or a ViceX window
     // in front of it, has the keyboard.
     bool GameInFront() const;

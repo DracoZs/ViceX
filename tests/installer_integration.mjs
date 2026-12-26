@@ -211,12 +211,22 @@ r = run(v1, "/nopause", "1\nY\n");
 check("menu: 1 then Y installs into larp", r.code === 0 && read(join(larp, "mods", "vicex", "vicex_core.dll")) === "core 1.0.0" && r.out.includes("[1] LarpCity or LarpMoreBetter") && r.out.includes("into LarpCity:"), r.out);
 check("menu: VODKA isn't offered", !r.out.includes("VODKA"), r.out);
 writeFileSync(join(larp, "lmb.toml"), "");
+// A build with only a program for one kind of processor, as larp-dilih's larp-v3.exe.
+const flavour = join(games, "dilih");
+mkdirSync(join(flavour, "bin"), { recursive: true });
+writeFileSync(join(flavour, "bin", "larp-v3.exe"), "x");
+r = run(v1, `"${join(flavour, "bin", "larp-v3.exe")}" /y /nopause`);
+check("a build with only larp-v3.exe is larp", r.code === 0 && read(join(flavour, "mods", "vicex", "vicex_core.dll")) === "core 1.0.0", r.out);
+r = run(v1, "/list");
+check("and it's found without giving its folder", r.out.includes(`larp|${flavour}`) || r.out.includes(flavour), r.out);
+r = run(v1, `"${flavour}" /remove /y /nopause`);
+rmSync(flavour, { recursive: true, force: true });
 r = run(v2, "/nopause", "1\nY\n");
 check("menu: 1 calls LarpMoreBetter by its name", r.code === 0 && r.out.includes("into LarpMoreBetter:"), r.out);
-r = run(v2, "/nopause", `6\n${join(vodka, "vodka.exe")}\nY\n`);
-check("menu: 6 and vodka.exe still installs there", r.code === 0 && read(join(vmods, "vicex", "vicex_core.dll")) === "core 2.0.0", r.out);
-r = run(v2, "/nopause", "6\n" + join(work, "nowhere") + "\n" + join(larp, "bin") + "\nY\n");
-check("menu: 6, a wrong folder, then larp's bin folder", r.code === 0 && r.out.includes("doesn't exist"), r.out);
+r = run(v2, "/nopause", `7\n${join(vodka, "vodka.exe")}\nY\n`);
+check("menu: 7 and vodka.exe still installs there", r.code === 0 && read(join(vmods, "vicex", "vicex_core.dll")) === "core 2.0.0", r.out);
+r = run(v2, "/nopause", "7\n" + join(work, "nowhere") + "\n" + join(larp, "bin") + "\nY\n");
+check("menu: 7, a wrong folder, then larp's bin folder", r.code === 0 && r.out.includes("doesn't exist"), r.out);
 r = run(v2, "/nopause", "Q\n");
 check("menu: Q changes nothing", r.code === 0 && r.out.includes("Nothing was changed"), r.out);
 r = run(v2, "/y /nopause");
@@ -312,6 +322,24 @@ r = run(v2, "vodka /y /nopause");
 publish(zip310, `${"0".repeat(64)}  ViceX-3.1.0.zip\n`);
 r = run(updater, "/y /nopause", "", "update.bat");
 check("a download that doesn't match SHA256SUMS installs nothing", r.code === 1 && r.out.includes("doesn't match") && vodkaVersion() === "2.0.0", r.out);
+
+// vodka-continued: VODKA under another name, with only its own program in the folder.
+const continued = join(work, "continued");
+mkdirSync(continued, { recursive: true });
+writeFileSync(join(continued, "vodka-continued.exe"), "x");
+r = run(v2, `"${continued}" /y /nopause`);
+check("vodka-continued is known by its name", r.code === 0 && r.out.includes("into vodka-continued:") && read(join(continued, "mods", "vicex", "vicex_core.dll")) === "core 2.0.0", r.out);
+
+// Its setup puts it in %LOCALAPPDATA%\Vodka Continued, where the look through the usual folders doesn't go.
+r = run(v2, `"${continued}" /remove /y /nopause`);
+rmSync(vodka, { recursive: true, force: true });
+const setup = join(local, "Vodka Continued");
+mkdirSync(setup, { recursive: true });
+writeFileSync(join(setup, "vodka-continued.exe"), "x");
+r = run(v2, "/nopause", "6\nY\n");
+check("menu: 6 finds vodka-continued where its setup puts it", r.code === 0 && r.out.includes("[6] vodka-continued") && r.out.includes("Found vodka-continued:") && read(join(setup, "mods", "vicex", "vicex_core.dll")) === "core 2.0.0", r.out);
+r = run(v2, "/list");
+check("/list prints it", r.out.includes(`vodka|${join(setup, "mods")}|2.0.0`), r.out);
 
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

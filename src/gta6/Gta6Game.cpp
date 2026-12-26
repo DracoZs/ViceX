@@ -103,7 +103,6 @@ constexpr std::uint64_t kRelationship = 22;  // Jason and Lucia's relationship
 constexpr std::uint64_t kMission = 23;     // the pause menu's mission events
 constexpr std::uint64_t kDirt = 24;        // the vehicle's dirt
 constexpr std::uint64_t kBoard = 25;       // the player into a vehicle
-constexpr std::uint64_t kAutopilot = 26;   // the player drives to a place by itself
 constexpr std::uint64_t kStance = 27;
 constexpr std::uint64_t kCower = 28;
 constexpr std::uint64_t kMemory = 29;      // the game's memory, written directly (size, sea level)
@@ -287,9 +286,14 @@ const NativeOption kNativeOptions[] = {
     {"Display/Waypoint marker", {native::kIsWaypointActive, native::kGetWaypointCoords, native::kGetScreenCoordFromWorldCoord}, false},
     {"Player/Explosive landing", {native::kPlayerPedId, native::kIsPedJumping, native::kIsEntityInAir}, false},
     {"World/Snow", {nat::kSetTransitionTimecycleModifier, nat::kClearTimecycleModifier}, false},
-    {"Vehicles/Cruise around", {nat::kTaskVehicleDriveWander, nat::kSetDriveTaskCruiseSpeed}, true},
-    {"Vehicles/Autopilot speed", {nat::kTaskVehicleDriveWander}, false},
-    {"Vehicles/Driving style", {nat::kTaskVehicleDriveWander}, false},
+    {"Vehicles/Autopilot to waypoint",
+     {autodrive::kWander, autodrive::kDriveToCoord, native::kClearPedTasks, native::kIsWaypointActive, native::kGetWaypointCoords,
+      native::kGetEntityCoords, native::kGetEntitySpeed},
+     true},
+    {"Vehicles/Cruise around", {autodrive::kWander, native::kClearPedTasks, native::kGetEntityCoords, native::kGetEntitySpeed}, true},
+    {"Vehicles/Stop autopilot", {autodrive::kWander, native::kClearPedTasks}, false},
+    {"Vehicles/Autopilot speed", {autodrive::kWander}, false},
+    {"Vehicles/Driving style", {autodrive::kWander}, false},
     {"Vehicles/Explode last vehicle", {native::kExplodeVehicle, native::kGetPlayersLastVehicle}, false},
     {"Vehicles/Engine", {nat::kSetVehicleEngineOn}, true},
     {"Vehicles/Stop dead", {nat::kSetVehicleForwardSpeed}, true, true},
@@ -419,8 +423,6 @@ const NativeOption kNativeOptions[] = {
     {"Missions/Quit mission", {need::kMission}, false},
     {"Vehicles/Always clean", {need::kDirt}, true},
     {"Vehicles/Make it filthy", {need::kDirt}, true},
-    {"Vehicles/Autopilot to waypoint", {need::kAutopilot}, true},
-    {"Vehicles/Stop autopilot", {need::kAutopilot}, false},
     {"Teleport/Into the nearest vehicle", {need::kBoard}, false},
     {"Player/Size", {need::kSize}, false},
     {"Player/Stance", {need::kStance}, false},
@@ -545,6 +547,10 @@ int ExplosionAt(const ExplosionType (&types)[N], int pick) {
 // The game is far bigger than the title's own DLLs, which darner names the same way.
 constexpr std::uint32_t kMinImageBytes = 64u << 20;
 
+constexpr const char* kGameNotFound =
+    "ViceX didn't find the game, so its options aren't here: update ViceX";
+constexpr const char* kGameNotReached = "ViceX couldn't reach the game's code: see vicex\\vicex.log";
+
 std::string Hex(std::uint64_t value) {
     char text[24];
     std::snprintf(text, sizeof(text), "0x%llx", static_cast<unsigned long long>(value));
@@ -555,7 +561,7 @@ std::string Hex(std::uint64_t value) {
 
 Gta6Game::Gta6Game(const std::filesystem::path& dataFolder, const std::atomic<bool>& stop)
     : dataFolder_(dataFolder), stop_(stop) {
-    log::Write(std::string("Host: ") + HostName(host_));
+    log::Write(std::string("Host: ") + HostName(host_) + (DarnerNative() != nullptr ? " (Native)" : ""));
     icons_.fill(-1);
     auto load = [this](const char* name) {
         const int image = overlay_.LoadImageFile(dataFolder_ / name);
@@ -597,7 +603,13 @@ Gta6Game::~Gta6Game() {
 
 bool Gta6Game::ConnectToGame() {
     if (image_.base != 0) return true;
-    if (!FindGameImage(kMinImageBytes, image_)) return false;
+    GameImage found;
+    if (!FindGameImage(kMinImageBytes, found)) return false;
+    imageThere_ = true;
+    // Darner Native loads the mods, then changes the game's code, then starts
+    // it: leave the code alone until the game has its window.
+    if (found.program && !Overlay::GameHasWindow()) return false;
+    image_ = found;
     log::Write("Found the game's image at " + Hex(image_.base) + " (" + std::to_string(image_.size >> 20) + " MB)");
     if (clock_.Locate(image_)) {
         const ClockLayout& at = clock_.Layout();
@@ -631,6 +643,18 @@ bool Gta6Game::ConnectToGame() {
                                : "Vehicles: " + std::to_string(models) + " models from vehicles.txt");
     }
     return true;
+}
+
+void Gta6Game::BlockGameInputThisFrame() {
+    const auto now = GetTickCount64();
+    // The menu opens without the game's options: say why, each time.
+    if (now - menuOpenAt_ > 500 && !listEverything_ && !actions_.Hooked()) {
+        notices_.emplace_back(image_.base == 0 ? kGameNotFound : kGameNotReached);
+    }
+    menuOpenAt_ = now;
+    padHold_.MenuOpenThisFrame();
+    xinputHold_.MenuOpenThisFrame();
+    keyBlock_.MenuOpenThisFrame(overlay_.GameWindow());
 }
 
 bool Gta6Game::Supports(const std::string& optionKey) {
@@ -722,7 +746,8 @@ std::string Gta6Game::WhyNot(const std::string& optionKey) {
         !actions_.CanRunScripts()) {
         return "Needs ViceHook, which comes with VODKA";
     }
-    if (!actions_.Hooked()) return "ViceX couldn't reach the game's code: see vicex\\vicex.log";
+    if (image_.base == 0) return kGameNotFound;
+    if (!actions_.Hooked()) return kGameNotReached;
     return "The game code it needs wasn't found in this game build";
 }
 
@@ -789,9 +814,6 @@ bool Gta6Game::Have(std::uint64_t hash) const {
             return can({F::VehicleDirt, F::SetDirt});
         case need::kBoard:
             return can({F::PedIntoVehicle, F::VehicleSeats}) && actions_.CanPools();
-        case need::kAutopilot:
-            return can({F::DriveTo, F::ScriptHandle, F::ClearTasks}) && actions_.HasNative(native::kIsWaypointActive) &&
-                   actions_.HasNative(native::kGetWaypointCoords);
         case need::kStance:
             return can({F::PedStance});
         case need::kCower:
@@ -1193,7 +1215,7 @@ bool Gta6Game::RepairVehicle() {
 
 bool Gta6Game::FlipVehicle() {
     if (!InVehicle()) return false;
-    actions_.Call(nat::kSetVehicleOnGroundProperly, {A::Car(), A::Num(0), A::Num(0), A::Num(0)});
+    actions_.Extra(A::ExtraOp::PutUpright);
     return true;
 }
 
@@ -1423,7 +1445,7 @@ std::vector<GameOption> Gta6Game::GameOptions() {
                "The vehicle you're in becomes your car, kept in the save; your current car goes to a free garage "
                "spot, so it needs one (back up your save first)"),
         action("Vehicles", "Remove tracker",
-               "Takes the advanced trackers off the vehicle you're in (the first time takes a few seconds)"),
+               "Takes every tracker off the vehicle you're in, the advanced ones too, and tells you if there was one"),
         choice("Vehicles", "Doors of your last vehicle",
                "Locks or unlocks your vehicle from wherever you are; Select applies it", {"Unlock", "Lock"}),
         action("Vehicles", "Bring last vehicle", "Your last vehicle, in front of you"),
@@ -1655,10 +1677,33 @@ float Gta6Game::AutopilotSpeed() const {
 }
 
 // GTA V's driving-style flags, as Kerosene's Auto Drive uses them (unverified in GTA VI).
-std::uint64_t Gta6Game::DrivingStyle() const {
-    static constexpr std::uint64_t kStyles[] = {786603, 786468, 1074528293u | 256 | 512 | 2097152,
-                                                786468 | 256 | 512 | 2097152 | 4194304};
-    return kStyles[std::clamp(Pick("Vehicles/Driving style"), 0, 3)];
+autodrive::Style Gta6Game::DrivingStyle() const {
+    static constexpr std::uint32_t kFlags[] = {786603, 786468, 1074528293u | 256 | 512 | 2097152,
+                                               786468 | 256 | 512 | 2097152 | 4194304};
+    const int pick = std::clamp(Pick("Vehicles/Driving style"), 0, 3);
+    return {AutopilotSpeed(), kFlags[pick], pick == 3, pick == 0};
+}
+
+// The autopilot's speed and style go to it as they're changed, and a driving
+// key takes the wheel back: W, A, S, D, Space or F, or a pad's left stick,
+// triggers or Y. Not while the menu is open: some of them move in it.
+// Nothing is asked while it's off.
+void Gta6Game::KeepAutopilot() {
+    if (!actions_.Driving()) return;
+    actions_.SetDriving(DrivingStyle());
+    bool held = false;
+    if (GameInFront() && GetTickCount64() - menuOpenAt_ > 250) {
+        static constexpr int kKeys[] = {'W', 'A', 'S', 'D', VK_SPACE, 'F'};
+        for (int key : kKeys) held = held || (GetAsyncKeyState(key) & 0x8000) != 0;
+        XINPUT_GAMEPAD pad{};
+        if (!held && ReadPad(pad)) {
+            // Well past where a resting stick or finger is.
+            constexpr int kStick = 16000, kTrigger = 60;
+            held = std::abs(static_cast<int>(pad.sThumbLX)) > kStick || std::abs(static_cast<int>(pad.sThumbLY)) > kStick ||
+                   pad.bLeftTrigger > kTrigger || pad.bRightTrigger > kTrigger || (pad.wButtons & XINPUT_GAMEPAD_Y) != 0;
+        }
+    }
+    actions_.SetWheelHeld(held);
 }
 
 float Gta6Game::JumpMetres() const {
@@ -2014,15 +2059,15 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
     }
     if (key == "Vehicles/Autopilot to waypoint") {
         if (!InVehicle()) return "Get in a vehicle first";
-        actions_.Do(A::DirectOp::Autopilot, AutopilotSpeed(), 0.0f, 0.0f, DrivingStyle());
+        actions_.SetDriving(DrivingStyle());
+        actions_.Extra(A::ExtraOp::DriveToWaypoint);  // it tells what came of it
         return {};
     }
     if (key == "Vehicles/Cruise around") {
         if (!InVehicle()) return "Get in a vehicle first";
-        actions_.Call(nat::kTaskVehicleDriveWander,
-                      {A::Me(), A::Car(), A::Float(AutopilotSpeed()), A::Num(DrivingStyle()), A::Num(0)}, true);
-        actions_.Call(nat::kSetDriveTaskCruiseSpeed, {A::Me(), A::Float(AutopilotSpeed())});
-        return "Cruising around: Stop autopilot or a driving key takes the wheel back";
+        actions_.SetDriving(DrivingStyle());
+        actions_.Extra(A::ExtraOp::DriveAround);
+        return {};
     }
     if (key == "Vehicles/Autopilot speed" || key == "Vehicles/Driving style") return {};
     if (key == "World/Snow") {
@@ -2051,7 +2096,7 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
         return {};
     }
     if (key == "Vehicles/Stop autopilot") {
-        actions_.Do(A::DirectOp::StopDriving);
+        actions_.Extra(A::ExtraOp::DriveStop);
         return {};
     }
     if (key == "Teleport/Into the nearest vehicle") {
@@ -3239,6 +3284,14 @@ void Gta6Game::KeepProfile() {
     std::vector<GameActions::Stat> all;
     bool faulted = false;
     if (actions_.TakeAllStats(all, faulted)) notices_.push_back(SaveAllStats(all, faulted));
+    switch (actions_.TakeTrackerResult()) {
+        case TrackerWork::Result::Working: break;
+        case TrackerWork::Result::Removed: notices_.push_back("Tracker removed"); break;
+        case TrackerWork::Result::NoTracker: notices_.push_back("This vehicle has no tracker"); break;
+        case TrackerWork::Result::Stuck: notices_.push_back("Its tracker wouldn't come off"); break;
+        case TrackerWork::Result::NoList: notices_.push_back("Couldn't read this vehicle's parts"); break;
+    }
+    if (actions_.TakeUprightFailed()) notices_.push_back("No room to turn it upright here");
     // Frozen values written back 2 s after the last round was done. (Every 2 s
     // whatever was still waiting, as before, queued 1,696 stats every 2 s at
     // 12 a frame: the queue only grew. The game's thread now writes a stat only
@@ -3525,6 +3578,7 @@ void Gta6Game::TrackPlay() {
 void Gta6Game::BeginFrame() {
     overlay_.Begin();
     padHold_.BeginFrame();
+    keyBlock_.BeginFrame();
     TrackPlay();
     KeepPhysique();
     KeepClock();
@@ -3536,7 +3590,7 @@ void Gta6Game::BeginFrame() {
         static const std::string kOwn = "Make it mine: ";
         if (line.rfind(kOwn, 0) == 0) notices_.push_back(line.substr(kOwn.size()));
         // And what the missions, the autopilot, boarding and the sea ended with.
-        for (const char* told : {"Mission: ", "Autopilot: ", "Into the nearest vehicle: none", "Sea level: the water",
+        for (const char* told : {"Mission: ", "Autopilot: ", "Cruising around: ", "Into the nearest vehicle: none", "Sea level: the water",
                                  "Outfit: that", "Outfit: the game", "Outfit: your", "Livery: ", "Extras: this",
                                  "Extras: you", "Delete all spawned: ", "Spawn: the previous", "Police siren: on", "Police siren: off", "Police siren: this",
                                  "Police siren: only", "Police siren: some", "Police siren: get", "Clear heat: done", "Clear heat: no", "Clear identification: done",
@@ -3573,6 +3627,7 @@ void Gta6Game::BeginFrame() {
         KeepRiotOnYou();
         FlushRelations();
     }
+    KeepAutopilot();
     StepFun();
     StepTrust();
     StepPictures();

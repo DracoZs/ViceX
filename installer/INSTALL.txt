@@ -1,17 +1,17 @@
 ViceX for GTA VI - installing
 =============================
 
-ViceX is a story mode trainer for GTA VI run by LarpCity, LarpMoreBetter, darner, Tequila, DarlingLucia or
-victory-bogdy. It is a mod: the game build loads it from its mods folder when the game starts.
+ViceX is a story mode trainer for GTA VI run by LarpCity, LarpMoreBetter, darner, Tequila, DarlingLucia,
+victory-bogdy or vodka-continued. It is a mod: the game build loads it from its mods folder when the game starts.
 
 The easy way
 ------------
 1. Extract the whole zip (right-click it, Extract All). Don't run anything from inside the zip.
 2. Close the game.
 3. Double-click install.bat. Choose your game build: [1] LarpCity or LarpMoreBetter, [2] darner,
-   [3] Tequila, [4] DarlingLucia or [5] victory-bogdy. It finds the build on this PC and asks before it
-   changes anything. If it can't find it, choose [6] and drag the file you start the game with (larp.exe,
-   darner.exe, tequila.exe...) onto the window.
+   [3] Tequila, [4] DarlingLucia, [5] victory-bogdy or [6] vodka-continued. It finds the build on this PC and
+   asks before it changes anything. If it can't find it, choose [7] and drag the file you start the
+   game with (larp.exe, darner.exe, tequila.exe...) onto the window.
 4. Start the game as you always do and press F4 for the ViceX menu.
 
 Later:
@@ -37,6 +37,7 @@ side:
 - Tequila: runner\mods in Tequila's folder (the mods folder beside its bin folder)
 - DarlingLucia: %LOCALAPPDATA%\DarlingLucia\Mods. Its launcher keeps mods off: with it closed, open
           launcher-settings.json, in the folder above Mods, and set "allowNativeMods" to true
+- vodka-continued: the mods folder beside vodka-continued.exe
 - victory-bogdy: the mods folder beside victory-amd.exe. Each engine version has its own folder, in
           %LOCALAPPDATA%\VIctoryBogdy\launcher\versions: after it updates, install ViceX again
 If a key does something in the game build too (LarpMoreBetter uses F2, F9 and F10), change ViceX's in
@@ -57,8 +58,8 @@ ViceX para GTA VI - instalar
 1. Extrae todo el zip (clic derecho, Extraer todo). No ejecutes nada desde dentro del zip.
 2. Cierra el juego.
 3. Haz doble clic en install.bat y elige tu build: [1] LarpCity o LarpMoreBetter, [2] darner,
-   [3] Tequila, [4] DarlingLucia o [5] victory-bogdy. La busca en el PC y pregunta antes de cambiar nada.
-   Si no la encuentra, elige [6] y arrastra a la ventana el archivo con el que abres el juego (larp.exe,
+   [3] Tequila, [4] DarlingLucia, [5] victory-bogdy o [6] vodka-continued. La busca en el PC y pregunta
+   antes de cambiar nada. Si no la encuentra, elige [7] y arrastra a la ventana el archivo con el que abres el juego (larp.exe,
    darner.exe, tequila.exe...).
 4. Abre el juego como siempre y pulsa F4 para el menu de ViceX.
 

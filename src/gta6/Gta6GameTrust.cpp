@@ -269,7 +269,7 @@ void Gta6Game::BeginTrust(bool endedEarly) {
         now.process = GetCurrentProcessId();
         now.started = static_cast<long long>(std::time(nullptr));
         now.vicex = kVersion;
-        now.host = saves::HostOf(exe);
+        now.host = saves::HostOf(exe) + (DarnerNative() != nullptr ? crash::kNativeMark : "");
         crash::Report last;
         if (keeper_.Begin(dataFolder_, saves.empty() ? std::filesystem::path() : saves.parent_path() / "crashes.log", now, endedEarly, last)) {
             log::Write("Last game: " + std::string(last.recorded ? last.record.what : "ended early, with no record from the host") +

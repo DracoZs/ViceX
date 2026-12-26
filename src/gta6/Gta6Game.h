@@ -26,6 +26,7 @@
 #include "core/IGame.h"
 #include "gta6/DarnerPadHold.h"
 #include "gta6/Host.h"
+#include "gta6/ImportSlots.h"
 #include "gta6/MenuKeyBlock.h"
 #include "gta6/XInputPadHold.h"
 #include "gta6/MenuSounds.h"
@@ -56,6 +57,8 @@ public:
     // game after loading the mods, so call this until it's true (or give up)
     // before building the menu: Supports depends on what it finds.
     bool ConnectToGame();
+    // Whether the game is in this process at all: ConnectToGame may still be waiting for it to start.
+    bool GameIsThere() const { return imageThere_; }
     // Groups vehicles.txt's models by kind (cars, motorcycles, boats,
     // aircraft) from the game's model table, waiting up to 90 s for the game
     // to load it. Call after ConnectToGame and before the menu is built.
@@ -97,12 +100,7 @@ public:
     bool DrawHeaderImage(Header header, float x, float y, float width, float height, brand::Rgba tint) override;
     bool HasIcon(Icon icon) override;
     bool RequestText(const std::string& title, std::string& text) override;
-    void BlockGameInputThisFrame() override {
-        menuOpenAt_ = GetTickCount64();
-        padHold_.MenuOpenThisFrame();
-        xinputHold_.MenuOpenThisFrame();
-        keyBlock_.MenuOpenThisFrame();
-    }
+    void BlockGameInputThisFrame() override;
     void UiSound(vicex::UiSound sound) override { PlayUiSound(sound); }
     void Trace(const std::string& what) override;
     void HideHudThisFrame() override {}
@@ -460,7 +458,8 @@ private:
     void KeepTuning();
     float JumpMetres() const;
     float AutopilotSpeed() const;        // m/s, Vehicles/Autopilot speed
-    std::uint64_t DrivingStyle() const;  // Vehicles/Driving style
+    autodrive::Style DrivingStyle() const;  // with it, Vehicles/Driving style
+    void KeepAutopilot();                // its settings, and whether you hold a driving key
     unsigned long long failArmedAt_ = 0;  // Missions/Fail mission: the first press, waiting for the second
     void SetAttitude(std::initializer_list<std::uint32_t> groups, int relation);
     std::vector<std::array<std::uint32_t, 3>> relations_;  // (relation, group, group), sent a few a frame
@@ -489,10 +488,11 @@ private:
     Overlay overlay_;
     Host host_ = CurrentHost();
     DarnerPadHold padHold_;                        // darner and larp (their trainer page)
-    XInputPadHold xinputHold_{HoldsPadOnImport(host_, LarpTrainerPageOn())};  // no trainer page: the host's XInput import instead
+    XInputPadHold xinputHold_{HoldsPadOnImport(host_, LarpTrainerPageOn(), DarnerNative() != nullptr)};  // no trainer page: the host's XInput import instead
     MenuKeyBlock keyBlock_;
 
     GameImage image_;
+    bool imageThere_ = false;  // seen, though not looked into yet
     GameClock clock_;
     GamePlayer player_;
     GameActions actions_;

@@ -276,7 +276,7 @@ if (Test-Path -LiteralPath $InstallsFile) {
         }
     }
 }
-$names = @{ vodka = 'VODKA'; larp = 'LarpCity or LarpMoreBetter'; darner = 'darner'; tequila = 'Tequila'; darlinglucia = 'DarlingLucia'; bogdy = 'victory-bogdy' }
+$names = @{ vodka = 'vodka-continued or VODKA'; larp = 'LarpCity or LarpMoreBetter'; darner = 'darner'; tequila = 'Tequila'; darlinglucia = 'DarlingLucia'; bogdy = 'victory-bogdy' }
 
 # The newest release with a ViceX-<version>.zip (releases before install.bat had none).
 Say 'Looking at the ViceX release list on GTA Hub...'

@@ -1,6 +1,6 @@
 {
   "name": "vicex",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "description": "ViceX: a story mode trainer for GTA VI on PC, for VODKA, larp or darner, and its .bat installer.",
   "type": "module",

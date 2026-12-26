@@ -164,10 +164,6 @@ constexpr std::uint64_t kModifyVehicleTopSpeed = 0x8B353295CA526C73;  // (vehicl
 constexpr std::uint64_t kSetVehicleTyreFixed = 0xE96DF8FD94B93678;    // (vehicle, tyre 0-7)
 // MAKE_PED_DROP_WEAPON(ped, true, 0, false, false): Kerosene's Drop Current Weapon.
 constexpr std::uint64_t kMakePedDropWeapon = 0x1AFD2C98310B39A2;
-// Kerosene's Auto Drive > Cruise Around (its autodrive.cpp, MIT; method only):
-// the game's own driver, given GTA V's arguments, which this build takes.
-constexpr std::uint64_t kTaskVehicleDriveWander = 0x62CC82FFB7FEBD6A;  // (ped, vehicle, speed, style, false)
-constexpr std::uint64_t kSetDriveTaskCruiseSpeed = 0x82CE26F7A3647B42;  // (ped, speed)
 constexpr std::uint64_t kSetRandomTrains = 0x817D5675EEA93911;
 constexpr std::uint64_t kSetRandomBoats = 0xB1C924780BB2BB92;
 constexpr std::uint64_t kStopFireInRange = 0x42BDE8F724C70DB8;

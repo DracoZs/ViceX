@@ -1,8 +1,7 @@
 #include "gta6/MenuKeyBlock.h"
 
+#include "gta6/ImportSlots.h"
 #include "gta6/Log.h"
-
-#include <windows.h>
 
 #include <cstring>
 #include <string>
@@ -15,22 +14,18 @@ using GetAsyncKeyStateFn = SHORT(WINAPI*)(int);
 
 GetAsyncKeyStateFn g_original = nullptr;
 
-// The host's import slots pointed at the hook, so they can be put back: the
-// hook lives in vicex_core.dll, and a slot left pointing at it after the DLL
+// The host's slots pointed at the hook, so they can be put back: the hook
+// lives in vicex_core.dll, and a slot left pointing at it after the DLL
 // unloads (a development reload, see darner/Loader.cpp) crashes the host on
 // its next key read.
 constexpr int kMostSlots = 8;
-void** g_slots[kMostSlots] = {};
+struct Slot {
+    void** at = nullptr;
+    void* before = nullptr;
+};
+Slot g_slots[kMostSlots] = {};
 int g_slotCount = 0;
-
-bool PointSlot(void** slot, void* to) {
-    DWORD protection = 0;
-    if (!VirtualProtect(slot, sizeof(*slot), PAGE_READWRITE, &protection)) return false;
-    InterlockedExchangePointer(slot, to);
-    DWORD ignored = 0;
-    VirtualProtect(slot, sizeof(*slot), protection, &ignored);
-    return true;
-}
+bool g_keptFound = false;  // TrueKeys' own address is among them
 
 // The keys the menu reads that the game would also act on: the arrows move
 // its rows, Enter picks, Backspace goes back.
@@ -72,81 +67,96 @@ MenuKeyBlock::MenuKeyBlock() { Install(); }
 
 MenuKeyBlock::~MenuKeyBlock() {
     asked_.store(0, std::memory_order_release);
-    if (g_original == nullptr) return;
-    for (int i = 0; i < g_slotCount; ++i) PointSlot(g_slots[i], reinterpret_cast<void*>(g_original));
-    if (g_slotCount > 0) {
-        log::Write("Menu keys: the host's GetAsyncKeyState given back");
-        // A game thread that read the slot just before may still be in the
-        // hook: give it time to leave before the DLL can be unloaded (a
-        // development reload, vicex.dev).
-        Sleep(kLeaveHookMs);
-    }
+    const bool watched = messages_ != nullptr;
+    if (watched) UnhookWindowsHookEx(messages_);
+    for (int i = 0; i < g_slotCount; ++i) PointSlot(g_slots[i].at, g_slots[i].before);
+    if (g_slotCount > 0) log::Write("Menu keys: the host's GetAsyncKeyState given back");
+    // A game thread that read the slot just before may still be in the hook:
+    // give it time to leave before the DLL can be unloaded (a development
+    // reload, vicex.dev).
+    if (g_slotCount > 0 || watched) Sleep(kLeaveHookMs);
     g_slotCount = 0;
+    g_keptFound = false;
 }
 
-void MenuKeyBlock::MenuOpenThisFrame() {
-    asked_.store(GetTickCount64(), std::memory_order_release);
-}
-
-short MenuKeyBlock::HookedGetAsyncKeyState(int virtualKey) {
+bool MenuKeyBlock::Holding() {
     const unsigned long long asked = asked_.load(std::memory_order_acquire);
-    if (asked != 0 && GetTickCount64() - asked < kHoldMs && IsMenuKey(virtualKey)) return 0;
+    return asked != 0 && GetTickCount64() - asked < kHoldMs;
+}
+
+void MenuKeyBlock::MenuOpenThisFrame(HWND game) {
+    const bool opening = !Holding();
+    asked_.store(GetTickCount64(), std::memory_order_release);
+    if (DarnerNative() == nullptr) return;
+    if (opening && !g_keptFound) InstallKept();
+    if (game == nullptr || watched_ == game) return;  // watched already, or it couldn't be
+    if (messages_ != nullptr) UnhookWindowsHookEx(messages_);
+    watched_ = game;
+    // Of this process and this thread alone: Windows calls it on the window's own thread.
+    messages_ = SetWindowsHookExW(WH_GETMESSAGE, &MenuKeyBlock::Message, nullptr, GetWindowThreadProcessId(game, nullptr));
+    static bool told = false;
+    if (messages_ == nullptr && !told) {
+        told = true;
+        log::Write("Menu keys: the game window's messages can't be watched (Windows error " + std::to_string(GetLastError()) +
+                   "); a short press of a menu key may reach the game");
+    }
+}
+
+void MenuKeyBlock::BeginFrame() {
+    if (watched_ == nullptr || Holding()) return;
+    if (messages_ != nullptr) UnhookWindowsHookEx(messages_);
+    messages_ = nullptr;
+    watched_ = nullptr;
+}
+
+LRESULT CALLBACK MenuKeyBlock::Message(int code, WPARAM removed, LPARAM message) {
+    if (code == HC_ACTION && removed == PM_REMOVE) {
+        auto* const msg = reinterpret_cast<MSG*>(message);
+        if ((msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN) && Holding() && IsMenuKey(static_cast<int>(msg->wParam))) {
+            msg->message = WM_NULL;
+        }
+    }
+    return CallNextHookEx(nullptr, code, removed, message);
+}
+
+SHORT WINAPI MenuKeyBlock::HookedGetAsyncKeyState(int virtualKey) {
+    if (Holding() && IsMenuKey(virtualKey)) return 0;
     return g_original != nullptr ? g_original(virtualKey) : 0;
+}
+
+bool MenuKeyBlock::Hook(void** slot) {
+    void* const hook = reinterpret_cast<void*>(&HookedGetAsyncKeyState);
+    if (*slot == hook || g_slotCount >= kMostSlots) return false;
+    g_slots[g_slotCount] = {slot, *slot};
+    if (!PointSlot(slot, hook)) return false;
+    ++g_slotCount;
+    return true;
 }
 
 void MenuKeyBlock::Install() {
     if (g_slotCount > 0) return;  // already in place
-
-    // The host exe's import table, whichever host runs us (Host.h).
-    const HMODULE exe = GetModuleHandleW(nullptr);
-    if (exe == nullptr) {
-        log::Write("Menu keys: no host exe found");
-        return;
+    // The hook calls Windows' own function, whatever a slot held.
+    if (g_original == nullptr) {
+        g_original = reinterpret_cast<GetAsyncKeyStateFn>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetAsyncKeyState"));
     }
-    char* const base = reinterpret_cast<char*>(exe);
-    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
-        log::Write("Menu keys: the host exe has no DOS header");
-        return;
-    }
-    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-    if (nt->Signature != IMAGE_NT_SIGNATURE) {
-        log::Write("Menu keys: the host exe has no NT header");
-        return;
-    }
-    const auto& directory = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
-    if (directory.VirtualAddress == 0) {
-        log::Write("Menu keys: the host exe has no import table");
-        return;
-    }
-    const auto* descriptor = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR*>(base + directory.VirtualAddress);
     int patched = 0;
-
-    for (; descriptor->Name != 0; ++descriptor) {
-        const char* dllName = base + descriptor->Name;
-        // Only user32's table: the function lives there.
-        if (_stricmp(dllName, "user32.dll") != 0) continue;
-        auto* thunk = reinterpret_cast<IMAGE_THUNK_DATA*>(base + descriptor->FirstThunk);
-        const auto* names = reinterpret_cast<const IMAGE_THUNK_DATA*>(
-            base + (descriptor->OriginalFirstThunk != 0 ? descriptor->OriginalFirstThunk : descriptor->FirstThunk));
-        for (std::size_t i = 0; names[i].u1.AddressOfData != 0; ++i) {
-            if (names[i].u1.Ordinal & IMAGE_ORDINAL_FLAG) continue;
-            const auto* imported =
-                reinterpret_cast<const IMAGE_IMPORT_BY_NAME*>(base + names[i].u1.AddressOfData);
-            if (std::strcmp(reinterpret_cast<const char*>(imported->Name), "GetAsyncKeyState") != 0) continue;
-            // The thunk holds the function's real address until we swap it.
-            void** slot = reinterpret_cast<void**>(&thunk[i].u1.Function);
-            if (*slot == reinterpret_cast<void*>(&HookedGetAsyncKeyState) || g_slotCount >= kMostSlots) continue;
-            if (g_original == nullptr) g_original = reinterpret_cast<GetAsyncKeyStateFn>(*slot);
-            if (PointSlot(slot, reinterpret_cast<void*>(&HookedGetAsyncKeyState))) {
-                g_slots[g_slotCount++] = slot;
-                ++patched;
-            }
+    for (const HMODULE module : HostModules()) {
+        for (const ImportSlot& slot : FindImportSlots(module, [](const char* dll) { return _stricmp(dll, "user32.dll") == 0; }, "GetAsyncKeyState")) {
+            if (Hook(slot.at)) ++patched;
         }
     }
-    log::Write(patched > 0 ? "Menu keys: " + std::to_string(patched) +
-                                 " GetAsyncKeyState slot(s) of the host hooked"
+    log::Write(patched > 0 ? "Menu keys: " + std::to_string(patched) + " GetAsyncKeyState slot(s) of the host hooked"
                            : "Menu keys: the host's GetAsyncKeyState import wasn't found");
+}
+
+void MenuKeyBlock::InstallKept() {
+    int patched = 0;
+    for (void** cell : FindKeptPointers(DarnerNative(), reinterpret_cast<void*>(g_original), kMostSlots)) {
+        if (Hook(cell)) ++patched;
+    }
+    if (patched == 0) return;
+    g_keptFound = true;
+    log::Write("Menu keys: TrueKeys' GetAsyncKeyState hooked too");
 }
 
 }  // namespace vicex::gta6

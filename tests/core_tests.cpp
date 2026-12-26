@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/Version.h"
 #include "core/Brand.h"
 #include "core/IGame.h"
 #include "core/Lang.h"
@@ -229,7 +230,9 @@ public:
         addOnFiles.emplace_back(name, text);
         return true;
     }
+    bool hasClipboard = true;
     bool CopyText(const std::string& text) override {
+        if (!hasClipboard) return false;
         clipboard = text;
         return true;
     }
@@ -437,7 +440,7 @@ constexpr int kMain = 0, kPlayer = 1, kVehicles = 2, kWorld = 4, kTeleport = 5, 
 enum SettingsRow {
     kLanguageRow, kAccentModeRow, kFixedColorRow, kChaseRow, kMenuPositionRow, kMenuSizeRow, kMenuStyleRow, kAnimatedLogoRow, kReduceMotionRow, kOpenKeyRow,
     kPadOpenRow, kFavoriteKeysRow, kShortcutKeysRow, kHologramRow, kProfilesRow,
-    kResetRow, kAboutRow
+    kResetRow, kStarRow, kAboutRow
 };
 
 struct Fixture {
@@ -841,7 +844,7 @@ void MissingImagesFallBack() {
 
 void LongPagesScroll() {
     Fixture f;
-    f.Go(kSettingsRow);  // 20 rows, more than fit
+    f.Go(kSettingsRow);  // 21 rows, more than fit
     f.Frame(500);
     CHECK(f.game.Drew("Language"));
     CHECK(!f.game.Drew("About ViceX"));  // below the fold
@@ -849,7 +852,27 @@ void LongPagesScroll() {
     f.Frame(500);
     CHECK(f.game.Drew("About ViceX"));
     CHECK(!f.game.Drew("Language"));
-    CHECK(f.game.Drew("20 / 20"));
+    CHECK(f.game.Drew("21 / 21"));
+}
+
+// The link is copied only when the row is selected; without a clipboard (PengVIn) it's on the screen.
+void StarCopiesTheLink() {
+    Fixture f;
+    f.Go(kSettingsRow);
+    f.Frame(600);
+    CHECK(f.game.clipboard.empty());
+    f.GoKey("Settings/Star ViceX on GitHub");
+    f.Press(Action::Select);
+    f.Frame(300);
+    CHECK(f.game.clipboard == kRepository);
+    CHECK(f.game.DrewStartingWith("Thank you! The link"));
+    f.game.clipboard.clear();
+    f.game.hasClipboard = false;
+    f.Press(Action::Select);
+    f.Frame(300);
+    CHECK(f.game.clipboard.empty());
+    CHECK(f.game.DrewStartingWith("Thank you! It's at"));
+    CHECK(f.game.DrewStartingWith("https://github.com/"));  // on the second line, whole
 }
 
 // ---------- Search ----------
@@ -3016,6 +3039,7 @@ void FindsEachHostsSaves() {
         return saves;
     };
     CHECK(s::HostOf("C:\\x\\VODKA.exe") == "vodka" && s::HostOf("larp.exe") == "larp" && s::HostOf("darner.exe") == "darner");
+    CHECK(s::HostOf("vodka-continued.exe") == "vodka");
     CHECK(s::HostOf("larp-znver5.exe") == "larp" && s::HostOf("Tequila.exe") == "tequila");
     CHECK(s::HostOf("victory.exe") == "darlinglucia" && s::HostOf("DarlingLucia.exe") == "darlinglucia");
     CHECK(s::HostOf("victory-amd.exe") == "bogdy" && s::HostOf("bogdy.exe") == "bogdy");
@@ -3036,10 +3060,18 @@ void FindsEachHostsSaves() {
     CHECK(s::FindSaves(root / "x" / "victory-amd.exe", env) == bogdy);
     const auto portable = make(root / "x" / "data");
     CHECK(s::FindSaves(root / "x" / "victory-amd.exe", env) == portable);  // its data beside it comes first
+    // vodka-continued started without its launcher: larp's folder, or one of its own beside it.
+    const auto continued = root / "c" / "vodka-continued.exe";
+    CHECK(s::FindSaves(continued, env) == vodka);
+    const auto shared = make(root / "local" / "larp" / "data");
+    CHECK(s::FindSaves(continued, env) == shared);
+    const auto beside = make(root / "c" / "data");
+    CHECK(s::FindSaves(continued, env) == beside);
     // What the host was told wins: a data folder of the player's own.
     const auto own = make(root / "mine");
     set[L"LARP_DATA_DIR"] = (root / "mine").wstring();
     CHECK(s::FindSaves(root / "v" / "vodka.exe", env) == own);
+    CHECK(s::FindSaves(continued, env) == own);
     CHECK(s::FindSaves(root / "x" / "victory.exe", env) == own);
     CHECK(s::FindSaves(root / "x" / "victory-amd.exe", env) == portable);  // not victory-bogdy's
     CHECK(s::FindSaves(root / "d" / "darner.exe", env) == darner);  // not darner's
@@ -3153,6 +3185,14 @@ void ReadsWhatTheHostRecorded() {
     CHECK(judge({"victory.exe+0x1"}).where == c::Where::Host && judge({"victory-amd.exe+0x1"}).where == c::Where::Host);
     CHECK(judge({"tequila-image-b99f.dll+0x1"}).where == c::Where::Game && judge({"bogdy-image-b99f.dll+0x1"}).where == c::Where::Game);
     CHECK(judge({"something.dll+0x1"}).where == c::Where::Unknown);
+    // Darner Native: the exe is the game, and its library the host.
+    const auto judgeNative = [](const char* frame) {
+        c::Record r;
+        r.what = std::string("unhandled exception 0xc0000005 at ") + frame + " (read 0x0)";
+        return c::Judge(r, {}, true).where;
+    };
+    CHECK(judgeNative("darner.exe+0x4d9dab0") == c::Where::Game && judgeNative("darner_native.dll+0x1") == c::Where::Host);
+    CHECK(judge({"darner.exe+0x1"}).where == c::Where::Host);
     CHECK(c::Judge({}, {}).where == c::Where::Unknown);
 }
 
@@ -3561,6 +3601,7 @@ int main() {
     Run(MenuStyleIsASetting);
     Run(MissingImagesFallBack);
     Run(LongPagesScroll);
+    Run(StarCopiesTheLink);
     Run(SearchFindsAndRunsOptions);
     Run(SearchMatchesOptionsInsideChoices);
     Run(SearchShowsEveryPickAndTheGamesLists);

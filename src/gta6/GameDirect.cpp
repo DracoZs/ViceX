@@ -77,7 +77,6 @@ constexpr FnSpec kSpecs[kFnCount] = {
     {Fn::VehicleSeats, 0x4EB3780, "B8 11 05 00 00 48 8D 15 24 BC D0 05 C4 E2 78 F7"},
     {Fn::EngineOn, 0x4AA20A0, "53 48 83 EC 30 48 8B 01 48 8B 49 08 48 89 44 24"},
     {Fn::ClearTasks, 0x44F7690, "56 57 48 81 EC B8 00 00 00 48 85 C9 74 2B 8B 89"},
-    {Fn::DriveTo, 0x44D8A40, "48 81 EC 98 00 00 00 41 83 F9 04 0F 84 87 00 00"},
     {Fn::SeaState, 0x4AA5B40, "8D 41 01 83 F8 0D 77 05 E9 A3 01 B8 FD C3 CC CC"},
     {Fn::PedStance, 0x4BE0420, "56 57 55 53 48 83 EC 28 48 85 C9 89 D6 0F 94 C0"},
     {Fn::Cower, 0x44EA840, "41 56 56 57 55 53 48 83 EC 70 83 FA FF 48 89 CE"},
@@ -133,6 +132,8 @@ constexpr FnSpec kSpecs[kFnCount] = {
     {Fn::AddRequestFill, 0x3EA46A0, "56 57 53 48 83 EC 50 8B 01 48 8D 5C 24 40 48 89 D6 48 89 CF 89 42 10 C6 42 14 01 48 8B 41 04 48"},
     {Fn::AddReasonOk, 0x3EA4B70, "48 83 EC 28 89 CA B1 01 E8 A3 13 01 FF 34 01 48 83 C4 28 C3 CC CC CC CC CC CC CC CC CC CC CC CC"},
     {Fn::AddRequestSubmit, 0x1B111B0, "41 56 56 57 53 48 81 EC 18 02 00 00 4C 8D 74 24 30 48 89 D6 48 89 CF 48 8D 5C 24 2F 4C 89 C2 4C"},
+    {Fn::VehicleMind, 0x4FE39F0, "89 C8 25 00 00 3E 00 3D 00 00 04 00 75 3A 81 E1 FF FF 01 00 0F AF 0D D9 A5 BD 05 48 8B 05 DE A5"},
+    {Fn::PedCombatBase, 0x4E25990, "B8 11 05 00 00 48 8D 15 14 9A D9 05 C4 E2 78 F7 C1 4C 69 C0 38 02 00 00 41 8B 44 10 14 85 C0 74"},
     // Only the bytes before its read of gs:[0x58], which a host may rewrite.
     {Fn::LockEnter, 0x4B40, "41 57 41 56 56 57 55 53 48 83 EC 28 8B 69 1C 48"},
     {Fn::LockLeave, 0x4D9DAB0, "48 8B 01 FF 49 10 75 2A 49 B8 00 00 00 00 FF FF FF FF 44 8D 48 FF 48 89 C2 4D 09 C1 F0 4C 0F B1"},
@@ -146,13 +147,14 @@ const char* const kFnNames[kFnCount] = {
     "StatGetInt", "StatGetFloat", "StatSetInt", "StatSetFloat", "VehicleFuel", "FillFuelTanks", "FuelRate",
     "VehicleNeonColor", "VehicleEngine", "VehicleNeonFlags", "ReduceGrip", "NightVision", "Thermal", "Unfreeze",
     "SetVelocity", "PedCleanDamage", "GiveLoadout",
-    "RelSetTier", "RelSetScore", "RelFreeze", "RelFrosty", "RelMaxCap", "RelMinFloor", "RelThreshold", "RelGetTier", "RelGetScore", "UiEvent", "ActiveMission", "VehicleDirt", "SetDirt", "PedIntoVehicle", "VehicleLock", "VehicleSeats", "EngineOn", "ClearTasks", "DriveTo", "SeaState", "PedStance", "Cower", "ClearAllTasks",
+    "RelSetTier", "RelSetScore", "RelFreeze", "RelFrosty", "RelMaxCap", "RelMinFloor", "RelThreshold", "RelGetTier", "RelGetScore", "UiEvent", "ActiveMission", "VehicleDirt", "SetDirt", "PedIntoVehicle", "VehicleLock", "VehicleSeats", "EngineOn", "ClearTasks", "SeaState", "PedStance", "Cower", "ClearAllTasks",
     "SetExpression", "ApplyExpressions", "OutfitLookup", "OutfitRandom", "OutfitApply", "SetLivery", "GetLivery",
     "Variation", "ApplyVariation", "ExtraComp", "ExtraOn", "ExtraOff", "RelGroup", "RelGroupDefault", "AddToGroup",
     "FollowOffset", "CombatPed", "EquipWeapon", "ProofComp", "ProofFlag", "DestroyEntity", "MetaPedComp", "InvCreateBatch", "LoadoutAddToTx", "InvSubmitBatch",
     "TaskPin", "TaskUnpin", "EntityFromId", "SetBodyControl",
     "InventoryReady", "SlotDef", "MoneySplit", "TxRequestInit", "TxAddRequest", "TxRequestFree", "GameFree", "BankBalance", "CashBalance", "ItemKey", "AssetResident", "AssetRequest", "RemoveMetaItem", "GameText",
-    "ModSlots", "ModSlotItems", "InvFind", "AddRequestInit", "AddRequestFill", "AddReasonOk", "AddRequestSubmit", "LockEnter", "LockLeave",
+    "ModSlots", "ModSlotItems", "InvFind", "AddRequestInit", "AddRequestFill", "AddReasonOk", "AddRequestSubmit",
+    "VehicleMind", "PedCombatBase", "LockEnter", "LockLeave",
 };
 
 bool Matches(std::uintptr_t at, const char* pattern) {

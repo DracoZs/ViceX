@@ -357,6 +357,23 @@ void TestOptions(const std::filesystem::path& mods, const std::filesystem::path&
     Check(all.find("doesn't make vehicles") != std::string::npos, "a PengVIn without the spawner is said");
     w.handlesSpawn = true;
 
+    // Flip upright: turned level before it's set down (the stand-in's vehicle leans).
+    w.inCar = true;
+    b.Ticks(12);
+    w.calls.clear();
+    Check(b.game.FlipVehicle(), "Flip upright: in a vehicle");
+    b.Ticks(1);
+    std::vector<std::uint64_t> flip;
+    for (const Call& c : w.calls) {
+        if (c.hash == 0x0121BBE16337CEB2 || c.hash == native::kSetEntityHeading || c.hash == native::kSetVehicleOnGroundProperly) flip.push_back(c.hash);
+    }
+    Check(flip == std::vector<std::uint64_t>{0x0121BBE16337CEB2, native::kSetEntityHeading, native::kSetVehicleOnGroundProperly} &&
+              Host::Last(0x0121BBE16337CEB2)->args[0] == kCar[0],
+          "Flip upright: your vehicle is turned level, faced as it was and set down");
+    w.inCar = false;
+    b.Ticks(12);
+    Check(!b.game.FlipVehicle(), "Flip upright: not on foot");
+
     // Riot mode is spread over many ticks.
     b.game.SetRiotMode(true);
     w.calls.clear();

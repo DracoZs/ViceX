@@ -17,6 +17,7 @@
 #include "core/Version.h"
 #include "gta6/GameLists.h"
 #include "gta6/NativeHashes.h"
+#include "gta6/Upright.h"
 
 namespace vicex::pengvin {
 
@@ -1008,7 +1009,17 @@ bool Game::RepairVehicle() {
 
 bool Game::FlipVehicle() {
     if (!now_.inVehicle) return false;
-    script_.Do([](Script& s) { if (const Ref car = s.Car()) s.Call(nat::kSetVehicleOnGroundProperly, {car.a, car.b, 0, 0, 0}); });
+    script_.Do([](Script& s) {
+        const Ref car = s.Car();
+        if (!car) return;
+        gta6::upright::PutUpright(car.a, car.b, 0.6f,
+                                  [&s](std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+                                      Cells cells;
+                                      const bool ran = s.Call(hash, args, &cells);
+                                      std::copy_n(cells.begin(), 4, out);
+                                      return ran;
+                                  });
+    });
     return true;
 }
 

@@ -25,6 +25,7 @@ mods\
 | Host | Mods folder | Source | Tried with ViceX |
 |---|---|---|---|
 | **VODKA** | `mods` beside `vodka.exe` (VODKA's launcher's **Mods › Open folder** opens it) | VODKA's README, "Mods" (observed) | **Not yet** |
+| **vodka-continued** | `mods` beside `vodka-continued.exe` (its launcher's **Mods > Folders > Open folder** opens it) | its public guide and code | By a player, with 2.1.0 |
 | **larp** | `mods` beside the larp launcher (or beside `bin\` when the exe is in `bin\`); portable larp reads only its own | another trainer's README (reported); VODKA says its mod loading is based on LarpCity's | **Not yet** |
 | **darner** | `%LOCALAPPDATA%\darner\mods` (or the folder chosen in darner's F1 menu). Builds from 2026-12-11 load it by default; older ones need `DARNER_MODS=1` in `darner-settings.txt` | ViceX 1.0.x installed here; another trainer's README for the setting (reported) | 1.0.x yes; **1.2.x not yet** |
 | **LarpMoreBetter** | `mods` beside its `bin` folder | its public code | **Not yet** |

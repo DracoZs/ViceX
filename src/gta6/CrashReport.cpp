@@ -139,7 +139,9 @@ bool FindRecord(const std::string& crashesLog, unsigned long process, long long 
     return found;
 }
 
-Verdict Judge(const Record& record, const std::vector<std::string>& mods) {
+Verdict Judge(const Record& record, const std::vector<std::string>& mods, bool native) {
+    const auto isGame = [native](const std::string& module) { return IsGame(module) || (native && IsHost(module)); };
+    const auto isHost = [native](const std::string& module) { return native ? Starts(module, "darner_native") : IsHost(module); };
     Verdict verdict;
     std::vector<std::string> modules;
     if (const auto at = record.what.find(" at "); at != std::string::npos) {
@@ -155,9 +157,9 @@ Verdict Judge(const Record& record, const std::vector<std::string>& mods) {
     verdict.module = modules.front();
     if (IsViceX(verdict.module)) verdict.where = Where::ViceX;
     else if (isMod(verdict.module)) verdict.where = Where::OtherMod;
-    else if (IsGame(verdict.module)) verdict.where = Where::Game;
+    else if (isGame(verdict.module)) verdict.where = Where::Game;
     else if (IsGraphics(verdict.module)) verdict.where = Where::Graphics;
-    else if (IsHost(verdict.module)) verdict.where = Where::Host;
+    else if (isHost(verdict.module)) verdict.where = Where::Host;
     else if (Starts(verdict.module, "ntdll") || Starts(verdict.module, "kernel") || Starts(verdict.module, "ucrtbase") ||
              Starts(verdict.module, "vcruntime") || Starts(verdict.module, "msvcp") || Starts(verdict.module, "win32u")) {
         // Windows's own code fails on what it was given: whoever called it says more.
@@ -166,7 +168,7 @@ Verdict Judge(const Record& record, const std::vector<std::string>& mods) {
             if (IsViceX(module)) verdict.where = Where::ViceX;
             else if (isMod(module)) verdict.where = Where::OtherMod;
             else if (IsGraphics(module)) verdict.where = Where::Graphics;
-            else if (IsGame(module)) verdict.where = Where::Game;
+            else if (isGame(module)) verdict.where = Where::Game;
             else continue;
             verdict.module = module;
             break;
@@ -226,7 +228,7 @@ bool Keeper::Begin(const fs::path& folder, const fs::path& crashesLog, const Ses
     if (had && !crashesLog.empty()) {
         last.recorded = FindRecord(ReadEnd(crashesLog, kMostRead), last.session.process, last.session.started, last.record);
     }
-    if (last.recorded) last.verdict = Judge(last.record, last.session.mods);
+    if (last.recorded) last.verdict = Judge(last.record, last.session.mods, last.session.host.find(kNativeMark) != std::string::npos);
     const bool tell = had && (last.recorded || endedEarly);
     if (tell) {
         // The options that were on, from the settings file as that game left it: "player.god_mode=true".

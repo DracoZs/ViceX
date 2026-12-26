@@ -88,6 +88,7 @@ add_library(vicex_darner_core SHARED
   src/gta6/Gta6GameFun.cpp
   src/gta6/Gta6GameKits.cpp
   src/gta6/Gta6GameTrust.cpp
+  src/gta6/ImportSlots.cpp
   src/gta6/Log.cpp
   src/gta6/MenuKeyBlock.cpp
   src/gta6/MenuSounds.cpp
@@ -150,7 +151,7 @@ if(VICEX_BUILD_TESTS)
   add_library(clock_fake_image SHARED tests/clock_fake_image.cpp)
   target_compile_definitions(clock_fake_image PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
   add_executable(clock_test tests/clock_test.cpp src/gta6/GameClock.cpp src/gta6/GameMemory.cpp
-                 src/gta6/DarnerPadHold.cpp src/gta6/XInputPadHold.cpp src/gta6/Log.cpp)
+                 src/gta6/DarnerPadHold.cpp src/gta6/ImportSlots.cpp src/gta6/XInputPadHold.cpp src/gta6/Log.cpp)
   target_include_directories(clock_test PRIVATE src)
   target_compile_definitions(clock_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
   vicex_warnings(clock_test)
@@ -158,7 +159,7 @@ if(VICEX_BUILD_TESTS)
   add_test(NAME clock COMMAND clock_test $<TARGET_FILE:clock_fake_image>)
   # The same, linked as LarpMoreBetter is: xinput1_4.dll is a delayed import.
   add_executable(clock_test_delay tests/clock_test.cpp src/gta6/GameClock.cpp src/gta6/GameMemory.cpp
-                 src/gta6/DarnerPadHold.cpp src/gta6/XInputPadHold.cpp src/gta6/Log.cpp)
+                 src/gta6/DarnerPadHold.cpp src/gta6/ImportSlots.cpp src/gta6/XInputPadHold.cpp src/gta6/Log.cpp)
   target_include_directories(clock_test_delay PRIVATE src)
   target_compile_definitions(clock_test_delay PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE VICEX_TEST_DELAYED_XINPUT)
   target_link_libraries(clock_test_delay PRIVATE delayimp)
@@ -166,6 +167,21 @@ if(VICEX_BUILD_TESTS)
   vicex_warnings(clock_test_delay)
   add_dependencies(clock_test_delay clock_fake_image)
   add_test(NAME clock_delayed_xinput COMMAND clock_test_delay $<TARGET_FILE:clock_fake_image>)
+
+  # Darner Native, where the game is the process's exe: this test is the exe,
+  # and the stand-in library carries the real one's name (tests/native_test.cpp).
+  add_library(darner_fake_native SHARED tests/darner_fake_native.cpp)
+  target_compile_definitions(darner_fake_native PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+  target_link_libraries(darner_fake_native PRIVATE user32 xinput)
+  set_target_properties(darner_fake_native PROPERTIES OUTPUT_NAME "darner_native")
+  add_executable(native_test tests/native_test.cpp src/gta6/GameMemory.cpp src/gta6/ImportSlots.cpp
+                 src/gta6/MenuKeyBlock.cpp src/gta6/XInputPadHold.cpp src/gta6/Log.cpp)
+  target_include_directories(native_test PRIVATE src)
+  target_compile_definitions(native_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+  target_link_libraries(native_test PRIVATE user32)
+  vicex_warnings(native_test)
+  add_dependencies(native_test darner_fake_native)
+  add_test(NAME native COMMAND native_test $<TARGET_FILE:darner_fake_native>)
 
   # The player against stand-ins in the test's own process (tests/player_test.cpp).
   add_executable(player_test tests/player_test.cpp src/gta6/GamePlayer.cpp src/gta6/GameMemory.cpp)

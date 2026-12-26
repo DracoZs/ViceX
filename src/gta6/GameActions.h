@@ -34,11 +34,13 @@
 #include <utility>
 #include <vector>
 
+#include "gta6/AutoDrive.h"
 #include "gta6/GameDirect.h"
 #include "gta6/GameMemory.h"
 #include "gta6/GameNames.h"
 #include "gta6/NativeHashes.h"
 #include "gta6/SceneFile.h"
+#include "gta6/TrackerWork.h"
 #include "gta6/ViceHookBridge.h"
 
 namespace vicex::gta6 {
@@ -148,7 +150,8 @@ std::uintptr_t HandlerLock(const std::uint8_t* code, std::size_t size, std::uint
 // again. A read or write near address 0 is the native given an object
 // that's gone (a vehicle deleted, a person despawned): the call was wrong,
 // not the native, so it stays usable, unless that happens a third time
-// (counted in `missed`). Any other fault turns it off.
+// (counted in `missed`; SET_ENTITY_AS_MISSION_ENTITY isn't). Any other
+// fault turns it off.
 bool StillUsableAfterFault(std::vector<std::pair<std::uint64_t, int>>& missed, std::uint64_t hash,
                            std::uintptr_t faultAddress);
 
@@ -402,9 +405,7 @@ public:
     // Paints the vehicle the player is in (primary and secondary), each from 0 to 1.
     // `quiet`: nothing in the log (rainbow paint).
     void Paint(float red, float green, float blue, bool quiet = false);
-    // Takes the advanced trackers off the vehicle the player is in. The first
-    // time, the game's item types are looked for first (a few seconds, on a
-    // thread of ViceX's); the result is in the log.
+    // Takes the trackers off the vehicle the player is in; TakeTrackerResult says how it went.
     void RemoveTracker();
     // The vehicle the player is in becomes the character's active car in the
     // save, as worldsmith does it: the old active car is parked at a free
@@ -528,6 +529,10 @@ public:
     void FreeCamera(float forward, float right, float up, bool fast, float speed);
     enum class ExtraOp : int {
         Shockwave, GroundSlam, EjectorSeat,
+        PutUpright,   // your vehicle, back on its wheels
+        DriveToWaypoint,  // your vehicle drives itself there (SetDriving's speed and style)
+        DriveAround,      // or around, with no end
+        DriveStop,        // you take the wheel again
         Animation,    // word: the scenario's hash, 0 stops it
         PickPerson,   // the person you aim at, for PersonDo
         PersonDo,     // word: a PersonAct, on the picked person (or the one you aim at)
@@ -612,6 +617,10 @@ public:
     int SpawnsFound() const { return spawnsFound_.load(); }  // vehicles spawned that came, so far
 
     // ---------- GameActionsMore.cpp, GameWeaponParts.cpp, GameTraining.cpp ----------
+    // How the last Remove tracker the player asked for ended, once (Working: nothing new).
+    TrackerWork::Result TakeTrackerResult() { return static_cast<TrackerWork::Result>(trackerSaid_.exchange(0)); }
+    // True once after a vehicle that Extra(PutUpright) turned didn't stay on its wheels.
+    bool TakeUprightFailed() { return uprightFailed_.exchange(false); }
     // The brakes of the vehicle you drive: `times` as strong (0: the game's,
     // below 0: it stops dead), while `held` (the brake is pressed).
     void SetBrakes(float times, bool held) {
@@ -626,6 +635,15 @@ public:
         gasHeld_ = gas;
         cruiseBrake_ = brake;
     }
+    // The autopilot: how it drives, as set in the menu, and whether you hold a
+    // driving key or the controller's stick or triggers (you take the wheel).
+    void SetDriving(const autodrive::Style& style) {
+        AcquireSRWLockExclusive(&lock_);
+        driveStyle_ = style;
+        ReleaseSRWLockExclusive(&lock_);
+    }
+    void SetWheelHeld(bool held) { wheelHeld_ = held; }
+    bool Driving() const { return driving_.load(); }
     // Whether you're alive, looked at a few times a second while asked.
     enum : int { kLifeUnknown = 0, kAlive, kDead };
     void WatchLife() { lifeAt_ = GetTickCount64(); }
@@ -828,8 +846,6 @@ public:
         Mission,           // word: 0 skip the stage, 1 restart it, 2 restart the mission, 3 quit it, 4 skip to its end
         Dirt,              // a: the vehicle's dirt, 0 clean to 1 filthy
         NearestVehicle,    // the player into the nearest vehicle's driver's seat
-        Autopilot,         // a: speed (m/s); the vehicle drives itself to the waypoint
-        StopDriving,       // the player's tasks cleared (the autopilot stops)
         Stance,            // word: kStanceStand, Crouch, Low, Prone or Cower
         Flood,             // a: metres the sea goes up (0: back to normal, below 0 down)
         Outfit,            // word: the outfit's hash (0: a random one of the character's)
@@ -1053,7 +1069,21 @@ private:
     void PaintOldWay(const float color[3], bool quiet);
     void StepPaintCheck();
     void DoTracker();
-    void FindTrackerTypes();
+    // The vehicles whose trackers are coming off (TrackerWork.h).
+    struct Untracking {
+        std::uint64_t car[2] = {};
+        bool asked = false;  // by the player: the result is said on screen
+        TrackerWork work;
+    };
+    std::vector<Untracking> untracking_;
+    unsigned long long untrackAt_ = 0;
+    std::atomic<int> trackerSaid_{0};
+    void Untrack(const std::uint64_t* car, bool asked);
+    void UntrackNow(const std::uint64_t* car, std::uintptr_t vehicle);
+    void StepUntrack(unsigned long long frame);
+    TrackerWork::Look LookForTrackers(std::uintptr_t vehicle, std::uintptr_t& items, std::vector<std::uint32_t>& handles);
+    void TakeTrackersOff(const std::uint64_t* car);
+    void TakeTrackersOffOldWay(std::uintptr_t vehicle, std::uintptr_t items, const std::vector<std::uint32_t>& handles);
     // Make it mine: an item of the character's inventory (its pointer, its
     // parent's, its type and its slot, both name hashes).
     struct StoreItem {
@@ -1452,11 +1482,6 @@ private:
     Owning own_;                         // the game's thread only
     std::atomic<bool> owning_{false};    // own_ has steps left
     std::vector<std::pair<std::uint32_t, std::string>> vehicleNames_;  // by name hash, sorted; under lock_
-    // The item keys whose type is the advanced tracker, once looked for.
-    enum : int { kTypesUnknown = 0, kTypesLooking = 1, kTypesKnown = 2 };
-    std::atomic<int> trackerTypes_{kTypesUnknown};
-    std::vector<std::uint32_t> trackerKeys_;  // under lock_
-    HANDLE typeThread_ = nullptr;
     std::atomic<bool> stopping_{false};
     HANDLE heatThread_ = nullptr;
     std::atomic<int> heatAsk_{0};
@@ -1574,6 +1599,9 @@ private:
     void HideBody(const std::uint64_t ref[2], bool hide);
     void LeaveBody(const std::uint64_t ref[2], bool made);
     bool Exists(const std::uint64_t ref[2]);
+    // Whether the game has what a person's fighting is built on. Told to fight
+    // without it, the game leaves them half made and crashes a moment later.
+    bool CanFight(std::uintptr_t ped);
     bool Yes(std::uint64_t hash, const std::uint64_t* args, int count);  // a native that answers yes or no
     int Near(const float center[3], bool vehicles, float radius, Around* out, int most);
     bool AimedThing(bool people, bool vehicles, float reach, Around& out, bool& vehicle);
@@ -1663,6 +1691,35 @@ private:
     void Animate(std::uint32_t scenario, std::uint32_t who);
     void DoSwap();
     void StepSwap(unsigned long long frame);
+    // A vehicle being put upright, looked at again a moment later.
+    struct Righting {
+        std::uint64_t car[2] = {};
+        unsigned long long next = 0;  // the frame to look at it, 0 none
+        int tries = 0;
+    };
+    void DoPutUpright();
+    void StepPutUpright(unsigned long long frame);
+    Righting righting_;
+    // The autopilot (AutoDrive.h).
+    void DoDrive(ExtraOp op);
+    void StepDrive();
+    void TellDrive(autodrive::Event event);
+    autodrive::Driver driver_;
+    autodrive::Style driveStyle_;  // under lock_
+    std::atomic<bool> driving_{false}, wheelHeld_{false};
+    unsigned long long driveStoppedAt_ = 0, driveLookAt_ = 0, driveOrderAt_ = 0;  // GetTickCount64; a line for the log
+    // The wheel given back: whether the vehicle's own order really went, looked
+    // at again a moment later. Each order by where its class is in the image.
+    struct HandBack {
+        std::uint64_t before = 0, driving = 0;  // the order it had with you, and with the autopilot
+        std::uint64_t car[2] = {};
+        unsigned long long due = 0;             // GetTickCount64; 0 nothing to look at
+        int tries = 0;
+    };
+    HandBack handBack_;
+    std::uint64_t VehicleOrder();               // your vehicle's own order now, 0 none
+    void StepHandBack(unsigned long long now);
+    std::atomic<bool> uprightFailed_{false};
     bool SwitchingNow();  // the game's own switch, or its screen faded out
     bool StoryPed(std::uint32_t character, bool bring, std::uint64_t out[2]);
     std::uint32_t CharacterOf(const std::uint64_t ref[2]);  // kJason, kLucia or 0

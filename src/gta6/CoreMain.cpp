@@ -322,7 +322,8 @@ void Run(std::filesystem::path dataFolder) {
         // only what's found in the game: wait for the game's image first.
         const auto giveUp = std::chrono::steady_clock::now() + kWaitForGame;
         while (!g_stop.load() && !game.ConnectToGame()) {
-            if (std::chrono::steady_clock::now() > giveUp) {
+            // (Once the game is there it's waited for: Darner Native can prepare for minutes before it starts.)
+            if (!game.GameIsThere() && std::chrono::steady_clock::now() > giveUp) {
                 log::Write("Didn't find the game's image: options that change the game stay hidden");
                 break;
             }

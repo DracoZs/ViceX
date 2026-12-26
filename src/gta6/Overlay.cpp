@@ -50,13 +50,15 @@ BOOL CALLBACK ConsiderWindow(HWND window, LPARAM data) {
     if (process != GetCurrentProcessId() || window == search.skip || !IsWindowVisible(window)) return TRUE;
     // darner's black backdrop behind a full-screen game is a disabled tool
     // window as big as the screen; its shader preload window is a separate
-    // dialog shown before the game starts: never the game.
+    // dialog shown before the game starts, as is Darner Native's while it
+    // prepares: never the game.
     if (!IsWindowEnabled(window) || (GetWindowLongW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0) return TRUE;
     wchar_t name[64] = {};
     GetClassNameW(window, name, 64);
     // A console's window reports the program it belongs to as its own process.
     if (std::wcscmp(name, L"ConsoleWindowClass") == 0 || std::wcscmp(name, L"DarnerBackdrop") == 0 ||
         std::wcscmp(name, L"darner-backdrop") == 0 || std::wcscmp(name, L"DarnerPreload") == 0 ||
+        std::wcscmp(name, L"hustler-waiting") == 0 || std::wcscmp(name, L"darner-waiting") == 0 ||
         std::wcsncmp(name, L"ViceX", 5) == 0) {
         return TRUE;
     }
@@ -156,6 +158,12 @@ void Overlay::CreateWindowIfNeeded() {
 void Overlay::UseFixedSize(int width, int height) {
     fixedSize_ = true;
     client_ = {0, 0, width, height};
+}
+
+bool Overlay::GameHasWindow() {
+    Search search{nullptr};
+    EnumWindows(ConsiderWindow, reinterpret_cast<LPARAM>(&search));
+    return search.best != nullptr;
 }
 
 bool Overlay::Track() {

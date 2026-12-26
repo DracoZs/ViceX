@@ -1,4 +1,4 @@
-# Funciones de ViceX (2.1.0)
+# Funciones de ViceX (2.1.1)
 
 Todas las opciones del menú de ViceX, página a página, con su línea de ayuda. Generado a partir del menú por `tools/dev/vicex-features.cpp`: no lo edites a mano. Qué opciones están verificadas en cada host está en [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -222,7 +222,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 
 - **Borrar vehículo** (acción): Borra el vehículo en el que estás
 - **Hacerlo mío** (acción): El vehículo en el que estás pasa a ser tu coche, guardado en la partida; tu coche actual va a una plaza libre del garaje, así que hace falta una (haz copia de tu partida antes)
-- **Quitar rastreador** (acción): Quita los rastreadores del vehículo (la primera vez tarda unos segundos)
+- **Quitar rastreador** (acción): Quita todos los rastreadores del vehículo en el que vas, también los avanzados, y te dice si llevaba alguno
 - **Puertas de tu último vehículo** (selección): Bloquea o desbloquea tu vehículo desde donde estés; Seleccionar lo aplica
 - **Traer el último vehículo** (acción): Tu último vehículo, delante de ti
 - **Borrar el último generado** (acción): Quita el último vehículo que generaste, esté donde esté
@@ -595,6 +595,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Atajos de favoritos** (selección): Ejecuta tus nueve primeros favoritos sin el menú, en el orden de la lista
 - **Teclas directas** (selección): Las teclas que diste a opciones: K sobre una opción le da una. Seleccionar quita la que se ve
 - **Restablecer** (acción): Desactiva todas las opciones. Ubicaciones, perfiles y favoritos se quedan
+- **Estrella en GitHub** (acción): Copia el enlace. Una estrella ayuda a dar a conocer ViceX
 - **Acerca de ViceX** (acción): Muestra la versión que usas y los créditos
 
 ### Holograma

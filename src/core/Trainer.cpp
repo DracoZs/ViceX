@@ -1122,6 +1122,11 @@ void Trainer::BuildMenu() {
         menu_.AddSubmenu(tools, "Add-ons", addOns);
     };
     if (tools == settings) addExtras();
+    // Only when it's selected: nothing pops up to ask, and no browser opens over the game.
+    menu_.AddAction(settings, "Star ViceX on GitHub", [this] {
+        Notify(game_.CopyText(kRepository) ? "Thank you! The link is on the clipboard: open it and press Star"
+                                           : std::string("Thank you! It's at ") + kRepository);
+    });
     menu_.AddAction(settings, "About ViceX", [this] {
         Notify(std::string(kName) + " " + kVersion + ". Credits: WorldSmith (research and development) and Cavs");
     });
@@ -1977,6 +1982,7 @@ void Trainer::AddHelp() {
         {"Add-ons/Copy one as text", "Select puts it on the clipboard, to paste where you share it"},
         {"Add-ons/Undo the last one", "Puts back the options the last add-on changed, as they were"},
         {"Settings/Reset to defaults", "Turns every option off. Locations, profiles and favorites stay"},
+        {"Settings/Star ViceX on GitHub", "Copies the link. A star helps others find ViceX"},
         {"Settings/About ViceX", "Shows the version you are running and the credits"},
 
         {"Hologram/Glass", "How see-through the menu is. Clearer glass is harder to read on bright scenes"},

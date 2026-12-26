@@ -147,7 +147,6 @@ enum class Fn : int {
     VehicleSeats,       // (u32 entity id) -> seats; the driver's seat (i8) at +0x40
     EngineOn,           // (u64 ref[2], u8)
     ClearTasks,         // (CPed*)
-    DriveTo,            // (ped ref, vehicle ref, f32 xyzw*, 1, f32 speed, i32 style, f32 6, f32 12, 0)
     SeaState,           // (i32 0-12, -1 the weather's)
     PedStance,          // (CPed*, u32 0 standing 1 crouch 2 low 4 prone, u8 now)
     Cower,              // (ped ref, i32 ms, null ref, 0)
@@ -207,6 +206,8 @@ enum class Fn : int {
     AddRequestFill,     // (fields*, request*): see AddFields in GameWeaponParts.cpp
     AddReasonOk,        // (u32 reason) -> u8
     AddRequestSubmit,   // (inventory, u32* transaction, request*, u8 0); freed with TxRequestFree
+    VehicleMind,        // (u32 vehicle entity id) -> what drives it: its two lists of orders at +0x78 and +0x90, 0 when none
+    PedCombatBase,      // (u32 ped entity id) -> what the game builds a person's fighting on, 0 when they have none (yet)
     LockEnter,          // (lock*)
     LockLeave,          // (lock*)
     Count,

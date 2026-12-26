@@ -115,6 +115,7 @@ fs::path FindSaves(const fs::path& exe, const Env& env) {
     if (host == "darner") {
         add(env(L"DARNER_DATA_DIR"));
         add(env(L"DARNER_HOME"), "data");
+        add(exe.parent_path().wstring(), "data");  // beside the program, when that folder is there (Darner Native)
         add(env(L"LOCALAPPDATA"), "darner\\data");
     } else if (host == "tequila") {
         add(env(L"TEQUILA_DATA_DIR"));
@@ -128,7 +129,13 @@ fs::path FindSaves(const fs::path& exe, const Env& env) {
     } else {
         add(env(L"LARP_DATA_DIR"));
         if (host == "darlinglucia") add(env(L"LOCALAPPDATA"), "DarlingLucia\\data");
-        if (host == "vodka") add(env(L"APPDATA"), "app.skuza.vodka\\data");
+        if (host == "vodka") {
+            // Its launcher names the folder. Started without it, the game uses a data folder beside the exe when
+            // there is one, else larp's; the launcher's own comes last.
+            add(exe.parent_path().wstring(), "data");
+            add(env(L"LOCALAPPDATA"), "larp\\data");
+            add(env(L"APPDATA"), "app.skuza.vodka\\data");
+        }
         if (host == "larp") {
             add(exe.parent_path().parent_path().wstring(), "data");  // <root>\bin\larp.exe
             add(exe.parent_path().wstring(), "data");

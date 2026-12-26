@@ -22,6 +22,10 @@ namespace vicex::gta6::crash {
 constexpr const char* kSessionFile = "session.txt";
 constexpr const char* kReportFile = "last-crash.txt";
 
+// After the host's name in a session where the game was the process's exe
+// (Darner Native).
+constexpr const char* kNativeMark = " (Native)";
+
 struct Session {
     unsigned long process = 0;
     long long started = 0;     // unix time
@@ -60,7 +64,8 @@ struct Report {
 Session ReadSession(const std::string& text);
 // The last record of that process, not older than the session.
 bool FindRecord(const std::string& crashesLog, unsigned long process, long long since, Record& record);
-Verdict Judge(const Record& record, const std::vector<std::string>& mods);
+// `native`: the game ran as the process's exe, so what is in it is the game's.
+Verdict Judge(const Record& record, const std::vector<std::string>& mods, bool native = false);
 
 // The session file of the running game.
 class Keeper {

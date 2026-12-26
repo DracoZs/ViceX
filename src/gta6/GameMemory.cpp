@@ -1,5 +1,7 @@
 #include "gta6/GameMemory.h"
 
+#include "gta6/ImportSlots.h"
+
 #include <windows.h>
 #include <psapi.h>
 #include <tlhelp32.h>
@@ -117,6 +119,29 @@ bool IsGameImageName(const wchar_t* module) {
     return at - hash >= 8 && _wcsicmp(at, L".dll") == 0;
 }
 
+namespace {
+
+// The process's exe as the game. Its size is the one its header says: Darner
+// Native puts the game's own there before it loads the mods, while Windows
+// counts what stands behind the game too, which isn't the game's.
+GameImage ProgramImage(std::uint32_t minBytes) {
+    GameImage image;
+    const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (ReadMemory(base, &dos, sizeof(dos)) != sizeof(dos) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
+        ReadMemory(base + static_cast<std::uint32_t>(dos.e_lfanew), &nt, sizeof(nt)) != sizeof(nt) ||
+        nt.Signature != IMAGE_NT_SIGNATURE || nt.OptionalHeader.SizeOfImage < minBytes) {
+        return image;
+    }
+    image.base = base;
+    image.size = nt.OptionalHeader.SizeOfImage;
+    image.program = true;
+    return image;
+}
+
+}  // namespace
+
 bool FindGameImage(std::uint32_t minBytes, GameImage& image) {
     image = {};
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
@@ -131,6 +156,7 @@ bool FindGameImage(std::uint32_t minBytes, GameImage& image) {
         }
     }
     CloseHandle(snapshot);
+    if (image.base == 0 && DarnerNative() != nullptr) image = ProgramImage(minBytes);
     return image.base != 0;
 }
 

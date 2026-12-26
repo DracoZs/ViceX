@@ -196,8 +196,10 @@ bool GameActions::CanToy(Toy toy) const {
         case Toy::SuperPunch: return all({kDamagedBy, kForgetDamage});
         case Toy::Ignition: return HasNative(kEntityFire);
         case Toy::ChainExplosions: return all({native::kExplodeVehicle, native::kIsEntityDead});
-        case Toy::Zombies: return all({kFight, kPopulationType});
-        case Toy::Riot: return all({kFight, kPopulationType, kHoldEvents, native::kIsPedInCombat, native::kIsPedDeadOrDying});
+        case Toy::Zombies: return direct_.Has(direct::Fn::PedCombatBase) && all({kFight, kPopulationType});
+        case Toy::Riot:
+            return direct_.Has(direct::Fn::PedCombatBase) &&
+                   all({kFight, kPopulationType, kHoldEvents, native::kIsPedInCombat, native::kIsPedDeadOrDying});
         default: return true;
     }
 }
@@ -250,6 +252,12 @@ bool GameActions::Yes(std::uint64_t hash, const std::uint64_t* args, int count) 
 }
 
 bool GameActions::Exists(const std::uint64_t ref[2]) { return ref[0] != 0 && Yes(kEntityExists, ref, 2); }
+
+bool GameActions::CanFight(std::uintptr_t ped) {
+    std::uint32_t id = 0;
+    if (!direct_.Has(direct::Fn::PedCombatBase) || !Heap(ped) || !Get(ped + direct::kEntityId, id) || (id & 0x1FFFF) == 0x1FFFF) return false;
+    return Heap(direct_.As<std::uintptr_t (*)(std::uint32_t)>(direct::Fn::PedCombatBase)(id));
+}
 
 int GameActions::Near(const float center[3], bool vehicles, float radius, Around* out, int most) {
     const std::uintptr_t me = Ped();
@@ -847,7 +855,7 @@ void GameActions::ToyZombies(Refs& refs, const float me[3], unsigned long long f
     for (int i = 0; i < n; ++i) {
         const Around& a = nearby[static_cast<std::size_t>(i)];
         const std::uint64_t dying[3] = {a.ref[0], a.ref[1], 1};
-        if (Spared(refs, a) || StoryOwned(a.ref) || Yes(native::kIsPedDeadOrDying, dying, 3)) continue;
+        if (!CanFight(a.entity) || Spared(refs, a) || StoryOwned(a.ref) || Yes(native::kIsPedDeadOrDying, dying, 3)) continue;
         auto known = std::find_if(zombies_.begin(), zombies_.end(), [&](const Thing& z) { return z.ref[1] == a.ref[1]; });
         if (known == zombies_.end()) {
             if (zombies_.size() >= 16) continue;
@@ -890,7 +898,7 @@ void GameActions::ToyRiot(Refs& refs, const float me[3], unsigned long long fram
     for (int i = 0; i < n && crowd.size() < kMost; ++i) {
         const Around& a = nearby[static_cast<std::size_t>(i)];
         const std::uint64_t dying[3] = {a.ref[0], a.ref[1], 1};
-        if (!Spared(refs, a) && !StoryOwned(a.ref) && !Yes(native::kIsPedDeadOrDying, dying, 3)) crowd.push_back(&a);
+        if (CanFight(a.entity) && !Spared(refs, a) && !StoryOwned(a.ref) && !Yes(native::kIsPedDeadOrDying, dying, 3)) crowd.push_back(&a);
     }
     const bool onYou = riotOnYou_.load();
     if (crowd.empty() || (crowd.size() == 1 && !onYou)) return;
@@ -1086,6 +1094,14 @@ void GameActions::DoPersonAct(PersonAct act) {
         }
         case PersonAct::FightYou:
         case PersonAct::Flee: {
+            if (act == PersonAct::FightYou) {
+                const auto around = direct::NearbyInPool(image_.base, direct::kPedPool, a.at, 3.0f, {Ped()}, 32);
+                const bool can = std::any_of(around.begin(), around.end(), [&](const direct::PoolEntity& e) {
+                    std::uint64_t ref[2] = {};
+                    return HandleOf(e.entity, ref) && ref[1] == a.ref[1] && CanFight(e.entity);
+                });
+                if (!can) return Note("Person: this one can't fight");
+            }
             const std::uint64_t args[8] = {a.ref[0], a.ref[1], refs.me[0], refs.me[1], 0, 0, 0, 0};
             Native(act == PersonAct::Flee ? kFleeFrom : kFight, args, act == PersonAct::Flee ? 6 : 8, nullptr);
             return;
@@ -1546,6 +1562,8 @@ void GameActions::QueueWeapons(const std::vector<std::uint32_t>& want, bool pick
 void GameActions::StepExtras(unsigned long long frame) {
     StepBody(frame);
     StepFitting(frame);
+    StepPutUpright(frame);
+    StepDrive();
     StepGunParts(frame);
     StepTraining();
     StepNames();
@@ -1576,6 +1594,10 @@ void GameActions::DoExtra(ExtraOp op, std::uint64_t word, std::uint32_t second) 
     };
     switch (op) {
         case ExtraOp::Shockwave: return DoShockwave(30.0f, 22.0f);
+        case ExtraOp::PutUpright: return DoPutUpright();
+        case ExtraOp::DriveToWaypoint:
+        case ExtraOp::DriveAround:
+        case ExtraOp::DriveStop: return DoDrive(op);
         case ExtraOp::GroundSlam: {
             float at[3] = {};
             if (slam_.step != 0 || !CoordsOf(refs.me, at)) return;

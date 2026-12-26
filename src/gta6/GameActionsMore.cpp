@@ -12,6 +12,7 @@
 #include "gta6/Challenges.h"
 #include "gta6/GameActions.h"
 #include "gta6/GameHelpers.h"
+#include "gta6/Upright.h"
 
 namespace vicex::gta6 {
 using namespace help;
@@ -46,6 +47,197 @@ float HeadingOf(const std::uint64_t out[4]) {
 }
 
 }  // namespace
+
+// ---------- Flip upright ----------
+
+namespace {
+constexpr int kUprightTries = 3;
+constexpr unsigned long long kUprightLook = 45;  // frames for it to settle
+}  // namespace
+
+void GameActions::DoPutUpright() {
+    Refs refs;
+    if (!CarRef(refs)) return Note("Flip upright: get in a vehicle first");
+    const auto call = [this](std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+        return Native(hash, args.begin(), static_cast<int>(args.size()), out);
+    };
+    const bool again = righting_.next != 0 && righting_.car[0] == refs.car[0] && righting_.car[1] == refs.car[1];
+    const int tries = again ? righting_.tries : 0;
+    righting_ = {};
+    // Higher each time: something may have been in its way.
+    switch (upright::PutUpright(refs.car[0], refs.car[1], 0.6f + 0.6f * static_cast<float>(tries), call)) {
+        case upright::Result::Unknown: return Note("Flip upright: only set on the ground, the rest isn't there in this game version");
+        case upright::Result::OnWheels: return Note("Flip upright: it was on its wheels");
+        case upright::Result::InTheAir: return Note("Flip upright: turned level in the air");
+        case upright::Result::Turned: break;
+    }
+    righting_.car[0] = refs.car[0];
+    righting_.car[1] = refs.car[1];
+    righting_.next = frames_.load() + kUprightLook;
+    righting_.tries = tries + 1;
+    Note("Flip upright: turned, try", righting_.tries);
+}
+
+void GameActions::StepPutUpright(unsigned long long frame) {
+    if (righting_.next == 0 || frame < righting_.next) return;
+    Refs refs;
+    // Another vehicle, or none: leave the last one as it is.
+    if (!PlayerRef(refs) || !CarRef(refs) || refs.car[0] != righting_.car[0] || refs.car[1] != righting_.car[1]) {
+        righting_ = {};
+        return;
+    }
+    const auto call = [this](std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+        return Native(hash, args.begin(), static_cast<int>(args.size()), out);
+    };
+    if (upright::IsUpright(refs.car[0], refs.car[1], call)) {
+        righting_ = {};
+        return;
+    }
+    if (righting_.tries < kUprightTries) return DoPutUpright();
+    righting_ = {};
+    uprightFailed_ = true;
+    Note("Flip upright: it didn't stay on its wheels");
+}
+
+// ---------- The autopilot ----------
+
+void GameActions::TellDrive(autodrive::Event event) {
+    using autodrive::Event;
+    switch (event) {
+        case Event::None: return;
+        case Event::Going: return Note("Autopilot: driving to the waypoint");
+        case Event::GoingAround: return Note("Cruising around: Stop autopilot or a driving key takes the wheel back");
+        case Event::NoSeat: return Note("Autopilot: get in the driver's seat first");
+        case Event::NotACar: return Note("Autopilot: only cars and motorcycles can drive themselves");
+        case Event::NoWaypoint: return Note("Autopilot: set a waypoint on the map first");
+        case Event::AlreadyThere: return Note("Autopilot: you're already there");
+        case Event::Arrived: return Note("Autopilot: you've arrived");
+        case Event::YouDrive: return Note("Autopilot: off, you're driving");
+        case Event::LeftSeat: return Note("Autopilot: off, you left the driver's seat");
+        case Event::WaypointGone: return Note("Autopilot: off, the waypoint is gone");
+        case Event::Stuck: return Note("Autopilot: off, the vehicle can't get through");
+        // For the log only: what's on screen begins with "Autopilot: ".
+        case Event::OtherWay:
+            return Note(driver_.By() == autodrive::Way::Road    ? "Autopilot tries the road by the waypoint; metres left"
+                        : driver_.By() == autodrive::Way::Route ? "Autopilot tries the map's route; metres left"
+                                                                : "Autopilot was standing still: asked again",
+                        static_cast<long long>(driver_.Left()));
+    }
+}
+
+std::uint64_t GameActions::VehicleOrder() {
+    std::uint32_t id = 0;
+    const std::uintptr_t car = PlayerVehicle();
+    if (car == 0 || !direct_.Has(direct::Fn::VehicleMind) || !Get(car + direct::kEntityId, id) || (id & 0x1FFFF) == 0x1FFFF) return 0;
+    const std::uintptr_t mind = direct_.As<std::uintptr_t (*)(std::uint32_t)>(direct::Fn::VehicleMind)(id);
+    // Each list: the slot of the one it follows at +0x10 (-1 none), the orders from +0x20.
+    for (std::uint32_t list : {0x90u, 0x78u}) {
+        std::uintptr_t orders = 0, order = 0, kind = 0;
+        std::int32_t slot = -1;
+        if (!Heap(mind) || !Get(mind + list, orders) || !Heap(orders) || !Get(orders + 0x10, slot) || slot < 0 || slot > 7) continue;
+        if (!Get(orders + 0x20 + static_cast<std::uint32_t>(slot) * 8, order) || !Heap(order) || !Get(order, kind)) continue;
+        if (kind > image_.base && kind < image_.base + image_.size) return kind - image_.base;
+    }
+    return 0;
+}
+
+// Some of the driver's work ends an update later, and could leave its order in
+// the vehicle again. Only an order that's still the autopilot's is taken away
+// twice: yours has to stay.
+void GameActions::StepHandBack(unsigned long long now) {
+    if (handBack_.due == 0 || now < handBack_.due) return;
+    Refs refs;
+    const std::uint64_t order = PlayerRef(refs) && CarRef(refs) && refs.car[1] == handBack_.car[1] ? VehicleOrder() : 0;
+    if (order != 0 && order == handBack_.driving && order != handBack_.before && handBack_.tries < 3) {
+        ++handBack_.tries;
+        handBack_.due = now + 300;
+        return autodrive::Driver::LetGo(refs.car, [this](std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+            return Native(hash, args.begin(), static_cast<int>(args.size()), out);
+        });
+    }
+    NoteHex("Autopilot: the vehicle's own order before, with it and after, times taken away again", handBack_.before, handBack_.driving, order,
+            static_cast<std::uint64_t>(handBack_.tries));
+    handBack_ = {};
+}
+
+void GameActions::DoDrive(ExtraOp op) {
+    Refs refs;
+    if (!PlayerRef(refs)) return;
+    const auto call = [this](std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+        return Native(hash, args.begin(), static_cast<int>(args.size()), out);
+    };
+    const unsigned long long now = GetTickCount64();
+    if (op == ExtraOp::DriveStop) {
+        // Whether it's on or not: the order may come from another mod, or from
+        // a ViceX that was reloaded.
+        CarRef(refs);
+        if (driver_.On()) handBack_.driving = VehicleOrder();
+        driver_.End(refs.me, refs.car, call);
+        driving_ = false;
+        handBack_.car[0] = refs.car[0], handBack_.car[1] = refs.car[1];
+        handBack_.due = now + 300;
+        // Asked again soon after: it didn't end. The game's inner function too then.
+        if (driveStoppedAt_ != 0 && now - driveStoppedAt_ < 10000 && direct_.Has(direct::Fn::ClearTasks)) {
+            struct Job {
+                GameActions* self;
+                std::uintptr_t ped;
+            } job{this, Ped()};
+            if (job.ped != 0) {
+                Safely(
+                    [](void* context) {
+                        auto* j = static_cast<Job*>(context);
+                        j->self->direct_.As<void (*)(std::uintptr_t)>(direct::Fn::ClearTasks)(j->ped);
+                    },
+                    &job);
+            }
+        }
+        driveStoppedAt_ = now;
+        return Note("Autopilot: stopped");
+    }
+    CarRef(refs);
+    const std::uint64_t before = driver_.On() || handBack_.due != 0 ? handBack_.before : VehicleOrder();
+    handBack_ = {};
+    handBack_.before = before;
+    AcquireSRWLockShared(&lock_);
+    const autodrive::Style style = driveStyle_;
+    ReleaseSRWLockShared(&lock_);
+    TellDrive(driver_.Start(op == ExtraOp::DriveAround ? autodrive::Goal::Around : autodrive::Goal::Waypoint, style, refs.me, refs.car, now, call));
+    driving_ = driver_.On();
+    driveLookAt_ = driver_.On() ? now + 5000 : 0;
+}
+
+// Costs nothing while it's off; on, a look four times a second.
+void GameActions::StepDrive() {
+    if (!driver_.On()) return StepHandBack(GetTickCount64());
+    if (scene_.load()) return;
+    Refs refs;
+    if (!PlayerRef(refs)) return;
+    CarRef(refs);
+    const auto call = [this](std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+        return Native(hash, args.begin(), static_cast<int>(args.size()), out);
+    };
+    AcquireSRWLockShared(&lock_);
+    const autodrive::Style style = driveStyle_;
+    ReleaseSRWLockShared(&lock_);
+    const unsigned long long now = GetTickCount64();
+    if (now >= driveOrderAt_) {
+        driveOrderAt_ = now + 250;
+        if (const std::uint64_t order = VehicleOrder()) handBack_.driving = order;
+    }
+    const autodrive::Event event = driver_.Step(style, refs.me, refs.car, wheelHeld_.load(), now, call);
+    // One line for reports: whether it really drives.
+    if (driveLookAt_ != 0 && now >= driveLookAt_ && driver_.On()) {
+        driveLookAt_ = 0;
+        Note("Autopilot after 5 s: km/h, metres left", static_cast<long long>(driver_.Speed() * 3.6f),
+             driver_.Now() == autodrive::Goal::Around ? -1 : static_cast<long long>(driver_.Left()));
+    }
+    TellDrive(event);
+    driving_ = driver_.On();
+    if (!driver_.On()) {
+        handBack_.car[0] = refs.car[0], handBack_.car[1] = refs.car[1];
+        handBack_.due = now + 300;
+    }
+}
 
 // ---------- Brakes ----------
 
@@ -106,7 +298,7 @@ void GameActions::StepCruise() {
     }
     Refs refs;
     Rolling car;
-    if (cruiseBrake_.load() || !cruiseOn_.load()) cruiseSpeed_ = 0.0f;
+    if (cruiseBrake_.load() || !cruiseOn_.load() || driver_.On()) cruiseSpeed_ = 0.0f;  // the autopilot keeps its own speed
     if (PlayerVehicle() == 0) {
         cruiseSpeed_ = 0.0f;
         return;

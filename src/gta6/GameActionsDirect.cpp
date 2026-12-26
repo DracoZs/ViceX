@@ -949,31 +949,6 @@ void GameActions::DoDirect(DirectOp op, const float value[3], std::uint64_t word
                     }
                     return g.Note("Into the nearest vehicle: none would take you");
                 }
-                case DirectOp::Autopilot: {
-                    const std::uintptr_t car = g.PlayerVehicle();
-                    std::uint64_t me[2] = {}, ride[2] = {};
-                    if (car == 0 || !g.direct_.Has(direct::Fn::DriveTo) || !g.HandleOf(ped, me) || !g.HandleOf(car, ride)) {
-                        return g.Note("Autopilot: you're not in a vehicle");
-                    }
-                    std::uint64_t active[4] = {}, spot[4] = {};
-                    if (!g.Native(native::kIsWaypointActive, nullptr, 0, active) || (active[0] & 0xFF) == 0 ||
-                        !g.Native(native::kGetWaypointCoords, nullptr, 0, spot)) {
-                        return g.Note("Autopilot: set a waypoint on the map first");
-                    }
-                    alignas(16) float to[4] = {};
-                    std::memcpy(to, &spot[0], 8);
-                    std::memcpy(&to[2], &spot[1], 4);
-                    float here[3] = {};
-                    if (!std::isfinite(to[2]) || std::fabs(to[2]) < 0.01f || to[2] < -100.0f || to[2] > 2000.0f) {
-                        to[2] = direct::EntityPosition(car, here) ? here[2] : 0.0f;
-                    }
-                    alignas(16) std::uint64_t driver[2] = {me[0], me[1]}, vehicle[2] = {ride[0], ride[1]};
-                    g.direct_.As<void (*)(const std::uint64_t*, const std::uint64_t*, const float*, std::int32_t, float,
-                                          std::int32_t, float, float, std::uint8_t)>(direct::Fn::DriveTo)(
-                        driver, vehicle, to, 1, std::clamp(j->value[0], 8.0f, 85.0f),
-                        j->word != 0 ? static_cast<std::int32_t>(j->word) : 786603, 6.0f, 12.0f, 0);
-                    return g.Note("Autopilot: driving to the waypoint");
-                }
                 case DirectOp::Stance: {
                     if (ped == 0) return;
                     const int kind = static_cast<int>(j->word);
@@ -994,12 +969,6 @@ void GameActions::DoDirect(DirectOp op, const float value[3], std::uint64_t word
                     }
                     return;
                 }
-                case DirectOp::StopDriving:
-                    if (ped != 0 && g.direct_.Has(direct::Fn::ClearTasks)) {
-                        g.direct_.As<void (*)(std::uintptr_t)>(direct::Fn::ClearTasks)(ped);
-                        g.Note("Autopilot: stopped");
-                    }
-                    return;
                 case DirectOp::Flood:
                     g.SetSeaLevel(j->value[0]);
                     return;

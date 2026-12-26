@@ -1,4 +1,4 @@
-# ViceX features (2.1.0)
+# ViceX features (2.1.1)
 
 Every option in ViceX's menu, page by page, with its help line. Made from the menu itself by `tools/dev/vicex-features.cpp`: don't edit it by hand. Which options are verified on which host is in [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -222,7 +222,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 
 - **Delete vehicle** (action): Removes the vehicle you are in
 - **Make it mine** (action): The vehicle you're in becomes your car, kept in the save; your current car goes to a free garage spot, so it needs one (back up your save first)
-- **Remove tracker** (action): Takes the advanced trackers off the vehicle you're in (the first time takes a few seconds)
+- **Remove tracker** (action): Takes every tracker off the vehicle you're in, the advanced ones too, and tells you if there was one
 - **Doors of your last vehicle** (choice): Locks or unlocks your vehicle from wherever you are; Select applies it
 - **Bring last vehicle** (action): Your last vehicle, in front of you
 - **Delete last spawned** (action): Removes the last vehicle you spawned, wherever it is
@@ -595,6 +595,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Favorite shortcuts** (choice): Run your first nine favorites without the menu, in the order they're listed
 - **Shortcut keys** (choice): The keys you gave to options: K on any option gives it one. Select takes away the one shown
 - **Reset to defaults** (action): Turns every option off. Locations, profiles and favorites stay
+- **Star ViceX on GitHub** (action): Copies the link. A star helps others find ViceX
 - **About ViceX** (action): Shows the version you are running and the credits
 
 ### Hologram

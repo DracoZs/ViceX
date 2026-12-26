@@ -153,6 +153,12 @@ void HostTests() {
           "darner.exe, larp.exe and vodka.exe are told apart");
     Check(HostFromExeName(L"larp-znver5.exe") == Host::Larp && HostFromExeName(L"larp-alderlake.exe") == Host::Larp,
           "LarpMoreBetter's builds for one processor are larp");
+    Check(HostFromExeName(L"larp-v3.exe") == Host::Larp && HostFromExeName(L"Larp-Zen4.exe") == Host::Larp &&
+              HostFromExeName(L"MiniXS.exe") == Host::Larp,
+          "and those of the other projects made from larp, and MiniXS");
+    Check(HostFromExeName(L"larp-.exe") == Host::Unknown && HostFromExeName(L"larp-setup.exe") == Host::Unknown &&
+              HostFromExeName(L"larp-v3.dll") == Host::Unknown && HostFromExeName(L"xlarp-v3.exe") == Host::Unknown,
+          "a name that only looks like one isn't");
     Check(HostFromExeName(L"tequila.exe") == Host::Tequila && HostFromExeName(L"DarlingLucia.exe") == Host::DarlingLucia &&
               HostFromExeName(L"victory.exe") == Host::DarlingLucia && HostFromExeName(L"victory-amd.exe") == Host::Bogdy &&
               HostFromExeName(L"bogdy.exe") == Host::Bogdy,
@@ -169,6 +175,10 @@ void HostTests() {
     Check(HostFromExeName(L"vodka-launcher.exe") == Host::Unknown && HostFromExeName(L"clock_test.exe") == Host::Unknown &&
               HostFromExeName(L"") == Host::Unknown,
           "VODKA's launcher and anything else aren't a host");
+    Check(HostFromExeName(L"vodka-continued.exe") == Host::Vodka && HostFromExeName(L"Vodka-Continued.exe") == Host::Vodka &&
+              HostFromExeName(L"vodka-.exe") == Host::Unknown && HostFromExeName(L"vodka-continued-launcher.exe") == Host::Unknown &&
+              HostFromExeName(L"vodka-continued.dll") == Host::Unknown,
+          "VODKA under another name is VODKA, and its launcher isn't");
     Check(vicex::gta6::CurrentHost() == Host::Unknown, "this test isn't a host");
 }
 

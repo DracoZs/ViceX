@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "gta6/NativeHashes.h"
+#include "gta6/Upright.h"
 
 namespace vicex::pengvin {
 
@@ -464,7 +465,7 @@ void Script::CheckCommands() {
           native::kSetVehicleHasBeenOwnedByPlayer, native::kSetVehicleInfluencesWantedLevel, native::kGetGameplayCamRot,
           native::kGetClosestVehicle, native::kSetPedIntoVehicle, native::kGetScreenCoordFromWorldCoord,
           nat::kSetPedCanRagdollFromPlayerImpact, nat::kSetRagdollBlockingFlags, nat::kClearRagdollBlockingFlags,
-          kSpeedVector, kApplyForce, kForceCentre, kUpright, kOnFoot, kSprinting, kRunning, kWalking, kRagdoll, kSwimming,
+          kSpeedVector, kApplyForce, kForceCentre, kUpright, gta6::upright::kSetEntityRotation, kOnFoot, kSprinting, kRunning, kWalking, kRagdoll, kSwimming,
           kClimbing, kClockHours, kClockMinutes, kGetWanted, kRequestCollision, kCollisionLoaded, kWaterHeight});
     std::set<std::uint64_t> have;
     for (const std::uint64_t hash : wantedCommands_) {

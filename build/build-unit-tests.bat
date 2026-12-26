@@ -11,9 +11,14 @@ cl %FLAGS% /Fo"%O%\\" /Fe"%~dp0actions_test.exe" "%SRC%\tests\actions_test.cpp" 
 cl %FLAGS% /Fo"%O%\\" /Fe"%~dp0player_test.exe" "%SRC%\tests\player_test.cpp" "%SRC%\src\gta6\GamePlayer.cpp" "%SRC%\src\gta6\GameMemory.cpp" || exit /b 1
 cl %FLAGS% /Fo"%O%\\" /Fe"%~dp0watch_test.exe" "%SRC%\tests\watch_test.cpp" "%SRC%\src\gta6\Watch.cpp" || exit /b 1
 cl %FLAGS% /LD /Fo"%O%\\" /Fe"%~dp0clock_fake_image.dll" "%SRC%\tests\clock_fake_image.cpp" || exit /b 1
-cl %FLAGS% /Fo"%O%\\" /Fe"%~dp0clock_test.exe" "%SRC%\tests\clock_test.cpp" "%SRC%\src\gta6\GameClock.cpp" "%SRC%\src\gta6\GameMemory.cpp" "%SRC%\src\gta6\DarnerPadHold.cpp" "%SRC%\src\gta6\XInputPadHold.cpp" "%SRC%\src\gta6\Log.cpp" || exit /b 1
+cl %FLAGS% /Fo"%O%\\" /Fe"%~dp0clock_test.exe" "%SRC%\tests\clock_test.cpp" "%SRC%\src\gta6\GameClock.cpp" "%SRC%\src\gta6\GameMemory.cpp" "%SRC%\src\gta6\DarnerPadHold.cpp" "%SRC%\src\gta6\ImportSlots.cpp" "%SRC%\src\gta6\XInputPadHold.cpp" "%SRC%\src\gta6\Log.cpp" || exit /b 1
 rem The same, linked as LarpMoreBetter is: xinput1_4.dll is a delayed import.
 if not exist "%O%\delay" mkdir "%O%\delay"
-cl %FLAGS% /DVICEX_TEST_DELAYED_XINPUT /Fo"%O%\delay\\" /Fe"%~dp0clock_test_delay.exe" "%SRC%\tests\clock_test.cpp" "%SRC%\src\gta6\GameClock.cpp" "%SRC%\src\gta6\GameMemory.cpp" "%SRC%\src\gta6\DarnerPadHold.cpp" "%SRC%\src\gta6\XInputPadHold.cpp" "%SRC%\src\gta6\Log.cpp" delayimp.lib /link /DELAYLOAD:xinput1_4.dll || exit /b 1
+cl %FLAGS% /DVICEX_TEST_DELAYED_XINPUT /Fo"%O%\delay\\" /Fe"%~dp0clock_test_delay.exe" "%SRC%\tests\clock_test.cpp" "%SRC%\src\gta6\GameClock.cpp" "%SRC%\src\gta6\GameMemory.cpp" "%SRC%\src\gta6\DarnerPadHold.cpp" "%SRC%\src\gta6\ImportSlots.cpp" "%SRC%\src\gta6\XInputPadHold.cpp" "%SRC%\src\gta6\Log.cpp" delayimp.lib /link /DELAYLOAD:xinput1_4.dll || exit /b 1
 cl %FLAGS% /Fo"%O%\\" /Fe"%~dp0overlay_test.exe" "%SRC%\tests\overlay_test.cpp" "%SRC%\src\gta6\Overlay.cpp" "%SRC%\src\gta6\Log.cpp" user32.lib gdi32.lib gdiplus.lib || exit /b 1
+rem Darner Native: the library has to be called darner_native.dll.
+if not exist "%~dp0native" mkdir "%~dp0native"
+if not exist "%O%\native" mkdir "%O%\native"
+cl %FLAGS% /LD /Fo"%O%\native\\" /Fe"%~dp0native\darner_native.dll" "%SRC%\tests\darner_fake_native.cpp" user32.lib xinput.lib || exit /b 1
+cl %FLAGS% /Fo"%O%\native\\" /Fe"%~dp0native_test.exe" "%SRC%\tests\native_test.cpp" "%SRC%\src\gta6\GameMemory.cpp" "%SRC%\src\gta6\ImportSlots.cpp" "%SRC%\src\gta6\MenuKeyBlock.cpp" "%SRC%\src\gta6\XInputPadHold.cpp" "%SRC%\src\gta6\Log.cpp" user32.lib || exit /b 1
 echo UNIT-BUILD-OK

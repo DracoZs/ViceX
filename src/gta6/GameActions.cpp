@@ -354,9 +354,8 @@ bool Sane(const float at[3]) {
 // &flag): an amount of 0 or less only writes the "no transaction" id, and a
 // different id back means the game took the money.
 // The game's own remove-part native, as its scripts take trackers off (Pay
-// 'n' Spray), with each tracker item: nothing to search for first. The method
-// Kerosene 0.9.2 documents (MIT; ViceX's code is its own). Without that
-// native: the old way, the tracker types found in the game's memory first.
+// 'n' Spray), with each tracker item. The method Kerosene 0.9.2 documents
+// (MIT; ViceX's code is its own). Where it doesn't: worldsmith's way, below.
 constexpr std::uint64_t kRemoveVehiclePart = 0xBAF45734DD937C4Eull;  // (vehicle, u32 item)
 // basic, integrated, advanced and military trackers, and a fifth (VISE's list)
 constexpr std::uint32_t kTrackerItems[] = {0x8BC8BE8Du, 0x3A402C7Eu, 0xBCD8A25Fu, 0x6CFDDD3Eu, 0x2147F71Cu};
@@ -385,13 +384,10 @@ constexpr const char* kPaintCode = "48 83 C1 18 BA 15 00 00 00 E9";
 // (count at +0x304, pointers at +0x308). An item's key is at +0x20 and its
 // handle at +0xC of the object at +0x10. The removal takes (container,
 // handle); worldsmith then tells the game with (container+0x10, vehicle, 0xB,
-// container+0x60). An item key's type comes from the game's type objects:
-// their vtable is one of two, the key is at +8 and the type at +0xC.
+// container+0x60).
 constexpr std::uint32_t kVehicleItemsRva = 0x4E68150;
 constexpr std::uint32_t kRemoveItemRva = 0x4691A0;
 constexpr std::uint32_t kItemsChangedRva = 0x82C970;
-constexpr std::uint32_t kTypeVtableRvas[] = {0x63E2240, 0x63E21F0};
-constexpr std::uint32_t kAdvancedTracker = 0x8C570222;
 constexpr std::uint32_t kItemCountAt = 0x304, kItemsAt = 0x308;
 // "mov eax,ecx; and eax,3E0000h; cmp eax,40000h; jne"
 constexpr const char* kVehicleItemsCode = "89 C8 25 00 00 3E 00 3D 00 00 04 00 75";
@@ -703,13 +699,6 @@ bool GameActions::Start(const GameImage& image, std::vector<std::string>& log) {
     paintOk_ = CodeAt(image, kPaintRva, kPaintCode);
     trackerOk_ = CodeAt(image, kVehicleItemsRva, kVehicleItemsCode) && CodeAt(image, kRemoveItemRva, kRemoveItemCode) &&
                  CodeAt(image, kItemsChangedRva, kItemsChangedCode);
-    for (std::uint32_t rva : kTypeVtableRvas) {
-        // A vtable: its first entry is in the game's code.
-        std::uint64_t first = 0;
-        trackerOk_ = trackerOk_ && rva + 8 <= image.size &&
-                     ReadMemory(image.base + rva, &first, sizeof(first)) == sizeof(first) && first > image.base &&
-                     first < image.base + rva;
-    }
     ownOk_ = CodeAt(image, kInventoryOwnerRva, kInventoryOwnerCode) && CodeAt(image, kBeginRva, kBeginCode) &&
              CodeAt(image, kRequestRva, kRequestCode) && CodeAt(image, kAddRequestRva, kAddRequestCode) &&
              CodeAt(image, kEndRequestRva, kEndRequestCode) && CodeAt(image, kCommitRva, kCommitCode) &&
@@ -982,12 +971,6 @@ void GameActions::Remove() {
         CloseHandle(heatThread_);
         heatThread_ = nullptr;
     }
-    if (typeThread_ != nullptr) {
-        stopping_ = true;
-        WaitForSingleObject(typeThread_, INFINITE);
-        CloseHandle(typeThread_);
-        typeThread_ = nullptr;
-    }
     // ViceHook drops ViceX's script before ViceX's code can go.
     viceHook_.Stop(2000);
     if (scriptStub_ != nullptr) {
@@ -1242,26 +1225,9 @@ void GameActions::AddCash(std::uint64_t amount) {
 
 void GameActions::RemoveTracker() {
     if (!CanRemoveTracker()) return;
-    if (trackerTypes_.load() == kTypesKnown || HasNative(kRemoveVehiclePart)) {
-        Request r;
-        r.kind = Kind::Tracker;
-        Ask(r);
-        return;
-    }
-    int expected = kTypesUnknown;
-    if (!trackerTypes_.compare_exchange_strong(expected, kTypesLooking)) return;  // already looking
-    if (typeThread_ != nullptr) {
-        WaitForSingleObject(typeThread_, INFINITE);
-        CloseHandle(typeThread_);
-    }
-    typeThread_ = CreateThread(
-        nullptr, 0,
-        [](void* self) -> DWORD {
-            static_cast<GameActions*>(self)->FindTrackerTypes();
-            return 0;
-        },
-        this, 0, nullptr);
-    if (typeThread_ == nullptr) trackerTypes_ = kTypesUnknown;
+    Request r;
+    r.kind = Kind::Tracker;
+    Ask(r);
 }
 
 void GameActions::Paint(float red, float green, float blue, bool quiet) {
@@ -1478,6 +1444,9 @@ bool StillUsableAfterFault(std::vector<std::pair<std::uint64_t, int>>& missed, s
     constexpr std::uintptr_t kNearZero = 0x10000;  // the first page Windows never maps
     constexpr int kMostMissed = 3;
     if (faultAddress >= kNearZero) return false;
+    // This one faults on every vehicle ViceX spawned, and the vehicle can still be deleted after it, which it can't
+    // without (LarpMoreBetter 0.8.1, 2026-12-25; docs/v2/09-defects.md, D-011): never counted.
+    if (hash == native::kSetEntityAsMissionEntity) return true;
     auto it = std::find_if(missed.begin(), missed.end(), [&](const auto& m) { return m.first == hash; });
     if (it == missed.end()) it = missed.insert(missed.end(), {hash, 0});
     return ++it->second < kMostMissed;
@@ -1699,13 +1668,9 @@ void GameActions::MakeMine(const std::uint64_t* car) {
     Native(native::kSetVehicleInfluencesWantedLevel, no, 3, nullptr);
     Native(native::kCancelAllPoliceReports, nullptr, 0, nullptr);
     // Many of the game's presets come with a tracker (every police one, most
-    // expensive cars): a car ViceX made shouldn't lead the police to you.
-    if (HasNative(kRemoveVehiclePart)) {
-        for (std::uint32_t item : kTrackerItems) {
-            const std::uint64_t args[3] = {car[0], car[1], item};
-            Native(kRemoveVehiclePart, args, 3, nullptr);
-        }
-    }
+    // expensive cars): a car ViceX made shouldn't lead the police to you. Not
+    // now: the game may still be putting its parts on (TrackerWork.h).
+    Untrack(car, false);
 }
 
 void GameActions::LookForSpawned(unsigned long long frame) {
@@ -2987,127 +2952,136 @@ void GameActions::PaintOldWay(const float color[3], bool quiet) {
     if (!quiet) Note("Paint: done (the old way)");
 }
 
-// A thread of its own: every object of the game's whose vtable is a type
-// object's, in the game's read-write memory, read a megabyte at a time (a page
-// freed meanwhile only fails the read). It's gigabytes, so it runs in
-// Windows' background mode (low CPU, memory and disk priority) and rests a
-// moment every 8 MB: the game keeps its frames, the search takes a bit longer.
-void GameActions::FindTrackerTypes() {
-    const bool background = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) != 0;
-    const ULONGLONG started = GetTickCount64();
-    std::uint64_t vtables[2] = {};
-    for (int i = 0; i < 2; ++i) vtables[i] = image_.base + kTypeVtableRvas[i];
-    std::vector<std::uint32_t> keys;
-    std::size_t types = 0;
-    std::uint64_t scanned = 0;
-    constexpr std::size_t kChunk = 1u << 20;
-    std::vector<std::uint64_t> buffer(kChunk / 8 + 2);
-    const HANDLE self = GetCurrentProcess();
-    MEMORY_BASIC_INFORMATION info{};
-    for (std::uintptr_t at = 0x10000;
-         !stopping_.load() && at < 0x7FFFFFFF0000ull && VirtualQuery(reinterpret_cast<void*>(at), &info, sizeof(info));) {
-        const auto start = reinterpret_cast<std::uintptr_t>(info.BaseAddress);
-        const std::uintptr_t end = start + info.RegionSize;
-        if (end <= at) break;
-        at = end;
-        if (info.State != MEM_COMMIT || info.Type == MEM_IMAGE || (info.Protect & 0xFF) != PAGE_READWRITE ||
-            (info.Protect & (PAGE_GUARD | PAGE_NOCACHE | PAGE_WRITECOMBINE)) != 0) {
-            continue;
-        }
-        if (reinterpret_cast<std::uintptr_t>(buffer.data()) >= start && reinterpret_cast<std::uintptr_t>(buffer.data()) < end) {
-            continue;  // ViceX's own copy
-        }
-        for (std::uintptr_t from = start; from < end; from += kChunk) {
-            // 16 bytes more than a chunk: a type object starting at its end is read whole.
-            const std::size_t want = static_cast<std::size_t>(std::min<std::uintptr_t>(kChunk + 16, end - from));
-            SIZE_T got = 0;
-            if (!ReadProcessMemory(self, reinterpret_cast<const void*>(from), buffer.data(), want, &got) || got < 16) continue;
-            scanned += got;
-            if ((scanned >> 20) % 8 == 0) Sleep(1);
-            const std::size_t words = got / 8;
-            const std::size_t starts = std::min<std::size_t>(words, kChunk / 8);
-            for (std::size_t i = 0; i < starts && i + 1 < words; ++i) {
-                if (buffer[i] != vtables[0] && buffer[i] != vtables[1]) continue;
-                ++types;
-                const auto key = static_cast<std::uint32_t>(buffer[i + 1]);
-                const auto type = static_cast<std::uint32_t>(buffer[i + 1] >> 32);
-                if (type == kAdvancedTracker && std::find(keys.begin(), keys.end(), key) == keys.end()) keys.push_back(key);
-            }
-        }
-    }
-    char line[200];
-    std::snprintf(line, sizeof(line),
-                  "Remove tracker: %zu item types in %llu MB of the game's memory, %zu of them trackers (%llu ms)", types,
-                  static_cast<unsigned long long>(scanned >> 20), keys.size(),
-                  static_cast<unsigned long long>(GetTickCount64() - started));
-    if (background) SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
-    Note(line);
-    if (stopping_.load()) return;
-    if (keys.empty()) {
-        // Not loaded yet (or not found): looked for again next time.
-        Note("Remove tracker: the game's tracker type wasn't found; load the story and try again");
-        trackerTypes_ = kTypesUnknown;
-        return;
-    }
-    AcquireSRWLockExclusive(&lock_);
-    trackerKeys_ = std::move(keys);
-    ReleaseSRWLockExclusive(&lock_);
-    trackerTypes_ = kTypesKnown;
-    Request r;
-    r.kind = Kind::Tracker;
-    Ask(r);
-}
-
-void GameActions::DoTracker() {
-    if (!CanRemoveTracker()) return;
-    const std::uintptr_t vehicle = PlayerVehicle();
-    if (vehicle == 0) return Note("Remove tracker: you're not in a vehicle");
-    if (HasNative(kRemoveVehiclePart)) {
-        Refs refs;
-        if (!CarRef(refs)) return Note("Remove tracker: you're not in a vehicle");
-        for (std::uint32_t item : kTrackerItems) {
-            const std::uint64_t args[3] = {refs.car[0], refs.car[1], item};
-            Native(kRemoveVehiclePart, args, 3, nullptr);
-        }
-        return Note("Remove tracker: done (the game's own way, as Pay 'n' Spray)");
-    }
-    if (trackerTypes_.load() != kTypesKnown) return;
-    std::vector<std::uint32_t> keys;
-    AcquireSRWLockExclusive(&lock_);
-    keys = trackerKeys_;
-    ReleaseSRWLockExclusive(&lock_);
-    const std::uint32_t id = *reinterpret_cast<const std::uint32_t*>(vehicle + 0x9C);
-    using ItemsFn = std::uintptr_t (*)(std::uint32_t);
-    const std::uintptr_t items = reinterpret_cast<ItemsFn>(image_.base + kVehicleItemsRva)(id);
-    if (!Plausible(items)) return Note("Remove tracker: this vehicle has no items");
-    const std::uint32_t count = std::min<std::uint32_t>(*reinterpret_cast<const std::uint32_t*>(items + kItemCountAt), 0x200);
-    const std::uintptr_t list = *reinterpret_cast<const std::uintptr_t*>(items + kItemsAt);
-    if (count == 0 || !Plausible(list)) return Note("Remove tracker: this vehicle has no tracker");
-    // The handles first: each removal shifts the list.
-    std::vector<std::uint32_t> handles;
-    for (std::uint32_t i = 0; i < count; ++i) {
-        const std::uintptr_t item = *reinterpret_cast<const std::uintptr_t*>(list + i * 8);
-        if (!Plausible(item)) continue;
-        const std::uint32_t key = *reinterpret_cast<const std::uint32_t*>(item + 0x20);
-        if (std::find(keys.begin(), keys.end(), key) == keys.end()) continue;
-        const std::uintptr_t inner = *reinterpret_cast<const std::uintptr_t*>(item + 0x10);
-        if (Plausible(inner)) handles.push_back(*reinterpret_cast<const std::uint32_t*>(inner + 0xC));
-    }
-    if (handles.empty()) return Note("Remove tracker: this vehicle has no tracker");
-    using RemoveFn = void (*)(std::uintptr_t, std::uint32_t);
-    for (std::uint32_t handle : handles) reinterpret_cast<RemoveFn>(image_.base + kRemoveItemRva)(items, handle);
-    using ChangedFn = void (*)(std::uintptr_t, std::uintptr_t, std::uint32_t, std::uintptr_t);
-    reinterpret_cast<ChangedFn>(image_.base + kItemsChangedRva)(items + 0x10, vehicle, 0xB, items + 0x60);
-    Note("Remove tracker: removed", static_cast<long long>(handles.size()));
-}
-
-// ---------- Make it mine (worldsmith's) ----------
-
 namespace {
 template <class T>
 bool ReadAt(std::uintptr_t at, T& out) {
     return ReadMemory(at, &out, sizeof(T)) == sizeof(T);
 }
+}  // namespace
+
+// How many parts the vehicle has and which are trackers; no list yet: 0.
+TrackerWork::Look GameActions::LookForTrackers(std::uintptr_t vehicle, std::uintptr_t& items,
+                                               std::vector<std::uint32_t>& handles) {
+    TrackerWork::Look look;
+    handles.clear();
+    items = 0;
+    std::uint32_t id = 0, count = 0;
+    std::uintptr_t list = 0;
+    if (!trackerOk_ || vehicle == 0 || !ReadAt(vehicle + 0x9C, id)) return look;
+    items = reinterpret_cast<std::uintptr_t (*)(std::uint32_t)>(image_.base + kVehicleItemsRva)(id);
+    if (!Plausible(items) || !ReadAt(items + kItemCountAt, count) || count == 0 || !ReadAt(items + kItemsAt, list) || !Plausible(list)) {
+        return look;
+    }
+    std::vector<std::uintptr_t> all(std::min<std::uint32_t>(count, 0x200));
+    if (ReadMemory(list, all.data(), all.size() * sizeof(std::uintptr_t)) != all.size() * sizeof(std::uintptr_t)) return look;
+    for (const std::uintptr_t item : all) {
+        std::uint32_t key = 0, handle = 0;
+        std::uintptr_t inner = 0;
+        if (!Plausible(item) || !ReadAt(item + 0x20, key)) continue;
+        ++look.items;
+        if (std::find(std::begin(kTrackerItems), std::end(kTrackerItems), key) == std::end(kTrackerItems)) continue;
+        ++look.trackers;
+        if (ReadAt(item + 0x10, inner) && Plausible(inner) && ReadAt(inner + 0xC, handle)) handles.push_back(handle);
+    }
+    return look;
+}
+
+void GameActions::TakeTrackersOff(const std::uint64_t* car) {
+    for (std::uint32_t item : kTrackerItems) {
+        const std::uint64_t args[3] = {car[0], car[1], item};
+        if (!Native(kRemoveVehiclePart, args, 3, nullptr)) return;
+    }
+}
+
+void GameActions::TakeTrackersOffOldWay(std::uintptr_t vehicle, std::uintptr_t items, const std::vector<std::uint32_t>& handles) {
+    if (handles.empty()) return;
+    for (std::uint32_t handle : handles) {
+        reinterpret_cast<void (*)(std::uintptr_t, std::uint32_t)>(image_.base + kRemoveItemRva)(items, handle);
+    }
+    reinterpret_cast<void (*)(std::uintptr_t, std::uintptr_t, std::uint32_t, std::uintptr_t)>(image_.base + kItemsChangedRva)(
+        items + 0x10, vehicle, 0xB, items + 0x60);
+}
+
+// Now, both ways: for a vehicle that's been driven, before Make it mine has
+// the game write it down.
+void GameActions::UntrackNow(const std::uint64_t* car, std::uintptr_t vehicle) {
+    std::uintptr_t items = 0;
+    std::vector<std::uint32_t> handles;
+    if (LookForTrackers(vehicle, items, handles).trackers == 0) return;
+    TakeTrackersOff(car);
+    if (LookForTrackers(vehicle, items, handles).trackers != 0) TakeTrackersOffOldWay(vehicle, items, handles);
+}
+
+void GameActions::Untrack(const std::uint64_t* car, bool asked) {
+    if (!trackerOk_) return;
+    constexpr std::size_t kMost = 8;
+    for (Untracking& u : untracking_) {
+        if (u.car[0] != car[0] || u.car[1] != car[1]) continue;
+        u.asked = u.asked || asked;
+        return;
+    }
+    if (untracking_.size() >= kMost) untracking_.erase(untracking_.begin());
+    Untracking u;
+    u.car[0] = car[0];
+    u.car[1] = car[1];
+    u.asked = asked;
+    untracking_.push_back(u);
+}
+
+void GameActions::DoTracker() {
+    Refs refs;
+    if (PlayerVehicle() == 0 || !CarRef(refs)) return Note("Remove tracker: you're not in a vehicle");
+    Untrack(refs.car, true);
+}
+
+// Every 10 updates while a vehicle waits for it; otherwise nothing.
+void GameActions::StepUntrack(unsigned long long frame) {
+    if (untracking_.empty() || frame < untrackAt_) return;
+    untrackAt_ = frame + 10;
+    Refs refs;
+    CarRef(refs);
+    std::vector<Around> around;
+    std::uintptr_t items = 0;
+    std::vector<std::uint32_t> handles;
+    for (std::size_t i = 0; i < untracking_.size();) {
+        Untracking& u = untracking_[i];
+        std::uintptr_t vehicle = 0;
+        if (refs.car[0] == u.car[0] && refs.car[1] == u.car[1]) {
+            vehicle = PlayerVehicle();
+        } else {
+            if (around.empty()) {
+                around.resize(64);
+                around.resize(static_cast<std::size_t>(LookAround(refs, true, 120.0f, around.data(), 64)));
+            }
+            for (const Around& a : around) {
+                if (a.ref[0] == u.car[0] && a.ref[1] == u.car[1]) vehicle = a.entity;
+            }
+        }
+        const TrackerWork::Look look = LookForTrackers(vehicle, items, handles);
+        // Counted before the game's code runs: a fault there ends this update's work, and the next look goes on from here.
+        const TrackerWork::Do next = u.work.Next(look);
+        if (next == TrackerWork::Do::TakeOff) {
+            TakeTrackersOff(u.car);
+        } else if (next == TrackerWork::Do::TakeOffOld) {
+            TakeTrackersOffOldWay(vehicle, items, handles);
+        } else if (next == TrackerWork::Do::End) {
+            const TrackerWork::Result result = u.work.Ended();
+            Note(result == TrackerWork::Result::Removed     ? "Remove tracker: gone from the vehicle's parts (trackers, parts left)"
+                 : result == TrackerWork::Result::NoTracker ? "Remove tracker: this vehicle has none (trackers, parts looked at)"
+                 : result == TrackerWork::Result::Stuck     ? "Remove tracker: still there after trying both ways (trackers, parts)"
+                                                            : "Remove tracker: the vehicle's parts couldn't be read (it's gone, or too far)",
+                 u.work.Found(), look.items);
+            if (u.asked) trackerSaid_ = static_cast<int>(result);
+            untracking_.erase(untracking_.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
+        }
+        ++i;
+    }
+}
+
+// ---------- Make it mine (worldsmith's) ----------
+
+namespace {
 
 // joaat("slotid_vehicle_<n>"), n from 0 to 39.
 std::uint32_t VehicleSlot(int n) {
@@ -3390,13 +3364,7 @@ void GameActions::DoOwn() {
     }
 
     // Its trackers off, and the game's record of it (before anything changes).
-    if (CanRemoveTracker()) {
-        if (trackerTypes_.load() == kTypesKnown) {
-            DoTracker();
-        } else {
-            RemoveTracker();
-        }
-    }
+    UntrackNow(refs.car, vehicle);
     const std::uint64_t make[3] = {refs.car[0], refs.car[1], 1};
     std::memset(out, 0, sizeof(out));
     if (!Native(native::kVehicleRecord, make, 3, out) || static_cast<std::uint32_t>(out[0]) == 0) {
@@ -4470,6 +4438,7 @@ void GameActions::Work() {
     lap();
     if (!told_.exchange(true)) Note("Game actions: ViceX's first work ran on the game's thread");
     LookForSpawned(frame);
+    StepUntrack(frame);
     lap();
     StepWaypoint(frame);
     lap();

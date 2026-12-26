@@ -1,5 +1,22 @@
 # Changelog
 
+## ViceX 2.1.1
+
+Fixes for what players reported.
+
+- **Flip upright** didn't turn the vehicle: on its side it could land on the other side, and sometimes nothing happened. It's now turned level first, facing the way it was, and ViceX looks again a moment later and tries up to three times. If there's no room, it says so. A plane or helicopter in the air is no longer brought down by it, or by **Fix everything**.
+- **Cruise around** couldn't be ended: **Stop autopilot** did nothing to it, and no driving key gave the wheel back, though the menu said so. Now both end it, on the keyboard (W, A, S, D, Space or F, with the menu closed) and on a controller (left stick, triggers or Y), and so does leaving the driver's seat. The accelerator and the brake are yours again too: the vehicle's own orders end with it.
+- **Autopilot to waypoint** could say it was driving while the vehicle stood still. It now follows the route the map draws, checks that the vehicle gets closer, and takes the road nearest the waypoint when it doesn't. It slows down and stops when you arrive, follows the waypoint if you move it, and says why when it ends. A new speed or driving style counts while it drives.
+- **Riot mode**, **Zombies** and **Fight you** could crash the game a moment after someone was told to fight before the game had them ready. Whoever isn't ready is now left alone.
+- **Remove tracker** did nothing in some vehicles and still said it was done. It asked the game too early, while a new vehicle was still being put together, and after three failures ViceX stopped trying until the game was started again. It now waits until the vehicle is whole, takes every tracker off, the advanced ones too, looks again, and tells you what it found. The same goes for the vehicles ViceX spawns.
+- **Deleting vehicles** that ViceX had spawned could stop working after three of them, until the game was started again.
+- The autopilot and Cruise around are for cars and motorcycles only: in a boat, plane or helicopter they say so and don't start.
+- **vodka-continued works as VODKA does.** `install.bat` has it in its menu, **[6]**, and finds it where its setup puts it; `[6]` finds the original VODKA too, and showing the folder is now **[7]**. ViceX also copies your saves when you start `vodka-continued.exe` without its launcher, which keeps them in another folder. `restore-save.bat` asks you to close it first. If you use its mod profiles, turn `vicex.dll` on in the new ones: they start with every mod off.
+- **Darner Native**: ViceX's menu opened there with only its own settings, because it looked for the game where the other builds have it. It now finds it, keeps the menu's keys and controller buttons from the game while the menu is open, and still stops in darner's multiplayer. **We haven't been able to try it in Darner Native yet**: tell us how it goes. The FPS counter has no rate to show there, and darner uses F3 itself, ViceX's quick wheel: change the key in **Settings › Keys**.
+- When ViceX doesn't find the game, the menu says so when you open it, instead of showing fewer options without a word.
+- **Settings › Star ViceX on GitHub** copies the project's link, if you'd like to give it a star. ViceX never asks by itself.
+- **More builds made from larp are recognised**: the ones with a program for one kind of processor, such as `larp-v3.exe` (larp-dilih) or `larp-zen4.exe`, by `install.bat` as well. ViceX also knows MiniXS's program, `MiniXS.exe`; `install.bat` doesn't look for it.
+
 ## ViceX 2.1.0
 
 Your own ViceX, and a safer one: copies of your saves, the FPS each option costs, scenes, rules, add-ons, a quick wheel and twelve menu languages. 438 options in all, 383 in 2.0.0. It's 2.1.0 and not 2.0.1 because it adds options.

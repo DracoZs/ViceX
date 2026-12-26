@@ -1,4 +1,4 @@
-# Fonctions de ViceX (2.1.0)
+# Fonctions de ViceX (2.1.1)
 
 Toutes les options du menu de ViceX, page par page, avec leur ligne d'aide. Généré à partir du menu par `tools/dev/vicex-features.cpp` : ne pas modifier à la main. Les options vérifiées sur chaque hôte sont dans [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -222,7 +222,7 @@ Toutes les options du menu de ViceX, page par page, avec leur ligne d'aide. Gén
 
 - **Supprimer le véhicule** (action): Supprime le véhicule dans lequel vous êtes
 - **Le garder** (action): Le véhicule où vous êtes devient votre voiture, gardée dans la sauvegarde ; votre voiture actuelle va sur une place de garage libre, il en faut donc une (sauvegardez d'abord)
-- **Retirer le traceur** (action): Retire les traceurs du véhicule (la première fois prend quelques secondes)
+- **Retirer le traceur** (action): Retire tous les traceurs du véhicule où vous êtes, même les avancés, et vous dit s'il y en avait un
 - **Portes du dernier véhicule** (choix): Verrouille ou déverrouille votre véhicule à distance ; Sélectionner l'applique
 - **Amener le dernier véhicule** (action): Votre dernier véhicule, devant vous
 - **Supprimer le dernier véhicule créé** (action): Supprime le dernier véhicule que vous avez fait apparaître, où qu'il soit
@@ -595,6 +595,7 @@ Toutes les options du menu de ViceX, page par page, avec leur ligne d'aide. Gén
 - **Raccourcis des favoris** (choix): Lance vos neuf premiers favoris sans le menu, dans l'ordre de la liste
 - **Touches directes** (choix): Les touches données aux options : K sur une option lui en donne une. Sélectionner retire celle affichée
 - **Réinitialiser** (action): Désactive toutes les options. Positions, profils et favoris restent
+- **Étoile sur GitHub** (action): Copie le lien. Une étoile aide à faire connaître ViceX
 - **À propos de ViceX** (action): Affiche la version utilisée et les crédits
 
 ### Hologramme
