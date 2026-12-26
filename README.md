@@ -26,6 +26,12 @@
   <img src="branding/readme/menu-demo.gif" alt="The ViceX menu opens, goes to World, Sandbox, and turns on Tornado and Black hole" width="800">
 </p>
 
+## Videos
+
+| What's new in 2.1 | Meet ViceX (2.0) |
+|:---:|:---:|
+| <a href="https://youtu.be/xyKblX2R4t4"><img src="https://i.ytimg.com/vi/xyKblX2R4t4/maxresdefault.jpg" alt="Watch the ViceX 2.1 video on YouTube" width="390"></a> | <a href="https://youtu.be/NxiIpJjK9nc"><img src="https://i.ytimg.com/vi/NxiIpJjK9nc/maxresdefault.jpg" alt="Watch the ViceX 2.0 presentation on YouTube" width="390"></a> |
+
 ## What you can do
 
 | | |
