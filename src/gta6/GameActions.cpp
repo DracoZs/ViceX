@@ -446,12 +446,10 @@ bool PointOnRay(const float from[3], const float dir[3], float reach, const floa
     return false;
 }
 
-void CameraDirection(float pitchDegrees, float headingDegrees, float dir[3]) {
-    constexpr float kDegrees = 3.14159265f / 180.0f;
-    const float p = pitchDegrees * kDegrees, h = headingDegrees * kDegrees;
-    dir[0] = -std::sin(h) * std::cos(p);
-    dir[1] = std::cos(h) * std::cos(p);
-    dir[2] = std::sin(p);
+void CameraDirection(float pitch, float heading, float dir[3]) {
+    dir[0] = -std::sin(heading) * std::cos(pitch);
+    dir[1] = std::cos(heading) * std::cos(pitch);
+    dir[2] = std::sin(pitch);
 }
 
 // ---------- Finding the places ----------
@@ -3924,11 +3922,20 @@ bool GameActions::AimPoint(Refs& refs, float hit[3]) {
     if (!Native(native::kGetGameplayCamCoord, nullptr, 0, cam) || !Native(native::kGetGameplayCamRot, order, 1, rot)) {
         return false;
     }
-    const float from[3] = {AsFloat(cam[0]), AsFloat(cam[0], 1), AsFloat(cam[1])};
+    float from[3] = {AsFloat(cam[0]), AsFloat(cam[0], 1), AsFloat(cam[1])};
     if (!Sane(from)) return false;
     float dir[3];
     CameraDirection(AsFloat(rot[0]), AsFloat(rot[1]), dir);
-    constexpr float kReach = 400.0f;
+    // Not from the camera itself but from beside the player, or a post between
+    // the two would take the shot.
+    if (PositionOf(refs)) {
+        const float me[3] = {AsFloat(refs.pos[0]), AsFloat(refs.pos[0], 1), AsFloat(refs.pos[1])};
+        const float along = (me[0] - from[0]) * dir[0] + (me[1] - from[1]) * dir[1] + (me[2] - from[2]) * dir[2];
+        if (std::isfinite(along) && along > 0.0f && along < 15.0f) {
+            for (int i = 0; i < 3; ++i) from[i] += dir[i] * along;
+        }
+    }
+    constexpr float kReach = 1000.0f;
     const float to[3] = {from[0] + dir[0] * kReach, from[1] + dir[1] * kReach, from[2] + dir[2] * kReach};
     // Everything (-1), the player left out, 7 as the game's scripts pass.
     const std::uint64_t probe[8] = {PackXy(from[0], from[1]), FloatBits(from[2]), PackXy(to[0], to[1]), FloatBits(to[2]),
@@ -3951,6 +3958,27 @@ bool GameActions::AimPoint(Refs& refs, float hit[3]) {
     return false;
 }
 
+bool GroupFiresShots(std::uint32_t group) {
+    static const std::uint32_t kNoShots[] = {Joaat("GROUP_THROWN"), Joaat("GROUP_MELEE"), Joaat("GROUP_UNARMED")};
+    return std::find(std::begin(kNoShots), std::end(kNoShots), group) == std::end(kNoShots);
+}
+
+bool ShotTimeMoved(std::uint32_t was, std::uint32_t at, std::uint32_t now, bool& slow) {
+    // A shot sets it to the clock plus the weapon's time between shots
+    // (+0xDFA830): next to nothing for some, seconds for a pump or a sniper
+    // rifle. Once that's over the game sets it to the clock again (+0x53B660),
+    // which on a slow weapon is no shot.
+    if (at == 0 || static_cast<std::int32_t>(at - was) <= 0) return false;
+    const std::int32_t ahead = static_cast<std::int32_t>(at - now);
+    if (ahead <= -1000 || ahead >= 20000) return false;
+    if (ahead > 300) {
+        slow = true;
+        return true;
+    }
+    // Some room under 300: one read a frame late is still a shot.
+    return !slow || ahead > 150;
+}
+
 void GameActions::StepShots(unsigned long long frame) {
     const bool explode = Recent(shotAt_[kShotExplode]), fire = Recent(shotAt_[kShotFire]),
                teleport = Recent(shotAt_[kShotTeleport]);
@@ -3970,8 +3998,9 @@ void GameActions::StepShots(unsigned long long frame) {
         AimAssist(refs);
     }
     if (frame < nextShot_ || (!explode && !fire && !teleport && !toys)) return;
-    // One effect every few updates, however fast the weapon fires.
-    nextShot_ = frame + 4;
+    if (!HeldWeaponFires()) return;  // a grenade thrown isn't a shot
+    // One effect an update at most, so an automatic's shots all count.
+    nextShot_ = frame + 1;
     if (toys) GunShot(refs, frame);
     if (!explode && !fire && !teleport) return;
     float hit[3] = {};

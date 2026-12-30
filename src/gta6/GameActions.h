@@ -191,8 +191,15 @@ struct ScriptArrayLayout {
 // (`floats`[0], [2], [4]): the one that lies on the line, no further than
 // `reach`, or false.
 bool PointOnRay(const float from[3], const float dir[3], float reach, const float* floats, float out[3]);
-// The way a camera looks: pitch and heading in degrees, as GET_GAMEPLAY_CAM_ROT gives them.
-void CameraDirection(float pitchDegrees, float headingDegrees, float dir[3]);
+// The way a camera looks: pitch and heading in radians, as GET_GAMEPLAY_CAM_ROT gives them.
+void CameraDirection(float pitch, float heading, float dir[3]);
+// Whether a weapon of this group (GET_WEAPONTYPE_GROUP) fires shots: a grenade
+// thrown or a punch isn't one. A group that isn't known (0) counts as before.
+bool GroupFiresShots(std::uint32_t group);
+// Whether a weapon's next-shot time (+0x310) moving from `was` to `at` is a shot
+// just fired, with the weapon's clock (+0x30C) at `now`, in milliseconds. `slow`
+// is kept for the weapon in hand: set once a shot puts its next one well ahead.
+bool ShotTimeMoved(std::uint32_t was, std::uint32_t at, std::uint32_t now, bool& slow);
 
 class GameActions {
 public:
@@ -1255,6 +1262,7 @@ private:
     // where the camera looks at a person or vehicle, and an explosion of the
     // game's own code (ADD_EXPLOSION's when that's missing).
     bool ShotByTiming();
+    bool HeldWeaponFires();
     bool AimedAtEntity(float hit[3]);
     bool Explode(const float at[3], int type);
     bool Recent(const std::atomic<unsigned long long>& at) const { return GetTickCount64() - at.load() < 750; }
@@ -1313,6 +1321,9 @@ private:
     void StepWeapons();
     std::uintptr_t shotWeapon_ = 0;             // the game's thread: the weapon in hand last update
     std::uint32_t shotNext_ = 0;                // and its next-shot time
+    bool shotSlow_ = false;                     // it takes a while between shots (ShotTimeMoved)
+    std::uint32_t shotHash_ = 0;                // the last weapon seen in hand: a grenade leaves it as it's thrown
+    std::uint32_t shotGroupOf_ = 0, shotGroup_ = 0;  // the weapon last asked about, and its group
     GameImage image_;
     SiteSearch sites_;
     std::vector<std::pair<std::uint64_t, std::uint32_t>> natives_;

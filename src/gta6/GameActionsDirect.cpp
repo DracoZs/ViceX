@@ -2302,13 +2302,17 @@ bool GameActions::ShotByTiming() {
             if (!Heap(manager)) return;
             const std::uintptr_t weapon =
                 g.direct_.As<std::uintptr_t (*)(std::uintptr_t, std::uint32_t)>(direct::Fn::CurrentWeapon)(manager + 0x1410, 0);
+            std::uintptr_t def = 0;
+            std::uint32_t hash = 0;
+            if (Heap(weapon) && Get(weapon + 0x28, def) && Heap(def) && Get(def + 0x20, hash) && hash != 0) g.shotHash_ = hash;
             std::uint32_t now = 0, next = 0;
             if (!Heap(weapon) || !Get(weapon + 0x30C, now) || !Get(weapon + 0x310, next)) {
                 g.shotWeapon_ = 0;
                 return;
             }
-            // The same weapon as last update, whose next shot moved later: it fired.
-            j->shot = weapon == g.shotWeapon_ && next != g.shotNext_ && next > now;
+            // The same weapon as last update, whose next shot moved: it fired.
+            if (weapon != g.shotWeapon_) g.shotSlow_ = false;
+            j->shot = weapon == g.shotWeapon_ && ShotTimeMoved(g.shotNext_, next, now, g.shotSlow_);
             g.shotWeapon_ = weapon;
             g.shotNext_ = next;
         },
@@ -2318,6 +2322,19 @@ bool GameActions::ShotByTiming() {
         Note("Shots: reading the weapon in hand faulted; it stays off until the game restarts");
     }
     return job.shot;
+}
+
+bool GameActions::HeldWeaponFires() {
+    constexpr std::uint64_t kWeaponGroup = 0xAE6600DA1235EB35;  // GET_WEAPONTYPE_GROUP(weapon)
+    if (shotHash_ == 0 || !HasNative(kWeaponGroup)) return true;
+    if (shotHash_ != shotGroupOf_) {
+        const std::uint64_t ask[1] = {shotHash_};
+        std::uint64_t out[4] = {};
+        if (!Native(kWeaponGroup, ask, 1, out)) return true;
+        shotGroupOf_ = shotHash_;
+        shotGroup_ = static_cast<std::uint32_t>(out[0]);
+    }
+    return GroupFiresShots(shotGroup_);
 }
 
 // The person nearest the middle of the screen, within 1.5 m of the camera's
@@ -2405,7 +2422,8 @@ bool GameActions::Explode(const float at[3], int type) {
         GameActions* self;
         float at[3];
         int type;
-    } job{this, {at[0], at[1], at[2]}, type};
+        bool made;
+    } job{this, {at[0], at[1], at[2]}, type, false};
     std::uintptr_t fault = 0;
     const bool ok = Safely(
         [](void* context) {
@@ -2438,14 +2456,17 @@ bool GameActions::Explode(const float at[3], int type) {
             put64(0x120, 0);
             args[0x128] = 0xFF;
             put32(0x13C, 0xFFFFFFFFu);
-            g.direct_.As<std::uint8_t (*)(std::uint8_t*, std::uintptr_t, std::uint8_t)>(direct::Fn::AddExplosion)(args, 0, 0);
+            // The last 1: even inside others still going. With 0 the game refuses
+            // the fifth one deep, and makes one near another of its kind a lesser one.
+            j->made = g.direct_.As<std::uint8_t (*)(std::uint8_t*, std::uintptr_t, std::uint8_t)>(direct::Fn::AddExplosion)(
+                          args, 0, 1) != 0;
         },
         &job, &fault);
     if (!ok) {
         direct_.Disable(direct::Fn::AddExplosion);
         Note("Shots: the game's explosion faulted; ADD_EXPLOSION is used instead");
     }
-    return ok;
+    return ok && job.made;
 }
 
 

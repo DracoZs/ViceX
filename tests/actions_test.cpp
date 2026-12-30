@@ -258,9 +258,9 @@ void Aim() {
     CameraDirection(0.0f, 0.0f, dir);
     Check(std::fabs(dir[0]) < 1e-5f && std::fabs(dir[1] - 1.0f) < 1e-5f && std::fabs(dir[2]) < 1e-5f,
           "heading 0 looks along +y");
-    CameraDirection(0.0f, 90.0f, dir);
+    CameraDirection(0.0f, 1.5707963f, dir);
     Check(std::fabs(dir[0] + 1.0f) < 1e-5f && std::fabs(dir[1]) < 1e-5f, "heading 90 looks along -x");
-    CameraDirection(90.0f, 0.0f, dir);
+    CameraDirection(1.5707963f, 0.0f, dir);
     Check(std::fabs(dir[2] - 1.0f) < 1e-5f, "pitch 90 looks straight up");
 
     const float from[3] = {10.0f, 20.0f, 30.0f};
@@ -697,6 +697,37 @@ void FunctionTable() {
     Check(ordered, "the functions are listed in Fn's order");
     Check(distinct, "no two functions share an address");
     Check(sixteen, "each function is checked by its first 16 or 32 bytes");
+}
+
+// Explosive ammo: which weapons fire shots, and when one just did.
+void ShotGroups() {
+    using vicex::gta6::GroupFiresShots;
+    using vicex::gta6::Joaat;
+    for (const char* gun : {"GROUP_PISTOL", "GROUP_REVOLVER", "GROUP_SMG", "GROUP_RIFLE", "GROUP_REPEATER", "GROUP_MG",
+                            "GROUP_SHOTGUN", "GROUP_SNIPER", "GROUP_HEAVY"}) {
+        Check(GroupFiresShots(Joaat(gun)), "a gun's shot counts");
+    }
+    Check(!GroupFiresShots(Joaat("GROUP_THROWN")), "a grenade thrown isn't a shot");
+    Check(!GroupFiresShots(Joaat("GROUP_MELEE")) && !GroupFiresShots(Joaat("GROUP_UNARMED")), "nor a blow");
+    Check(GroupFiresShots(0), "a group not known counts as before");
+
+    using vicex::gta6::ShotTimeMoved;
+    // The times a pistol and a rifle had in LarpCity 1.4.2 (AMD), read a few milliseconds after the shot.
+    const auto moved = [](std::uint32_t was, std::uint32_t at, std::uint32_t now) {
+        bool slow = false;
+        return ShotTimeMoved(was, at, now, slow);
+    };
+    Check(moved(0x1eb5d, 0x1f0e7, 0x1f0f7) && moved(0x14a87, 0x15595, 0x155a5), "a shot just fired");
+    Check(moved(0, 0x1eb5d, 0x1eb5d), "the weapon's first shot");
+    Check(!moved(0x1eb5d, 0x1eb5d, 0x1ede3), "no shot since");
+    Check(!moved(0x14a87, 0, 0x16062), "a weapon with no shot time (thrown, melee)");
+    Check(!moved(0x1eb5d, 0x1f0e7, 0x232e7), "one of long ago");
+    bool slow = false;
+    Check(ShotTimeMoved(5000, 11600, 10000, slow) && slow, "a sniper rifle's shot, its next one 1.6 s away");
+    Check(!ShotTimeMoved(11600, 11610, 11610, slow), "ready again is no shot");
+    Check(ShotTimeMoved(11610, 13800, 12200, slow), "its next shot");
+    slow = false;
+    Check(ShotTimeMoved(5000, 5810, 5500, slow) && ShotTimeMoved(5810, 6120, 5825, slow), "310 ms between shots, one read late");
 }
 
 // The wardrobe's kinds: names once each, every type once, and the two catch-alls.
@@ -1319,6 +1350,7 @@ int main() {
     CrimeStats();
     StatMapWalk();
     Aim();
+    ShotGroups();
     WardrobeKinds();
     ItemKinds();
     SavedLists();

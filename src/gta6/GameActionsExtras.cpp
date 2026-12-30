@@ -1084,7 +1084,7 @@ void GameActions::StepCamera(unsigned long long frame, bool on) {
     const auto unpack = [input](int shift) { return static_cast<std::int8_t>((input >> shift) & 0xFF) / 100.0f; };
     float dir[3];
     CameraDirection(FloatOf(rot[0]), FloatOf(rot[1]), dir);
-    const float heading = FloatOf(rot[1]) * 3.14159265f / 180.0f;
+    const float heading = FloatOf(rot[1]);  // radians
     const float step = cameraSpeed_.load() * (((input >> 24) & 1) != 0 ? 4.0f : 1.0f) * dt;
     cam_.at[0] += (dir[0] * unpack(0) + std::cos(heading) * unpack(8)) * step;
     cam_.at[1] += (dir[1] * unpack(0) + std::sin(heading) * unpack(8)) * step;
