@@ -3,6 +3,10 @@
 //
 //   vicex-menu-shots.exe <data folder> <out folder> [width height] [backdrop.png]
 //   vicex-menu-shots.exe <data folder> --bench [width height]
+//   vicex-menu-shots.exe <data folder> --welcome <out folder> [width height]
+//   vicex-menu-shots.exe <data folder> --textbox <out folder> [width height]
+//     (the text box: an amount, one that won't do, and a name)
+//   (--welcome: the welcome screen coming in, then going as the menu opens, a picture every 32 ms)
 //
 // The data folder is a payload's vicex\ folder; its settings.ini picks the
 // style, size and language, like in the game. Each shot opens the menu,
@@ -174,6 +178,91 @@ void SetLook(const fs::path& data, int look) {
                                                           << "\nmenu.style_aurora=1\nmenu.style_sidebar=1\n";
 }
 
+// Whether the next start on this data folder shows the welcome screen.
+void SetWelcome(const fs::path& data, bool on) {
+    std::ifstream in(data / "settings.ini");
+    std::stringstream kept;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.rfind("menu.welcome", 0) != 0) kept << line << "\n";
+    }
+    in.close();
+    std::ofstream(data / "settings.ini", std::ios::trunc) << kept.str() << "menu.welcome=" << (on ? 0 : 2) << "\n";
+}
+
+void BenchWelcome(const fs::path& data, int width, int height) {
+    SetWelcome(data, true);
+    const std::atomic<bool> stop{false};
+    struct Playing final : vicex::gta6::Gta6Game {
+        using Gta6Game::Gta6Game;
+        bool InPlay() override { return true; }
+    } game(data, stop);
+    game.Screen().UseFixedSize(width, height);
+    vicex::Trainer trainer(game);
+    Runner run(game, trainer);
+    std::printf("Welcome screen\n");
+    run.Frames(2400);
+    run.Bench("coming in", 90, 0);
+    run.Bench("still", 300, 0);
+    SetWelcome(data, false);
+}
+
+// The text box, in the menu's language, as Set bank money, Set cash and Search ask for it.
+void ShootTextBox(const fs::path& data, const fs::path& out, int width, int height) {
+    std::error_code error;
+    fs::create_directories(out, error);
+    fs::path backdrop = out / "backdrop.png";
+    if (!WriteGradient(backdrop, width, height)) backdrop.clear();
+    const std::atomic<bool> stop{false};
+    vicex::gta6::Gta6Game game(data, stop);
+    game.Screen().UseFixedSize(width, height);
+    vicex::Trainer trainer(game);
+    Runner(game, trainer).Frames(100);  // the settings, and with them the language
+    const auto tr = [](const char* text) { return vicex::gta6::Widen(vicex::lang::Tr(text)); };
+    vicex::gta6::TextBox bank;
+    bank.amount = true;
+    bank.title = tr("Set bank money");
+    bank.detail = tr("In the bank now") + L": $1,250,000";
+    bank.hint = tr("The game only lets the bank go up");
+    vicex::gta6::SaveTextBoxPng(bank, L"2500000", width, height, backdrop, out / "textbox-bank.png");
+    bank.problem = [&](const std::wstring&) { return tr("The game only lets the bank go up: type more than you have"); };
+    vicex::gta6::SaveTextBoxPng(bank, L"50000", width, height, backdrop, out / "textbox-bank-low.png");
+    vicex::gta6::TextBox cash;
+    cash.amount = true;
+    cash.title = tr("Set cash");
+    cash.detail = tr("In hand now") + L": $2,000";
+    cash.hint = tr("Cash: from $1 to $20,000 (the game's most in hand)");
+    vicex::gta6::SaveTextBoxPng(cash, L"500", width, height, backdrop, out / "textbox-cash.png");
+    vicex::gta6::TextBox search;
+    search.title = tr("Search ViceX");
+    vicex::gta6::SaveTextBoxPng(search, L"god mode", width, height, backdrop, out / "textbox-search.png");
+}
+
+void FilmWelcome(const fs::path& data, const fs::path& out, int width, int height) {
+    std::error_code error;
+    fs::create_directories(out, error);
+    fs::path backdrop = out / "backdrop.png";
+    if (!WriteGradient(backdrop, width, height)) backdrop.clear();
+    SetWelcome(data, true);
+    const std::atomic<bool> stop{false};
+    struct Playing final : vicex::gta6::Gta6Game {
+        using Gta6Game::Gta6Game;
+        bool InPlay() override { return true; }
+    } game(data, stop);
+    game.Screen().UseFixedSize(width, height);
+    vicex::Trainer trainer(game);
+    Runner run(game, trainer);
+    run.Frames(2400);
+    for (int i = 0; i < 80; ++i) {
+        run.Frames(32);
+        if (i == 60) trainer.OnAction(vicex::Action::ToggleMenu, run.Now());
+        char name[32];
+        std::snprintf(name, sizeof name, "f%03d.png", i);
+        game.Screen().SavePng(out / name, {18, 22, 38, 255}, backdrop);
+    }
+    SetWelcome(data, false);
+}
+
 void BenchLooks(const fs::path& data, int width, int height) {
     const char* looks[] = {"Obsidian", "Hologram", "Aurora", "Sidebar"};
     std::printf("menu benchmark at %d x %d (ViceX's own thread, not the game's)\n", width, height);
@@ -225,14 +314,25 @@ int wmain(int argc, wchar_t** argv) {
     const int width = argc >= 5 ? _wtoi(argv[3]) : 1920;
     const int height = argc >= 5 ? _wtoi(argv[4]) : 1080;
     std::error_code error;
-    fs::create_directories(out, error);
+    if (out.wstring().rfind(L"--", 0) != 0) fs::create_directories(out, error);
 
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR gdiplus = 0;
     Gdiplus::GdiplusStartup(&gdiplus, &input, nullptr);
+    if (out == "--welcome" && argc >= 4) {
+        FilmWelcome(data, argv[3], argc >= 6 ? _wtoi(argv[4]) : 1280, argc >= 6 ? _wtoi(argv[5]) : 720);
+        Gdiplus::GdiplusShutdown(gdiplus);
+        return 0;
+    }
+    if (out == "--textbox" && argc >= 4) {
+        ShootTextBox(data, argv[3], argc >= 6 ? _wtoi(argv[4]) : 1280, argc >= 6 ? _wtoi(argv[5]) : 720);
+        Gdiplus::GdiplusShutdown(gdiplus);
+        return 0;
+    }
     if (out == "--bench") {
         const int w = argc >= 5 ? _wtoi(argv[3]) : 1920;
         const int h = argc >= 5 ? _wtoi(argv[4]) : 1080;
+        BenchWelcome(data, w, h);
         BenchLooks(data, w, h);
         Gdiplus::GdiplusShutdown(gdiplus);
         return 0;
@@ -271,8 +371,8 @@ int wmain(int argc, wchar_t** argv) {
         // Your vehicle on its roof, for the prompt's picture.
         struct Rolled final : vicex::gta6::Gta6Game {
             using Gta6Game::Gta6Game;
-            bool rolled = false;
-            bool InPlay() override { return rolled || Gta6Game::InPlay(); }
+            bool rolled = false, playing = false;
+            bool InPlay() override { return playing || rolled || Gta6Game::InPlay(); }
             vicex::Moment Now() override {
                 vicex::Moment now;
                 now.known = now.inVehicle = now.onRoof = rolled;
@@ -299,6 +399,17 @@ int wmain(int argc, wchar_t** argv) {
                 std::printf("couldn't write %s\n", file.string().c_str());
                 result = 1;
             }
+        }
+        {
+            // The welcome screen, on a start of its own.
+            SetWelcome(data, true);
+            vicex::Trainer fresh(game);
+            Runner first(game, fresh);
+            game.playing = true;
+            first.Frames(5000);
+            game.Screen().SavePng(out / "19-welcome.png", {18, 22, 38, 255}, backdrop);
+            game.playing = false;
+            SetWelcome(data, false);
         }
         // Over the game, with the menu closed.
         run.Home();

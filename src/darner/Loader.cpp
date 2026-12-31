@@ -240,9 +240,12 @@ public:
 
 private:
     // Darner Native runs the game in a second process, and tells it with DARNER_LOG_FILE which file to write to.
+    // Suspect Native is the same program with switches of its own name.
     static std::wstring ToldLog() {
+        const bool suspect = GetModuleHandleW(L"suspect_native.dll") != nullptr;
         std::wstring path(32768, L'\0');
-        path.resize(GetEnvironmentVariableW(L"DARNER_LOG_FILE", path.data(), static_cast<DWORD>(path.size())));
+        path.resize(GetEnvironmentVariableW(suspect ? L"SUSPECT_NATIVE_LOG_FILE" : L"DARNER_LOG_FILE", path.data(),
+                                            static_cast<DWORD>(path.size())));
         return GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES ? std::wstring() : path;
     }
 
@@ -323,6 +326,14 @@ private:
     std::string tail_;
 };
 
+// vodka-continued's Play online button (1.1.4), the only start of its that loads FasterMP, another multiplayer.
+bool StartedOnline() {
+    wchar_t value[4] = {};
+    return GetEnvironmentVariableW(L"VODKA_PLAY_ONLINE", value, 4) == 1 && value[0] == L'1';
+}
+
+constexpr const char* kOnlineIdle = "vodka-continued started this game with Play online (FasterMP): ViceX is for story mode "
+                                    "only and stays idle here. Press Play to use it";
 constexpr const char* kIdle = ": ViceX is for story mode only and stays idle here. Run install.bat /remove before you "
                               "play VI:MP if its servers refuse other mods";
 constexpr const char* kSessionIdle = ": ViceX is for story mode only, so it turned everything off and stays idle until "
@@ -353,6 +364,11 @@ DWORD WINAPI LoaderMain(LPVOID) {
 
     if (const std::string vimp = VimpGame(); !vimp.empty()) {
         Log(vimp + kIdle);
+        return 0;
+    }
+
+    if (StartedOnline()) {
+        Log(kOnlineIdle);
         return 0;
     }
 

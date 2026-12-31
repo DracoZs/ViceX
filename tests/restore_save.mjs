@@ -92,5 +92,14 @@ const last = before().at(-1);
 check("after a run cut off halfway: the set-aside saves are copied first", r.code === 0 && read(join(slot, "v5", "0")) === "day 21" &&
   read(join(copies, last, "saves", "0009", "SARC0015~1", "v9", "0")) === "today" && readdirSync(dirname(saves)).join() === "saves", r.out);
 
+// Suspect 3.0's launcher renamed the folder these saves were in: they go back to where the game reads them now.
+const suspectSaves = join(work, "Suspect", "data", "7952987A", "saves");
+const noted = join(home, "save-copies", "suspect", "2026-12-20_100000-start");
+put(join(suspectSaves, "0009", "0"), "today");
+put(join(noted, "saves", "0009", "0"), "day 20");
+put(join(noted, "copy.txt"), `made=x\r\nwhy=start\r\nfiles=1\r\nbytes=6\r\nfrom=${suspectSaves.replace("\\Suspect\\", "\\VIctorySuspect\\")}\r\n`);
+r = run("suspect newest /y /nopause");
+check("Suspect's renamed folder: the saves go back there", r.code === 0 && read(join(suspectSaves, "0009", "0")) === "day 20" && !existsSync(join(work, "VIctorySuspect")), r.out);
+
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

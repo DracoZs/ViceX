@@ -40,6 +40,7 @@ using namespace vicex;
 namespace pv = vicex::pengvin;
 
 constexpr double kFrameMs = 1000.0 / 60.0;
+constexpr int kMostWait = 600;  // of the menu's frames: ten seconds
 
 std::filesystem::path PathOf(pengvin_utf8_t text) {
     if (text.data == nullptr || text.len == 0) return {};
@@ -51,6 +52,7 @@ public:
     explicit Mod(const pengvin_host_api_t& host)
         : host_(host), data_(PathOf(host.data_dir)), script_(host), game_(script_, input_, PathOf(host.mod_dir), data_) {
         for (const auto& note : lang::LoadFolder(PathOf(host.mod_dir) / "lang")) script_.Log(note);
+        game_.Drawing().LoadFonts();
         script_.Log(std::string(kName) + " " + kVersion + " for PengVIn");
     }
 
@@ -132,7 +134,11 @@ private:
 
     void Frame(double now) {
         game_.Refresh();
-        if (!trainer_) Start();
+        if (!trainer_) {
+            // The fonts are being looked for, a moment as a rule: the menu's language needs them.
+            if (game_.Drawing().FontsLoading() && ++waited_ < kMostWait) return;
+            Start();
+        }
         Trainer& t = *trainer_;
         input_.Read(host_.input.window_focused());
         const int openKey = pv::KeyCode(t.OpenKeyName());
@@ -226,7 +232,7 @@ private:
     PadInput pressed_;
     std::function<void()> asked_;
     double nextFrame_ = 0.0, countedAt_ = 0.0, playSince_ = -1.0;
-    int frames_ = 0;
+    int frames_ = 0, waited_ = 0;
     bool promptHeld_ = false, wantText_ = false, stable_ = false;
 };
 

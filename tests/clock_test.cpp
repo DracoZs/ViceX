@@ -159,13 +159,19 @@ void HostTests() {
     Check(HostFromExeName(L"larp-.exe") == Host::Unknown && HostFromExeName(L"larp-setup.exe") == Host::Unknown &&
               HostFromExeName(L"larp-v3.dll") == Host::Unknown && HostFromExeName(L"xlarp-v3.exe") == Host::Unknown,
           "a name that only looks like one isn't");
+    Check(HostFromExeName(L"MERLIN.exe") == Host::Tequila && HostFromExeName(L"merlin-setup.exe") == Host::Unknown,
+          "MERLIN, Tequila's new name, is the same host; its setup is none");
     Check(HostFromExeName(L"tequila.exe") == Host::Tequila && HostFromExeName(L"DarlingLucia.exe") == Host::DarlingLucia &&
               HostFromExeName(L"victory.exe") == Host::DarlingLucia && HostFromExeName(L"victory-amd.exe") == Host::Bogdy &&
               HostFromExeName(L"bogdy.exe") == Host::Bogdy,
           "Tequila, DarlingLucia (its launcher starts victory.exe) and victory-bogdy too");
     Check(HostFromExeName(L"victory-suspect.exe") == Host::Suspect && HostFromExeName(L"victory-suspect-znver5.exe") == Host::Suspect &&
               HostFromExeName(L"coroq-engine.exe") == Host::Coroq && HostFromExeName(L"coroq-engine-znver4.exe") == Host::Coroq,
-          "VIctory Suspect and CoroQ, and their builds for one processor");
+          "Suspect up to 2.4 and CoroQ, and their builds for one processor");
+    Check(HostFromExeName(L"suspect-classic.exe") == Host::Suspect && HostFromExeName(L"Suspect-Classic-znver5.exe") == Host::Suspect &&
+              HostFromExeName(L"suspect-native.exe") == Host::Suspect && HostFromExeName(L"suspect-native-maker.exe") == Host::Unknown &&
+              HostFromExeName(L"Suspect-Launcher.exe") == Host::Unknown && HostFromExeName(L"suspect.exe") == Host::Unknown,
+          "Suspect from 3.0 on: Classic and Native, not its launcher nor what prepares Native");
     Check(HostFromExeName(L"kelvaroq-engine.exe") == Host::Kelvaroq && HostFromExeName(L"Kelvaroq.exe") == Host::Unknown &&
               HostFromExeName(L"kelvaroq-cli.exe") == Host::Unknown && HostFromExeName(L"kelvaroq-watch.exe") == Host::Unknown,
           "Kelvaroq's game, not its launcher nor its helpers");
@@ -194,7 +200,7 @@ void HostTests() {
           "without a page for trainers, the pad is held on the host's import");
     Check(!HoldsPadOnImport(Host::Larp, true) && !HoldsPadOnImport(Host::Darner, false) && !HoldsPadOnImport(Host::Unknown, false),
           "larp with its page, darner and an unknown program are left alone");
-    Check(!HoldsPadOnImport(Host::Suspect, true) && !HoldsPadOnImport(Host::Mandy, true), "so are VIctory Suspect and Mandy with theirs");
+    Check(!HoldsPadOnImport(Host::Suspect, true) && !HoldsPadOnImport(Host::Mandy, true), "so are Suspect Classic and Mandy with theirs");
     Check(HoldsPadOnImport(Host::Mandy, true, true), "but not Mandy's native engine, which has none");
     using vicex::gta6::TrainerPageOn;
     SetEnvironmentVariableW(L"SUSPECT_TRAINER", L"1");
@@ -335,7 +341,7 @@ void XInputKeptTests() {
 void ImageNameTests() {
     using vicex::gta6::IsGameImageName;
     Check(IsGameImageName(L"darner-image-fedcba9876543210.dll") && IsGameImageName(L"larp-image-0123456789abcdef.dll") &&
-              IsGameImageName(L"tequila-image-0123456789abcdef.dll") && IsGameImageName(L"bogdy-image-0123456789abcdef.dll") &&
+              IsGameImageName(L"tequila-image-0123456789abcdef.dll") && IsGameImageName(L"xbox-image-0123456789abcdef.dll") && IsGameImageName(L"bogdy-image-0123456789abcdef.dll") &&
               IsGameImageName(L"larp-image-0123456789ABCDEF.DLL") &&
               IsGameImageName(L"suspect-image-0123456789abcdef.dll") && IsGameImageName(L"coroq-image-0123456789abcdef.dll") &&
               IsGameImageName(L"kelvaroq-image-0123456789abcdef.dll") &&
@@ -372,6 +378,9 @@ void TitleTests() {
               FpsFromDarnerTitle(L"60 fps 16 ms/frame | Americas") < 0.0f,
           "a title without a host's rate: none");
     Check(FpsFromDarnerTitle(L"Americas") < 0.0f, "a title without darner's rate: none");
+    Check(FpsFromDarnerTitle(L"Suspect Classic 3.0.0 | 26.2 Real FPS") == 26.2f && FpsFromDarnerTitle(L"Suspect Classic 3.0.0 | -- Real FPS") < 0.0f,
+          "Suspect Classic's");
+    Check(FpsFromDarnerTitle(L"Americas | Suspect Native v2026.12.25.01 35 fps (frame gen 70 fps) 28.8 ms/frame") == 70.0f, "Suspect Native's");
     Check(FpsFromDarnerTitle(L"Americas 60 fps | Darner v1 starting") < 0.0f, "only a rate after darner's mark");
     Check(FpsFromDarnerTitle(L"Americas 60 fps | darner starting") < 0.0f, "only a rate after lowercase darner's mark");
 }

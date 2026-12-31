@@ -12,6 +12,7 @@
 
 #include "core/IGame.h"
 #include "gta6/MenuImages.h"
+#include "pengvin/Letters.h"
 #include "pengvin_mod.h"
 
 namespace vicex::pengvin {
@@ -19,6 +20,12 @@ namespace vicex::pengvin {
 class Screen {
 public:
     explicit Screen(const std::filesystem::path& images);
+
+    void LoadFonts();                        // once the languages are known
+    bool FontsLoading() const { return letters_.Loading(); }
+    // The language to show for the one the player has: itself, or English when
+    // its letters can't be drawn; `why` then says it, once, for the log.
+    int MenuLanguage(int wanted, std::string& why);
 
     void Begin(const pengvin_overlay_t* surface);  // PengVIn's overlay callback starts
     void Clear() { commands_.clear(); }            // a new menu frame
@@ -44,12 +51,14 @@ private:
         float size = 0.0f;       // a line's pixels, a text's scale
         std::uint32_t image = 0; // which file or light
         std::string text;
+        float pixels = 0.0f;     // a text in the player's own fonts: its height
     };
 
     float Pixels(float scale) const { return scale * 0.0675f * height_; }
     float HostScale(float pixels);
     float Width(const std::string& text, float hostScale);
     void MakeLights();
+    bool Own(const std::string& text);  // written with the player's own fonts
 
     const pengvin_overlay_t* surface_ = nullptr;
     float width_ = 0.0f, height_ = 0.0f;
@@ -59,6 +68,9 @@ private:
     std::array<int, 2> headers_{-1, -1};
     std::array<std::uint32_t, gta6::kIconCount> lights_{};    // PengVIn's canvases
     bool lightsMade_ = false;
+    Letters letters_;
+    int wanted_ = -1, shown_ = 0;                             // languages: the player's, and the one drawn
+    bool own_ = false;                                        // all of it in the player's own fonts
     std::unordered_map<int, float> scales_;                   // by a text's pixels, times ten
     std::unordered_map<std::string, float> widths_;
 };

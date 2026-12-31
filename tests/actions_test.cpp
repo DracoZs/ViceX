@@ -21,12 +21,17 @@
 #include "gta6/Challenges.h"
 #include "gta6/SavedLists.h"
 #include "gta6/SceneFile.h"
+#include "gta6/ShotClock.h"
 #include "gta6/GameActions.h"
 #include "gta6/HostJump.h"
 #include "gta6/ImportSlots.h"
+#include "gta6/JumpFlight.h"
+#include "gta6/JumpLanding.h"
+#include "gta6/WalletItem.h"
 #include "gta6/PicturePack.h"
 #include "gta6/ScriptStub.h"
 #include "gta6/TrackerWork.h"
+#include "gta6/Angles.h"
 #include "gta6/Upright.h"
 
 namespace {
@@ -251,20 +256,49 @@ void CrimeStats() {
     Check(!GameActions::IsCrimeStat(Joaat("MissionProgress"), Joaat("Chapter")), "a stat about something else");
 }
 
+// Read in the game on 2026-12-31: a pistol drawn, then two shots.
+void Shots() {
+    vicex::gta6::ShotClock clock;
+    constexpr std::uintptr_t kFists = 0x2637536d0, kPistol = 0x26375d720;
+    Check(!clock.Fired(kFists, 0) && !clock.Fired(kFists, 0), "nothing fired with bare hands");
+    Check(!clock.Fired(kPistol, 0), "drawing a weapon isn't a shot");
+    Check(clock.Fired(kPistol, 0x993f), "the first shot counts");
+    Check(!clock.Fired(kPistol, 0x993f), "and only once");
+    Check(clock.Fired(kPistol, 0x9c82), "the second shot counts");
+    Check(!clock.Fired(kFists, 0) && !clock.Fired(kPistol, 0x9c82), "drawing one fired before isn't a shot");
+    clock.Forget();
+    Check(!clock.Fired(kPistol, 0xa000), "nor is the first reading after losing sight of it");
+}
+
 void Aim() {
-    using vicex::gta6::CameraDirection;
+    namespace angle = vicex::gta6::angle;
     using vicex::gta6::PointOnRay;
     float dir[3];
-    CameraDirection(0.0f, 0.0f, dir);
+    angle::Direction(0.0f, 0.0f, dir);
     Check(std::fabs(dir[0]) < 1e-5f && std::fabs(dir[1] - 1.0f) < 1e-5f && std::fabs(dir[2]) < 1e-5f,
           "heading 0 looks along +y");
-    CameraDirection(0.0f, 90.0f, dir);
-    Check(std::fabs(dir[0] + 1.0f) < 1e-5f && std::fabs(dir[1]) < 1e-5f, "heading 90 looks along -x");
-    CameraDirection(90.0f, 0.0f, dir);
-    Check(std::fabs(dir[2] - 1.0f) < 1e-5f, "pitch 90 looks straight up");
+    angle::Direction(0.0f, angle::kHalfTurn / 2.0f, dir);
+    Check(std::fabs(dir[0] + 1.0f) < 1e-5f && std::fabs(dir[1]) < 1e-5f, "a quarter turn looks along -x");
+    angle::Direction(angle::kHalfTurn / 2.0f, 0.0f, dir);
+    Check(std::fabs(dir[2] - 1.0f) < 1e-5f, "a quarter turn up looks straight up");
+    // Read in the game on 2026-12-31: with the camera at 2.804 the player,
+    // walking towards it, went from (-1701.76, -1751.32) to (-1700.27, -1747.08).
+    float at[3] = {-1701.76f, -1751.32f, 6.74f};
+    angle::Move(at, 0.0f, 2.804f, -1.0f, 0.0f, 0.0f, 4.494f);
+    Check(std::fabs(at[0] + 1700.27f) < 0.05f && std::fabs(at[1] + 1747.08f) < 0.05f && std::fabs(at[2] - 6.74f) < 1e-4f,
+          "Fly mode's back goes where the player walked in the game");
+    float side[3] = {};
+    angle::Move(side, -0.5f, angle::kHalfTurn, 0.0f, 1.0f, 0.0f, 2.0f);
+    Check(std::fabs(side[0] + 2.0f) < 1e-5f && std::fabs(side[1]) < 1e-5f && side[2] == 0.0f, "looking south, right is west, and level");
+    float rise[3] = {};
+    angle::Move(rise, NAN, 1.0f, 1.0f, 0.0f, 1.0f, 3.0f);
+    Check(std::fabs(rise[1] - 3.0f) < 1e-5f && std::fabs(rise[2] - 3.0f) < 1e-5f, "a camera the game can't tell: north");
+    Check(std::fabs(angle::Heading(-1.0f) - 5.28319f) < 1e-4f && std::fabs(angle::Heading(7.0f) - 0.71681f) < 1e-4f && angle::Heading(NAN) == 0.0f,
+          "a heading wraps as the game does it");
+    Check(std::fabs(angle::ToDegrees(angle::kHalfTurn) - 180.0f) < 1e-4f && std::fabs(angle::ToRadians(90.0f) - 1.5708f) < 1e-4f, "degrees for people");
 
     const float from[3] = {10.0f, 20.0f, 30.0f};
-    CameraDirection(0.0f, 0.0f, dir);
+    angle::Direction(0.0f, 0.0f, dir);
     float out[3] = {};
     // Packed: x, y, z one after the other.
     const float packed[8] = {10.0f, 70.0f, 30.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
@@ -926,14 +960,17 @@ void Scenes() {
     using namespace vicex::gta6;
     Scene scene;
     scene.at[0] = -123.4f, scene.at[1] = 567.8f, scene.at[2] = 12.3f;
-    scene.objects.push_back({0x0F020235CF8C75C3ull, {-120.125f, 560.25f, 12.5f}, 90.0f, true});
-    scene.objects.push_back({0x12ull, {1.0f, -2.0f, 3.0f}, -45.5f, false});
+    scene.objects.push_back({0x0F020235CF8C75C3ull, {-120.125f, 560.25f, 12.5f}, 1.5708f, true});
+    scene.objects.push_back({0x12ull, {1.0f, -2.0f, 3.0f}, 5.5f, false});
     const Scene back = ReadScene(WriteScene(scene));
     Check(back.objects.size() == 2 && back.objects[0].model == 0x0F020235CF8C75C3ull && back.objects[0].still &&
           std::fabs(back.objects[0].at[0] + 120.125f) < 0.001f && back.objects[1].model == 0x12 && !back.objects[1].still &&
-          std::fabs(back.objects[1].heading + 45.5f) < 0.01f && std::fabs(back.at[1] - 567.8f) < 0.01f, "a scene reads back as it was");
+          std::fabs(back.objects[0].heading - 1.5708f) < 0.002f && std::fabs(back.objects[1].heading - 5.5f) < 0.002f && std::fabs(back.at[1] - 567.8f) < 0.01f, "a scene reads back as it was");
     const Scene bad = ReadScene("object 0 1 2 3 4\nobject 12 1 2\nobject 12 nan 2 3 4\nobject 12 1e9 2 3 4\nobject zz 1 2 3 4\nat 1 2\nhello\nobject 12 1 2 3 400\r\n");
-    Check(bad.objects.size() == 1 && std::fabs(bad.objects[0].heading - 40.0f) < 0.01f && bad.at[0] == 0.0f, "lines that aren't objects are left out");
+    Check(bad.objects.size() == 1 && std::fabs(bad.objects[0].heading - 0.698f) < 0.002f && bad.at[0] == 0.0f, "lines that aren't objects are left out");
+    const Scene old = ReadScene("at 1 2 3\nobject 12 1 2 3 3.1 still\nobject 13 1 2 3 0.4\n");
+    Check(old.objects.size() == 2 && std::fabs(old.objects[0].heading - 3.1f) < 0.001f && std::fabs(old.objects[1].heading - 0.4f) < 0.001f,
+          "a scene from before 2.2.2 keeps its turns");
     std::string many;
     for (int i = 0; i < 500; ++i) many += "object 12 1 2 3 4\n";
     Check(ReadScene(many).objects.size() == kMostSceneObjects && ReadScene("").objects.empty(), "a scene has a most");
@@ -983,9 +1020,9 @@ void FlipUpright() {
     LeaningCar side;
     side.upright = 0.02f;
     side.noseX = -1.0f, side.noseY = 0.0f;
-    side.heading = 270.0f;
+    side.heading = 4.712f;
     Check(flip(side) == Result::Turned && side.order == whole && side.upright == 1.0f, "on its side: turned level, lifted, stopped and set down");
-    Check(std::fabs(side.heading - 90.0f) < 0.01f, "it keeps the way its nose pointed");
+    Check(std::fabs(side.heading - 1.5708f) < 0.001f, "it keeps the way its nose pointed");
     LeaningCar roof;
     roof.upright = -1.0f;
     roof.inAir = true;  // no wheel touches the ground
@@ -1000,8 +1037,8 @@ void FlipUpright() {
     LeaningCar fine;
     Check(flip(fine) == Result::OnWheels && fine.order == std::vector<std::uint64_t>{native::kSetVehicleOnGroundProperly}, "on its wheels: only set down, as before");
     LeaningCar nose;
-    nose.upright = 0.0f, nose.noseX = 0.05f, nose.noseY = 0.05f, nose.heading = 120.0f;
-    Check(flip(nose) == Result::Turned && nose.heading == 120.0f, "standing on its nose: the game's heading");
+    nose.upright = 0.0f, nose.noseX = 0.05f, nose.noseY = 0.05f, nose.heading = 2.1f;
+    Check(flip(nose) == Result::Turned && nose.heading == 2.1f, "standing on its nose: the game's heading");
     LeaningCar old;
     old.upright = -1.0f;
     old.missing = {up::kSetEntityRotation};
@@ -1072,6 +1109,209 @@ struct DrivenCar {
         }
     }
 };
+
+// Someone falling, behind the commands a super jump's landing uses.
+struct Faller {
+    bool air = true, swimming = false, climbing = false, limp = true, blocked = false;
+    int dropped = 0;
+    std::uint64_t who = 0;
+    bool operator()(std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+        namespace native = vicex::gta6::native;
+        namespace nat = vicex::gta6::nat;
+        const std::uint64_t* a = args.begin();
+        who = a[0];
+        out[0] = 0;
+        if (hash == native::kIsEntityInAir) out[0] = air;
+        else if (hash == native::kIsPedSwimming) out[0] = swimming;
+        else if (hash == native::kIsPedClimbing) out[0] = climbing;
+        else if (hash == nat::kSetPedCanRagdoll) limp = a[2] != 0;
+        else if (hash == nat::kSetRagdollBlockingFlags) blocked = true;
+        else if (hash == nat::kClearRagdollBlockingFlags) blocked = false;
+        else if (hash == native::kClearPedTasksImmediately) ++dropped;
+        else if (hash == native::kSetEntityVelocity) Check(a[2] == 0 && a[3] == 0, "Super jump's landing: stopped");
+        else Check(false, "Super jump's landing: a command it shouldn't use");
+        return true;
+    }
+};
+
+void LandingOnFeet() {
+    vicex::gta6::JumpLanding landing;
+    // A jump of 12 m at 130 updates a second, coming down at 30 m/s2.
+    const auto jump = [&](Faller& p, float down) {
+        std::uint64_t now = 1000;
+        landing.Start(7, 8, 30.0f, now, p);
+        Check(landing.On() && !p.limp && p.blocked, "Super jump: can't go limp from the take-off");
+        int stood = 0;
+        float z = 30.0f, speed = 27.0f;
+        for (int i = 0; i < 2000 && landing.On(); ++i, now += 8) {
+            z += speed * 0.008f;
+            speed -= 30.0f * 0.008f;
+            p.air = z > down || speed > 0.0f;
+            if (!p.air) z = down, speed = 0.0f;
+            if (landing.Step(z, now, p)) ++stood;
+            if (landing.On()) Check(!p.limp && p.blocked, "Super jump: nor in the air, nor just landed");
+        }
+        Check(!landing.On() && p.limp && !p.blocked, "Super jump: over a second after the landing, and the game's own way again");
+        return stood;
+    };
+    Faller flat;
+    Check(jump(flat, 30.0f) == 1 && flat.dropped == 1 && landing.Fell() > 11.0f, "Super jump: stood up once at the landing");
+    Faller roof;
+    Check(jump(roof, 39.5f) == 0 && roof.dropped == 0, "Super jump: onto a roof just under the top, left to the game");
+
+    // In the air for the game, but not moving: on a ledge.
+    Faller ledge;
+    landing.Start(7, 8, 40.0f, 1000, ledge);
+    landing.Step(40.0f, 1200, ledge);
+    Check(!landing.Step(30.0f, 1400, ledge) && !landing.Step(30.0f, 1600, ledge) && landing.Step(30.0f, 1700, ledge),
+          "Super jump: stuck on a ledge, stood up a quarter of a second later");
+    // Off that ledge: a second fall, a second landing.
+    Check(!landing.Step(28.0f, 1800, ledge) && landing.On(), "Super jump: off the ledge");
+    ledge.air = false;
+    Check(landing.Step(20.0f, 2100, ledge) && ledge.dropped == 2, "Super jump: and stood up again");
+
+    // A game slow to say it's in the air: not taken for a landing.
+    Faller late;
+    late.air = false;
+    landing.Start(7, 8, 30.0f, 1000, late);
+    landing.Step(30.5f, 1200, late);
+    late.air = true;
+    landing.Step(40.0f, 1700, late);
+    landing.Step(45.0f, 2700, late);
+    Check(landing.On() && !late.limp, "Super jump: still held at the top of a long one");
+    late.air = false;
+    Check(landing.Step(30.0f, 4000, late) && late.dropped == 1, "Super jump: and stood up at the end of it");
+    landing.End(late);
+
+    Faller water;
+    landing.Start(7, 8, 40.0f, 1000, water);
+    water.swimming = true;
+    Check(!landing.Step(20.0f, 2000, water) && !landing.On() && water.limp && water.dropped == 0, "Super jump: into the water, left alone");
+
+    Faller wall;
+    landing.Start(7, 8, 40.0f, 1000, wall);
+    wall.climbing = true, wall.air = false;
+    Check(!landing.Step(30.0f, 2000, wall) && landing.On() && wall.dropped == 0, "Super jump: climbing isn't a landing");
+    // Someone else jumps: the one before gets their own way back.
+    std::uint64_t given = 0;
+    landing.Start(9, 8, 40.0f, 2100, [&](std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+        if (hash == vicex::gta6::nat::kSetPedCanRagdoll && args.begin()[2] == 1) given = args.begin()[0];
+        return wall(hash, args, out);
+    });
+    Check(given == 7 && landing.Is(9, 8), "Super jump: the other character's is let go");
+    landing.End(wall);
+}
+
+// How high a super jump gets where the game sets the speed again at every
+// update, as measured (JumpFlight.h): the push, less `gravity` for each second
+// in the air. Somebody the push doesn't reach (`strength` 0) isn't lifted.
+float Climb(float asked, float fps, float gravity, float strength = 1.0f, float ceiling = 1000.0f) {
+    vicex::gta6::JumpFlight flight;
+    flight.Start(0.0f, asked, 0.0f, 0.0f);
+    float z = 0.5f, time = 0.0f, top = 0.0f;
+    for (int i = 0; i < static_cast<int>(fps * 20.0f); ++i) {
+        const float dt = (1.0f + ((i % 3) - 1) * 0.2f) / fps;  // never quite the same
+        const auto push = flight.Step(dt, 1.0f, 2.0f, z);
+        Check(push.z >= 0.0f && push.z <= vicex::gta6::JumpFlight::kMost && push.x == 0.0f && push.y == 0.0f, "Jump height: pushed up only");
+        time += dt;
+        z = std::clamp(z + (push.z * strength - 1.0f - gravity * time) * dt, 0.0f, ceiling);
+        top = std::max(top, z);
+        if (!flight.On()) return top;
+    }
+    Check(false, "Jump height: it ends");
+    return top;
+}
+
+void JumpHeights() {
+    for (const float asked : {5.0f, 11.5f, 20.0f, 35.0f, 50.0f}) {
+        for (const float fps : {30.0f, 60.0f, 130.0f, 240.0f}) {
+            for (const float gravity : {9.81f, 12.0f}) {
+                const float got = Climb(asked, fps, gravity);
+                Check(got > asked - 1.0f && got < asked + 1.0f, "Jump height: reached at any frame rate");
+                const float weak = Climb(asked, fps, gravity, 0.8f);
+                Check(weak > asked - 1.0f && weak < asked + 1.0f, "Jump height: and where a push gives less");
+            }
+        }
+    }
+    Check(Climb(50.0f, 130.0f, 9.81f, 1.0f, 6.0f) == 6.0f, "Jump height: a ceiling ends it");
+    Check(Climb(50.0f, 130.0f, 9.81f, 0.0f) < 1.0f, "Jump height: so does a push that does nothing");
+
+    // Along the ground: the run is kept, and a wall lets go of it.
+    vicex::gta6::JumpFlight run;
+    run.Start(0.0f, 20.0f, 6.0f, 0.0f);
+    float x = 0.0f, z = 0.5f, fast = 0.0f;
+    vicex::gta6::JumpFlight::Push push;
+    for (int i = 0; i < 100; ++i) {
+        push = run.Step(0.01f, x, 0.0f, z);
+        fast = push.x + 1.5f;  // the game's own speed ahead, and the push
+        x += fast * 0.01f, z += 0.1f;
+    }
+    Check(run.On() && std::fabs(fast - 6.0f) < 0.1f && push.y == 0.0f, "Jump height: the run's speed is kept");
+    for (int i = 0; i < 40; ++i) push = run.Step(0.01f, x, 0.0f, z += 0.05f);
+    Check(run.On() && push.x == 0.0f && push.z > 0.0f, "Jump height: against a wall, up only");
+}
+
+template <typename T>
+void Store(std::uint8_t* at, T value) {
+    std::memcpy(at, &value, sizeof(value));
+}
+
+// Set cash: which item is the wallet's, and when to pay, wait or take away.
+void SettingCash() {
+    namespace w = vicex::gta6::wallet;
+    struct Table {
+        alignas(8) std::uint8_t inventory[0x20] = {}, inner[0x80] = {}, groups[2 * w::kGroup] = {}, metas[2][0x10] = {}, items[5][0x48] = {};
+        void Item(int i, int where, int meta, std::uint32_t slot, std::int64_t balance) {
+            Store(items[i] + 0x18, balance);
+            Store(items[i] + 0x38, reinterpret_cast<std::uintptr_t>(metas[meta]));
+            Store(items[i] + 0x40, slot);
+            std::uint8_t* group = groups + (where / 16) * w::kGroup;
+            group[where % 16] = 0x11;
+            Store(group + 0x10 + (where % 16) * 0x18 + 0x10, reinterpret_cast<std::uintptr_t>(items[i]));
+        }
+    } t;
+    std::memset(t.groups, 0x80, 16);
+    std::memset(t.groups + w::kGroup, 0x80, 16);
+    Store(t.inventory + 0x10, reinterpret_cast<std::uintptr_t>(t.inner));
+    Store(t.inner + 0x60, std::uint32_t{2});
+    Store(t.inner + 0x68, reinterpret_cast<std::uintptr_t>(t.groups));
+    Store(t.metas[0] + 8, w::kCurrency);
+    Store(t.metas[1] + 8, std::uint32_t{0x1234});
+    const auto read = [](std::uintptr_t at, void* out, std::size_t size) {
+        std::memcpy(out, reinterpret_cast<const void*>(at), size);
+        return true;
+    };
+    const auto inventory = reinterpret_cast<std::uintptr_t>(t.inventory);
+    const auto find = [&](std::int64_t held) { return w::FindCash(read, inventory, held); };
+    t.Item(0, 1, 0, w::kBankSlot, 5000);
+    t.Item(1, 2, 0, w::kSafeSlot, 5000);
+    t.Item(2, 5, 1, 0x77, 5000);  // not money
+    Check(find(5000) == 0, "Set cash: never the bank, the safe or another item");
+    t.Item(3, 20, 0, 0x96F2DE61, 5000);
+    Check(find(5000) == reinterpret_cast<std::uintptr_t>(t.items[3]), "Set cash: the wallet's item");
+    Check(find(4999) == 0 && find(0) == 0, "Set cash: only when it holds what the game says");
+    t.Item(4, 21, 0, 0x99, 5000);
+    Check(find(5000) == 0, "Set cash: two that could be it, neither");
+    Check(w::FindCash([](std::uintptr_t, void*, std::size_t) { return false; }, inventory, 5000) == 0, "Set cash: unreadable, none");
+
+    using S = w::SetStep;
+    w::Payment none, paid{5000, 4000};
+    Check(w::NextSetStep(5000, 8000, 0, 0, none, 1000) == S::Pay, "Set cash: up, paid");
+    Check(w::NextSetStep(5000, 8000, 1, 0, paid, 1100) == S::Wait, "Set cash: asked again before it's booked, not paid twice");
+    Check(w::NextSetStep(8000, 8000, 1, 0, paid, 1200) == S::Done, "Set cash: booked, done");
+    Check(w::NextSetStep(8000, 3000, 0, 0, paid, 1200) == S::Lower, "Set cash: down");
+    Check(w::NextSetStep(5000, 8000, 1, 0, paid, 4000) == S::Pay, "Set cash: never booked, once more");
+    Check(w::NextSetStep(5000, 8000, 2, 0, paid, 4000) == S::Refused, "Set cash: and then it says so");
+    Check(w::NextSetStep(-1, 8000, 0, 0, none, 1000) == S::Unread, "Set cash: no balance, nothing done");
+    // Down: a dollar short, then the game's own dollar, so it redraws the figure.
+    Check(w::LowerTo(500) == 499 && w::LowerTo(2) == 1 && w::LowerTo(1) == 1, "Set cash: a dollar short, never empty");
+    Check(w::NextSetStep(499, 500, 0, 1, none, 1000) == S::Pay, "Set cash: down, the last dollar is the game's");
+    Check(w::NextSetStep(499, 500, 1, 1, w::Payment{499, 4000}, 1100) == S::Wait, "Set cash: down, and waits for it");
+    Check(w::NextSetStep(500, 500, 1, 1, w::Payment{499, 4000}, 1200) == S::Done, "Set cash: down, done");
+    Check(w::NextSetStep(1, 1, 0, 1, none, 1000) == S::Done, "Set cash: down to a dollar, done with no payment");
+    Check(w::NextSetStep(900, 500, 1, 1, none, 5000) == S::Lower && w::NextSetStep(900, 500, 1, 2, none, 5000) == S::Refused,
+          "Set cash: down, money that comes in meanwhile, and no loop");
+}
 
 void Autopilot() {
     namespace ad = vicex::gta6::autodrive;
@@ -1319,6 +1559,7 @@ int main() {
     CrimeStats();
     StatMapWalk();
     Aim();
+    Shots();
     WardrobeKinds();
     ItemKinds();
     SavedLists();
@@ -1329,6 +1570,9 @@ int main() {
     Jumps();
     Cruise();
     FlipUpright();
+    LandingOnFeet();
+    JumpHeights();
+    SettingCash();
     Trackers();
     Pictures();
     Autopilot();

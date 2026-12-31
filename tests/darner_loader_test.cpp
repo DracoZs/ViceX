@@ -122,10 +122,34 @@ int WithOfflineClient(const std::wstring& vicex, const std::wstring& core, bool 
     return 0;
 }
 
+// A game vodka-continued starts with Play online: FasterMP comes after ViceX, once the title is there.
+int InPlayOnline(const std::wstring& vicex, const std::wstring& core) {
+    const std::wstring mods = TempFolder(), folder = mods + L"\\vicex";
+    CreateDirectoryW(mods.c_str(), nullptr);
+    CreateDirectoryW(folder.c_str(), nullptr);
+    CopyFileW(vicex.c_str(), (mods + L"\\vicex.dll").c_str(), FALSE);
+    CopyFileW(core.c_str(), (folder + L"\\vicex_core.dll").c_str(), FALSE);
+    wchar_t value[4] = {};
+    const bool online = GetEnvironmentVariableW(L"VODKA_PLAY_ONLINE", value, 4) == 1 && value[0] == L'1';
+    Check(LoadLibraryW((mods + L"\\vicex.dll").c_str()) != nullptr, "in vodka-continued, vicex.dll loads");
+    const std::wstring calls = folder + L"\\calls.txt";
+    if (online) {
+        Sleep(1500);
+        Check(GetFileAttributesW(calls.c_str()) == INVALID_FILE_ATTRIBUTES, "in a game started with Play online the core is never started");
+        Check(ReadText(folder + L"\\vicex.log").find("started this game with Play online (FasterMP)") != std::string::npos, "and vicex.log says why");
+    } else {
+        Check(WaitForCalls(calls, 1, 5000).size() == 1, "in one started with Play it is");
+    }
+    std::fflush(stdout);
+    TerminateProcess(GetCurrentProcess(), g_failures == 0 ? 0 : 1);
+    return 0;
+}
+
 // A story game where a co-op session starts later: darner writes it to this process's log, or a thread of the session's
 // appears (`thread`: Menyoo's, or one of Mandy's).
-// `native`: as Darner Native does, the log has another process's number and DARNER_LOG_FILE names it.
-int WithSession(const std::wstring& vicex, const std::wstring& core, const wchar_t* threadName, bool native = false) {
+// `native`: as Darner Native does, the log has another process's number and DARNER_LOG_FILE names it. `suspect`: as
+// Suspect Native does, which is that program with its library and its switches under names of its own.
+int WithSession(const std::wstring& vicex, const std::wstring& core, const wchar_t* threadName, bool native = false, bool suspect = false) {
     const bool byLog = threadName == nullptr;
     const std::wstring home = TempFolder(), mods = home + L"\\mods", folder = mods + L"\\vicex", logs = home + L"\\logs";
     for (const auto& each : {home, mods, folder, logs}) CreateDirectoryW(each.c_str(), nullptr);
@@ -136,7 +160,13 @@ int WithSession(const std::wstring& vicex, const std::wstring& core, const wchar
     std::ofstream(logs + L"\\darner-play-20260101-000000-1" + id + L".log") << "INFO online: Menyoo DX12's multiplayer attached\n";
     const std::wstring own = logs + L"\\darner-play-20260101-000000-" + (native ? L"2" : L"") + id + L".log";
     std::ofstream log(own, std::ios::binary);
-    if (native) SetEnvironmentVariableW(L"DARNER_LOG_FILE", own.c_str());
+    if (native) SetEnvironmentVariableW(suspect ? L"SUSPECT_NATIVE_LOG_FILE" : L"DARNER_LOG_FILE", own.c_str());
+    if (suspect) {
+        // Any library will do: the loader only looks for its name.
+        const std::wstring library = home + L"\\suspect_native.dll";
+        CopyFileW(core.c_str(), library.c_str(), FALSE);
+        Check(LoadLibraryExW(library.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES) != nullptr, "suspect_native.dll's stand-in loads");
+    }
     log << std::string(200000, 'x') << "\nINFO online: a story game\n" << std::flush;
     Check(LoadLibraryW((mods + L"\\vicex.dll").c_str()) != nullptr, "in darner, vicex.dll loads");
     const std::wstring calls = folder + L"\\calls.txt";
@@ -194,11 +224,13 @@ int wmain(int argc, wchar_t** argv) {
     if (argc > 3 && std::wstring(argv[3]) == L"--vimp") return InVimp(argv[1], argv[2]);
     if (argc > 3 && std::wstring(argv[3]) == L"--vimp-offline") return WithOfflineClient(argv[1], argv[2], false);
     if (argc > 3 && std::wstring(argv[3]) == L"--vimp-joined") return WithOfflineClient(argv[1], argv[2], true);
+    if (argc > 3 && std::wstring(argv[3]) == L"--play-online") return InPlayOnline(argv[1], argv[2]);
     if (argc > 3 && std::wstring(argv[3]) == L"--session-log") return WithSession(argv[1], argv[2], nullptr);
     if (argc > 3 && std::wstring(argv[3]) == L"--session-thread") return WithSession(argv[1], argv[2], L"menyoo-coop-keepalive");
     if (argc > 3 && std::wstring(argv[3]) == L"--session-mandy") return WithSession(argv[1], argv[2], L"leonida-online-hud");
     if (argc > 3 && std::wstring(argv[3]) == L"--session-mandy-joining") return WithSession(argv[1], argv[2], L"leonida-online");
     if (argc > 3 && std::wstring(argv[3]) == L"--session-native") return WithSession(argv[1], argv[2], nullptr, true);
+    if (argc > 3 && std::wstring(argv[3]) == L"--session-suspect") return WithSession(argv[1], argv[2], nullptr, true, true);
     const std::wstring mods = TempFolder();
     const std::wstring folder = mods + L"\\vicex";
     CreateDirectoryW(mods.c_str(), nullptr);
@@ -275,6 +307,7 @@ int wmain(int argc, wchar_t** argv) {
 
     Check(RunSelf(argv, L"--session-log"), "ViceX stops when darner's multiplayer starts");
     Check(RunSelf(argv, L"--session-native"), "and in Darner Native, whose log has another process's number");
+    Check(RunSelf(argv, L"--session-suspect"), "and in Suspect Native, which names that log in a variable of its own");
     Check(RunSelf(argv, L"--session-thread"), "ViceX stops when a Menyoo co-op session starts");
     Check(RunSelf(argv, L"--session-mandy"), "ViceX stops when Mandy's multiplayer is on");
     Check(RunSelf(argv, L"--session-mandy-joining"), "and as soon as it connects");
@@ -284,6 +317,12 @@ int wmain(int argc, wchar_t** argv) {
     SetEnvironmentVariableW(L"VIMP_SERVER", L"127.0.0.1:7788");
     Check(RunSelf(argv, L"--vimp-joined"), "ViceX stays idle when that client joined a server");
     Check(RunSelf(argv, L"--vimp"), "ViceX stays idle in a game VI:MP started");
+
+    SetEnvironmentVariableW(L"VIMP_SERVER", nullptr);
+    SetEnvironmentVariableW(L"VODKA_PLAY_ONLINE", L"0");
+    Check(RunSelf(argv, L"--play-online"), "ViceX runs in a game vodka-continued starts with Play");
+    SetEnvironmentVariableW(L"VODKA_PLAY_ONLINE", L"1");
+    Check(RunSelf(argv, L"--play-online"), "ViceX stays idle in one it starts with Play online");
 
     // Like darner, never unload the loader: its thread keeps watching until the process ends.
     std::printf("%s\n", g_failures == 0 ? "darner loader: all checks passed" : "darner loader: FAILED");

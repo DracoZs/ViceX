@@ -82,6 +82,10 @@ public:
     void Line(float x0, float y0, float x1, float y1, float thickness, brand::Rgba color);
     // A rectangle's outline (or, round, the ellipse in it), `thickness` pixels wide.
     void Frame(float x, float y, float width, float height, float thickness, brand::Rgba color, bool round = false);
+    // The game behind this frame's drawing, darker by `amount` (0 to 1). It's a
+    // plain black window of its own under ViceX's, blended by Windows: a fade
+    // changes one number, and no pixel of the screen is drawn or copied here.
+    void Dim(float amount) { dim_ = amount < 0.0f ? 0.0f : amount > 1.0f ? 1.0f : amount; }
     // Shows what was drawn since Begin, or hides the window when nothing was.
     void Present(bool visible);
     // At most this many new frames a second, 0 for no limit. The last one is always shown.
@@ -158,6 +162,8 @@ private:
 
     void CreateWindowIfNeeded();
     void Hide();
+    void HideDrawing();
+    void ShowDim(float amount);
     void StayAbove();
     bool EnsureSurface(int width, int height);
     void DrawSurface(int left, int top, int width, int height);  // the frame's commands, onto the surface
@@ -184,6 +190,10 @@ private:
     void Render(Gdiplus::Graphics& graphics, const Command& command);
 
     HWND window_ = nullptr;
+    HWND dimWindow_ = nullptr;  // made the first time something asks for it
+    float dim_ = 0.0f;          // this frame's
+    int dimShown_ = 0;          // on screen now, 0 to 255
+    RECT dimPlace_{};
     HWND game_ = nullptr;
     DWORD lastSearchMs_ = 0;
     RECT client_{};       // the game's client area, in screen pixels

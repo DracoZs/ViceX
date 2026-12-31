@@ -8,7 +8,7 @@
 //
 // The scratch folder gets an "installer-it" folder, which is emptied first; nothing else in it is touched.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -166,6 +166,46 @@ check("Tequila by its exe: the same folder", r.code === 0 && core(join(teq, "run
 r = run(v2, `"${join(teq, "runner", "mods")}" /y /nopause`);
 check("Tequila by its mods folder, as update.bat names it", r.code === 0 && core(join(teq, "runner", "mods")) === "core 2.0.0", r.out);
 
+// Tequila from 0.8 on: tequila.exe in its own folder, its native renderer's game in native\\.
+r = run(v2, `"${join(teq, "runner", "mods")}" /remove /y /nopause`);
+check("Tequila: taken out of the older folder", r.code === 0 && !installs().includes("tequila|"), r.out);
+rmSync(teq, { recursive: true, force: true });
+put(join(teq, "tequila.exe"));
+put(join(teq, "tequila-launcher.exe"));
+put(join(teq, "native", "tequila.exe"));
+r = run(v1, "tequila /y /nopause");
+check("Tequila 0.8 found by itself: mods beside tequila.exe", r.code === 0 && core(join(teq, "mods")) === "core 1.0.0", r.out);
+for (const [what, path] of [["its folder", teq], ["tequila.exe", join(teq, "tequila.exe")], ["its launcher", join(teq, "tequila-launcher.exe")],
+  ["the native game", join(teq, "native", "tequila.exe")], ["its native folder", join(teq, "native")], ["its mods folder", join(teq, "mods")]]) {
+  const [from, now] = core(join(teq, "mods")) === "core 1.0.0" ? [v2, "core 2.0.0"] : [v1, "core 1.0.0"];
+  r = run(from, `"${path}" /y /nopause`);
+  check(`Tequila 0.8 by ${what}: the same mods folder`, r.code === 0 && core(join(teq, "mods")) === now && !existsSync(join(teq, "native", "mods")), r.out);
+}
+r = run(v2, "/list");
+check("Tequila 0.8 is listed once", r.out.split(/\r?\n/).filter((l) => l.startsWith("tequila|") && l.includes(teq)).length === 1, r.out);
+
+// MERLIN, neon-agi's Tequila until 2026-12-29: runner\\bin\\merlin.exe, and mods beside bin.
+r = run(v2, `"${join(teq, "mods")}" /remove /y /nopause`);
+rmSync(teq, { recursive: true, force: true });
+const merlin = join(games, "MERLIN");
+put(join(merlin, "launch.exe"));
+put(join(merlin, "runner", "bin", "merlin.exe"));
+const merlinMods = join(merlin, "runner", "mods");
+for (const [what, path] of [["its folder", merlin], ["its runner folder", join(merlin, "runner")], ["merlin.exe", join(merlin, "runner", "bin", "merlin.exe")],
+  ["launch.exe", join(merlin, "launch.exe")], ["its mods folder", merlinMods]]) {
+  const [from, now] = core(merlinMods) === "core 1.0.0" ? [v2, "core 2.0.0"] : [v1, "core 1.0.0"];
+  r = run(from, `"${path}" /y /nopause`);
+  check(`MERLIN by ${what}: mods beside bin`, r.code === 0 && core(merlinMods) === now && !existsSync(join(merlin, "mods")) && !existsSync(join(merlin, "runner", "bin", "mods")), r.out);
+}
+r = run(v2, `"${merlinMods}" /remove /y /nopause`);
+check("MERLIN: taken out", r.code === 0 && !existsSync(join(merlinMods, "vicex.dll")), r.out);
+r = run(v2, "tequila /y /nopause");
+check("MERLIN found by itself under Tequila's number", r.code === 0 && core(merlinMods) === "core 2.0.0", r.out);
+r = run(v2, `"${merlinMods}" /remove /y /nopause`);
+rmSync(merlin, { recursive: true, force: true });
+put(join(teq, "tequila.exe"));  // and Tequila again, for the list at the end
+run(v2, "tequila /y /nopause");
+
 const portable = join(work, "lucia-portable");
 put(join(portable, "bin", "DarlingLucia.exe"));
 r = run(v2, `"${join(portable, "bin")}" /y /nopause`);
@@ -244,11 +284,42 @@ const suspectHome = join(local, "VIctorySuspect");
 const suspectExe = join(suspectHome, "versions", "v2.4.0", "victory-suspect.exe");
 put(suspectExe);
 r = run(v2, "suspect /y /nopause");
-check("VIctory Suspect: into its launcher's mods folder", r.code === 0 && core(join(suspectHome, "mods")) === "core 2.0.0" && r.out.includes("into VIctory Suspect:"), r.out);
+check("Suspect up to 2.4: into its launcher's mods folder", r.code === 0 && core(join(suspectHome, "mods")) === "core 2.0.0" && r.out.includes("into Suspect:"), r.out);
 r = run(v1, `"${suspectExe}" /y /nopause`);
-check("VIctory Suspect by an engine version's exe: the same folder", r.code === 0 && core(join(suspectHome, "mods")) === "core 1.0.0" && !existsSync(join(dirname(suspectExe), "mods")), r.out);
+check("Suspect by an engine version's exe: the same folder", r.code === 0 && core(join(suspectHome, "mods")) === "core 1.0.0" && !existsSync(join(dirname(suspectExe), "mods")), r.out);
 r = run(v2, `"${join(suspectHome, "mods")}" /y /nopause`);
-check("VIctory Suspect by its mods folder, as update.bat names it", r.code === 0 && core(join(suspectHome, "mods")) === "core 2.0.0", r.out);
+check("Suspect by its mods folder, as update.bat names it", r.code === 0 && core(join(suspectHome, "mods")) === "core 2.0.0", r.out);
+// 3.0: the launcher renames the folder, with what's in it, once nothing of Suspect's is open.
+const suspectNew = join(local, "Suspect");
+mkdirSync(join(suspectNew, "launcher"), { recursive: true });
+r = run(v1, "suspect /y /nopause");
+check("Suspect 3 before the rename: the folder in use, not an empty new one", r.code === 0 && core(join(suspectHome, "mods")) === "core 1.0.0" && !existsSync(join(suspectNew, "mods")), r.out);
+rmSync(suspectNew, { recursive: true, force: true });
+renameSync(suspectHome, suspectNew);
+put(join(suspectNew, "launcher", "home.lock"));
+r = run(v2, "suspect /y /nopause");
+check("Suspect 3: into its new folder, and the old one isn't made again", r.code === 0 && core(join(suspectNew, "mods")) === "core 2.0.0" && !existsSync(suspectHome), r.out);
+const suspectClassic = join(suspectNew, "versions", "v3.0.0", "suspect-classic.exe");
+const suspectNative = join(suspectNew, "native", "suspect-native.exe");
+put(suspectClassic); put(suspectNative); put(join(suspectNew, "native", "darner.exe")); put(join(suspectNew, "native", "native", "suspect-native.exe"));
+for (const [name, exe] of [["Classic", suspectClassic], ["Native", suspectNative], ["Native's game", join(suspectNew, "native", "native", "suspect-native.exe")]]) {
+  r = run(v1, `"${exe}" /y /nopause`);
+  check(`Suspect 3 by ${name}: the same folder`, r.code === 0 && r.out.includes("into Suspect:") && core(join(suspectNew, "mods")) === "core 1.0.0" && !existsSync(join(dirname(exe), "mods")), r.out);
+  r = run(v2, "suspect /y /nopause");
+}
+put(join(suspectHome, "data", "left-over.txt"));
+r = run(v1, "suspect /y /nopause");
+check("Suspect 3 with an old folder left beside: the one its launcher took", r.code === 0 && core(join(suspectNew, "mods")) === "core 1.0.0" && !existsSync(join(suspectHome, "mods")), r.out);
+rmSync(suspectHome, { recursive: true, force: true });
+const suspectPicked = join(work, "Mi Suspect");
+mkdirSync(suspectPicked, { recursive: true });
+writeFileSync(join(suspectNew, "home.txt"), "\uFEFF" + suspectPicked + "\r\n");
+r = run(v2, "suspect /y /nopause");
+check("Suspect 3 with the folder picked in its launcher", r.code === 0 && core(join(suspectPicked, "mods")) === "core 2.0.0" && core(join(suspectNew, "mods")) === "core 1.0.0", r.out);
+r = run(v2, `"${suspectPicked}" /remove /y /nopause`);
+check("and taken out of it again", r.code === 0 && !existsSync(join(suspectPicked, "mods", "vicex.dll")), r.out);
+rmSync(join(suspectNew, "home.txt"));
+r = run(v2, "suspect /y /nopause");
 
 const coroqProgram = join(work, "coroq-program");
 const coroqHome = join(local, "Coroq");
@@ -261,7 +332,7 @@ check("CoroQ by Coroq.exe: into its mods folder, and says to switch it on", r.co
 r = run(v1, `"${join(coroqProgram, "native", "coroq-engine.exe")}" /y /nopause`);
 check("CoroQ by its engine: the same folder", r.code === 0 && core(join(coroqHome, "mods")) === "core 1.0.0", r.out);
 r = run(v2, "/nopause", "8\nY\n");
-check("menu: 8 then Y installs into CoroQ", r.code === 0 && core(join(coroqHome, "mods")) === "core 2.0.0" && r.out.includes("[8] CoroQ") && r.out.includes("[7] VIctory Suspect"), r.out);
+check("menu: 8 then Y installs into CoroQ", r.code === 0 && core(join(coroqHome, "mods")) === "core 2.0.0" && r.out.includes("[8] CoroQ") && r.out.includes("[7] Suspect"), r.out);
 r = run(v2, "coroq /remove /y /nopause");
 check("CoroQ: /remove", r.code === 0 && !existsSync(join(coroqHome, "mods", "vicex.dll")), r.out);
 r = run(v2, "coroq /restore /y /nopause");
@@ -353,6 +424,16 @@ writeFileSync(join(larp, "lmb.toml"), "");
   check("a larp.exe with nothing of LarpMoreBetter's beside it isn't taken", r.code === 1 && !existsSync(join(alone, "mods")), r.out);
   rmSync(alone, { recursive: true, force: true });
 }
+// The folder vodka-continued's native renderer makes in its cache for one game, with the game as larp.exe: gone later.
+{
+  const generation = join(games, "generation-1");
+  mkdirSync(generation, { recursive: true });
+  for (const file of ["larp.exe", "hustler_game.dll"]) writeFileSync(join(generation, file), "x");
+  r = run(v1, `"${join(generation, "larp.exe")}" /y /nopause`);
+  check("vodka-continued's native game isn't taken for larp", r.code === 1 && !existsSync(join(generation, "mods")), r.out);
+  rmSync(generation, { recursive: true, force: true });
+}
+
 // A build with only a program for one kind of processor, as larp-dilih's larp-v3.exe.
 const flavour = join(games, "dilih");
 mkdirSync(join(flavour, "bin"), { recursive: true });
@@ -453,7 +534,13 @@ check("/check: 3.1.0, a beta not counted, nothing changed", r.code === 0 && r.ou
 r = run(updater, "/nopause", "N\n", "update.bat");
 check("N: nothing downloaded or changed", r.code === 0 && r.out.includes("Nothing was downloaded") && vodkaVersion() === "2.0.0", r.out);
 writeFileSync(join(vmods, "vicex", "settings.ini"), "menu.style=2\n");
+// Suspect's folder renamed since ViceX went into it: the list still says the old one.
+const noted = join(home, "installs.txt");
+writeFileSync(noted, read(noted).replaceAll(join(local, "Suspect", "mods"), join(local, "VIctorySuspect", "mods")));
+r = run(updater, "/check /nopause", "", "update.bat");
+check("Suspect renamed by its launcher is still found", r.out.includes(`Suspect has ViceX 2.0.0: can be updated   "${join(suspectNew, "mods")}"`), r.out);
 r = run(updater, "/nopause", "Y\n", "update.bat");
+check("and updated where it is now", JSON.parse(read(join(suspectNew, "mods", "vicex", "build.json"))).version === "3.1.0" && !existsSync(suspectHome), r.out);
 check("Y: every build updated to 3.1.0", r.code === 0 && vodkaVersion() === "3.1.0" && !/\|2\.0\.0/.test(installs()), r.out + installs());
 check("Y: options kept", read(join(vmods, "vicex", "settings.ini")) === "menu.style=2\n");
 r = run(updater, "/nopause", "", "update.bat");

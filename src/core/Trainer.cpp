@@ -101,7 +101,7 @@ const std::vector<std::string> kPadOpenNames{"RB + right", "LB + RB", "LS + RS",
 constexpr const char* kPadOpenSetting = "menu.pad_open";
 // Written once LS + RS took Off's place: a 2 saved before that meant Off.
 constexpr const char* kPadOpenSticksSetting = "menu.pad_open_sticks";
-constexpr const char* kHintShownSetting = "menu.open_hint_shown";
+constexpr const char* kWelcomeSeenSetting = "menu.welcome_seen";  // the version last welcomed to
 // Written once Sidebar became the default look (V2): a later Obsidian or
 // Aurora is the player's choice, not an old default. Builds of V2 in the
 // making wrote the Aurora mark when Aurora was their default.
@@ -112,7 +112,6 @@ constexpr const char* kSidebarDefaultSetting = "menu.style_sidebar";
 constexpr int kObsidianStyle = 0;  // in Menu style's choices
 constexpr int kAuroraStyle = 2;
 constexpr int kSidebarStyle = 3;
-constexpr double kHintMs = 9000;  // long enough to read once the game shows
 constexpr int kOldPadOff = 2;
 const std::vector<std::string> kFavoriteKeyNames{"Off", "Ctrl + 1-9", "Alt + 1-9"};
 constexpr const char* kFavoriteKeysSetting = "menu.favorite_keys";
@@ -122,7 +121,7 @@ constexpr std::size_t kMostFound = 60;  // what a search shows of the game's own
 // Settings that belong to the player's keyboard and gamepad, not to a profile.
 bool IsDeviceSetting(const std::string& key) {
     return key == kOpenKeySetting || key == kPadOpenSetting || key == kFavoriteKeysSetting ||
-           key == "menu.wheel_key" || key == "menu.wheel_pad" || key == "menu.prompt_key";
+           key == "menu.wheel_key" || key == "menu.wheel_pad" || key == "menu.prompt_key" || key == "menu.welcome";
 }
 
 // Favorites and recent options are saved as one line, separated by this.
@@ -421,7 +420,7 @@ void Trainer::OnAction(Action action, double nowMs) {
 
 void Trainer::Tick(double nowMs) {
     nowMs_ = nowMs;
-    lang::Set(languageIndex_);  // also after a profile or the settings load
+    lang::Set(game_.MenuLanguage(languageIndex_));  // also after a profile or the settings load
     if (shortcutsLanguage_ != languageIndex_) RefreshShortcuts();
     if (!waitingFor_.empty() && (nowMs > waitingUntilMs_ || !menu_.IsOpen())) waitingFor_.clear();
     game_.BeginFrame();
@@ -435,15 +434,10 @@ void Trainer::Tick(double nowMs) {
     if (!startNotice_.empty()) {
         Notify(startNotice_);
         startNotice_.clear();
-    } else if (hintPending_ && game_.InPlay()) {
-        // Saved at the next settings check, so it shows once.
-        hintPending_ = false;
-        const PadOpen pad = PadOpenCombo();
-        menu_.Notify(pad == PadOpen::Off ? "ViceX is ready: press " + OpenKeyName() + " to open the menu"
-                                         : "ViceX is ready: press " + OpenKeyName() + " (gamepad: " +
-                                               At(kPadOpenNames, static_cast<int>(pad)) + ") to open the menu",
-                     nowMs, kHintMs);
+        welcomePending_ = false;  // one thing at a time: the welcome waits for the next start
     }
+    game_.ReduceMotion(reduceMotion_);
+    StepWelcome();
     for (std::string notice; game_.TakeNotice(notice);) Notify(notice);
 
     menu_.chase = chaseWhenWanted_ && game_.WantedLevel() > 0;
@@ -463,6 +457,7 @@ void Trainer::Tick(double nowMs) {
     menu_.Draw(game_, nowMs);
     DrawPrompt();
     DrawWheel();
+    DrawWelcome();
     overlays_.Draw(game_, nowMs, menu_.CurrentAccent());
     SaveSettingsIfChanged(nowMs);
 }
@@ -610,7 +605,7 @@ void Trainer::StartSafe(const std::string& notice) {
 void Trainer::StartAutoTest(const std::string& orders, const std::string& earlierLog, std::function<void(const std::string&)> write) {
     StartSafe({});
     promptsOn_ = false;
-    hintPending_ = false;
+    welcomePending_ = false;
     game_.SetUnattended(true);
     autoTest_ = std::make_unique<autotest::AutoTest>(menu_, game_, autotest::ReadOrders(orders), earlierLog, std::move(write));
     menu_.heard = [this](const std::string& notice) { autoTest_->Heard(notice); };
@@ -793,8 +788,9 @@ void Trainer::LoadSettings() {
     const bool movePadOff = !s.GetBool(kPadOpenSticksSetting, false) && s.Has(kPadOpenSetting) &&
                             padOpenIndex_ == kOldPadOff;
     if (movePadOff) padOpenIndex_ = static_cast<int>(PadOpen::Off);
-    // A new ViceX: no settings saved yet (a file from before the hint has the open key in it).
-    hintPending_ = !s.GetBool(kHintShownSetting, false) && !s.Has(kOpenKeySetting);
+    welcomeSeen_ = s.GetString(kWelcomeSeenSetting, "");
+    const auto welcome = static_cast<Welcome>(welcomeIndex_);
+    welcomePending_ = welcome == Welcome::EveryStart || (welcome == Welcome::NewVersions && welcomeSeen_ != kVersion);
 
     // A profile slot exists if the file has any of its values.
     for (int slot = 0; slot < kProfileSlots; ++slot) {
@@ -823,7 +819,7 @@ Settings Trainer::CurrentSettings() const {
     s.SetString(kLanguageCodeSetting, lang::Code(languageIndex_));
     s.SetBool(kOpenKeyMovedSetting, true);
     s.SetBool(kPadOpenSticksSetting, true);
-    s.SetBool(kHintShownSetting, !hintPending_);
+    if (!welcomeSeen_.empty()) s.SetString(kWelcomeSeenSetting, welcomeSeen_);
     s.SetBool(kSidebarDefaultSetting, true);
     for (int i = 0; i < kLocationSlots; ++i) {
         const auto& location = locations_[static_cast<std::size_t>(i)];
@@ -1033,7 +1029,7 @@ const std::map<std::string, std::vector<std::string>>& PageOrders() {
         {"Tools", {"Save copies", "Rules", "Add-ons", "Pictures", "*"}},
         {"Settings",
          {"Language", "Open menu key", "Gamepad open", "Menu style", "Menu size", "Menu position", "*", "Keys", "Profiles", "Hologram",
-          "Reset to defaults", "Star ViceX on GitHub", "About ViceX"}},
+          "Reset to defaults", "Join our Discord", "Star ViceX on GitHub", "About ViceX"}},
     };
     return orders;
 }
@@ -1189,7 +1185,11 @@ void Trainer::BuildMenu() {
         menu_.AddSubmenu(tools, "Add-ons", addOns);
     };
     if (tools == settings) addExtras();
-    // Only when it's selected: nothing pops up to ask, and no browser opens over the game.
+    // Only when they're selected: no browser opens over the game.
+    menu_.AddAction(settings, "Join our Discord", [this] {
+        Notify(game_.CopyText(kDiscord) ? "The invite link is on the clipboard: open it in your browser"
+                                        : std::string("Join us at ") + kDiscord);
+    });
     menu_.AddAction(settings, "Star ViceX on GitHub", [this] {
         Notify(game_.CopyText(kRepository) ? "Thank you! The link is on the clipboard: open it and press Star"
                                            : std::string("Thank you! It's at ") + kRepository);
@@ -1754,7 +1754,7 @@ void Trainer::BuildDisplay(int page) {
 
 void Trainer::BuildSettings(int page, int hologram, int profiles) {
     menu_.AddChoice(page, "Language", lang::Names(), &languageIndex_, [this](int i) {
-        lang::Set(i);
+        lang::Set(game_.MenuLanguage(i));
         Notify("Menu language: " + lang::Names()[static_cast<std::size_t>(lang::Current())]);
     });
     menu_.AddChoice(page, "Accent colors", {"Reactive", "Fixed"}, &accentModeIndex_,
@@ -1767,6 +1767,7 @@ void Trainer::BuildSettings(int page, int hologram, int profiles) {
     menu_.AddChoice(page, "Menu style", {"Obsidian", "Hologram", "Aurora", "Sidebar"}, &menuStyleIndex_);
     menu_.AddToggle(page, "Animated logo", &animatedLogo_);
     menu_.AddToggle(page, "Reduce motion", &reduceMotion_);
+    menu_.AddChoice(page, "Welcome screen", {"Every start", "New versions", "Off"}, &welcomeIndex_);
     menu_.AddChoice(page, "Open menu key", kOpenKeys, &openKeyIndex_,
                     [this](int) { Notify("The menu now opens with " + OpenKeyName()); });
     menu_.AddChoice(page, "Gamepad open", kPadOpenNames, &padOpenIndex_, [this](int) {
@@ -1950,7 +1951,7 @@ void Trainer::AddHelp() {
         {"On now/Turn everything off", "Turns off every option that's on, all at once"},
         {"Player/Clean up", "Removes blood, dirt and water from your character"},
         {"Player/Unlimited breath", "Stay underwater as long as you like"},
-        {"Player/Fly mode", "Fly where the camera looks, through walls. Jump rises, Duck sinks, Sprint is faster"},
+        {"Player/Fly mode", "Fly where the camera looks, through walls. Space or X rises, Ctrl or B sinks, Shift or A is faster"},
         {"Player/Add cash", "Pick an amount, then Select to add it to the story wallet"},
         {"Player/Add bank money", "Pick an amount, then Select to add it to the bank account"},
 
@@ -2056,6 +2057,8 @@ void Trainer::AddHelp() {
         {"Add-ons/Copy one as text", "Select puts it on the clipboard, to paste where you share it"},
         {"Add-ons/Undo the last one", "Puts back the options the last add-on changed, as they were"},
         {"Settings/Reset to defaults", "Turns every option off. Locations, profiles and favorites stay"},
+        {"Settings/Welcome screen", "The welcome when your game starts: once for each new version, every time or never"},
+        {"Settings/Join our Discord", "Copies the invite link: help, news and new versions"},
         {"Settings/Star ViceX on GitHub", "Copies the link. A star helps others find ViceX"},
         {"Settings/About ViceX", "Shows the version you are running and the credits"},
 

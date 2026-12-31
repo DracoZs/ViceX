@@ -24,6 +24,7 @@ inline constexpr std::array<const char*, kIconCount> kIconFiles{
     "ui-sec-weapons.png", "ui-sec-world.png", "ui-sec-teleport.png", "ui-sec-partner.png",
     "ui-sec-display.png", "ui-sec-settings.png", "ui-sec-active.png",
     "ui-sec-essentials.png", "ui-sec-missions.png", "ui-sec-tools.png",
+    "ui-discord.png", "ui-github.png",
 };
 
 // How light falls off, 0 where it's brightest to 1 where it's gone: eased,

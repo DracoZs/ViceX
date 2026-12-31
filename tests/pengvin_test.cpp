@@ -29,7 +29,9 @@
 #include "gta6/GameNames.h"
 #include "gta6/NativeHashes.h"
 #include "pengvin/Game.h"
+#include "pengvin/Fonts.h"
 #include "pengvin/Input.h"
+#include "pengvin/Letters.h"
 #include "pengvin/Script.h"
 #include "pengvin_mod.h"
 
@@ -57,6 +59,14 @@ struct Call {
     std::vector<std::uint64_t> args;
 };
 
+// A canvas of PengVIn's.
+struct Sheet {
+    std::uint32_t width = 0, height = 0;
+    std::vector<std::uint8_t> rgba;
+};
+
+constexpr int kWide = 1920, kHigh = 1080;
+
 // The game behind the stand-in.
 struct World {
     bool inTick = false, missing = false;
@@ -69,17 +79,31 @@ struct World {
     int health = 150, hour = 7, minute = 45;
     std::vector<std::string> log, emitted, texts;
     std::set<std::string> images;
-    int boxes = 0, canvases = 0, canvasDraws = 0, measures = 0;
+    int boxes = 0, canvases = 0, canvasDraws = 0, measures = 0, meshes = 0, uploads = 0;
+    bool paint = false;  // draws boxes and letters on `picture`, as PengVIn would
+    std::vector<float> picture;
+    std::map<std::uint32_t, Sheet> sheets;
     std::vector<std::uint32_t> typed;
+    float look = 0.0f;  // the camera's heading
     bool wantText = false;
     pengvin_event_fn answer = nullptr;
     std::uintptr_t answerUser = 0;
 } w;
 
+int g_badUploads = 0, g_badMeshes = 0;
+
 constexpr std::uint64_t kMe[2] = {0xAAAA, 0x10}, kCar[2] = {0xCCCC, 0x20}, kNew[2] = {0xDDDD, 0x30};
 bool g_spawned = false;
 
 std::string Text(pengvin_utf8_t t) { return {reinterpret_cast<const char*>(t.data), t.len}; }
+
+void Blend(int x, int y, float r, float g, float b, float a) {
+    if (x < 0 || y < 0 || x >= kWide || y >= kHigh) return;
+    float* const p = &w.picture[static_cast<std::size_t>(y * kWide + x) * 3];
+    p[0] += (r - p[0]) * a;
+    p[1] += (g - p[1]) * a;
+    p[2] += (b - p[2]) * a;
+}
 
 bool Invoke(std::uint64_t hash, const std::uint64_t* args, std::size_t count, std::uint64_t* out, std::size_t cap) {
     if (!w.inTick) ++w.wrongThread;
@@ -97,6 +121,7 @@ bool Invoke(std::uint64_t hash, const std::uint64_t* args, std::size_t count, st
     if (hash == native::kGetVehiclePedIsUsing || hash == native::kGetPlayersLastVehicle) return put(kCar[0], kCar[1]);
     if (hash == native::kGetEntityCoords) return put(Bits(w.x, w.y), Bits(w.z));
     if (hash == native::kGetEntityForwardVector) return put(Bits(0.0f, 1.0f), Bits(0.0f));
+    if (hash == native::kGetGameplayCamRot) return put(Bits(0.0f, 0.0f), Bits(w.look));
     if (hash == native::kGetEntitySpeed) return put(Bits(w.speed));
     if (hash == native::kGetEntityHealth) return put(static_cast<std::uint64_t>(w.health));
     if (hash == native::kGetEntityMaxHealth) return put(200);
@@ -162,8 +187,13 @@ struct Host {
         surface.size = sizeof(surface);
         surface.width = 1920.0f;
         surface.height = 1080.0f;
-        surface.rect = [](std::uintptr_t, float, float, float, float, float, float, float, float, float) { ++w.boxes; };
-        surface.line = surface.rect;
+        surface.rect = [](std::uintptr_t, float x, float y, float width, float height, float r, float g, float b, float a, float) {
+            ++w.boxes;
+            for (int py = 0; w.paint && py < static_cast<int>(height); ++py) {
+                for (int px = 0; px < static_cast<int>(width); ++px) Blend(static_cast<int>(x) + px, static_cast<int>(y) + py, r, g, b, a);
+            }
+        };
+        surface.line = [](std::uintptr_t, float, float, float, float, float, float, float, float, float) { ++w.boxes; };
         surface.circle = [](std::uintptr_t, float, float, float, float, float, float, float, float) { ++w.boxes; };
         surface.text = [](std::uintptr_t, float, float, pengvin_utf8_t t, float, float, float, float, float, std::int32_t) { w.texts.push_back(Text(t)); };
         surface.measure = [](std::uintptr_t, pengvin_utf8_t t, float scale, float* ow, float* oh) {
@@ -175,7 +205,46 @@ struct Host {
             w.images.insert(Text(p));
             return 1;
         };
-        surface.canvas_create = [](std::uintptr_t, std::uint32_t, std::uint32_t) -> std::uint32_t { return static_cast<std::uint32_t>(++w.canvases); };
+        surface.canvas_create = [](std::uintptr_t, std::uint32_t width, std::uint32_t height) -> std::uint32_t {
+            const auto id = static_cast<std::uint32_t>(++w.canvases);
+            w.sheets[id] = {width, height, std::vector<std::uint8_t>(static_cast<std::size_t>(width) * height * 4)};
+            return id;
+        };
+        surface.canvas_update_rect = [](std::uintptr_t, std::uint32_t id, std::uint32_t x, std::uint32_t y, std::uint32_t width, std::uint32_t height,
+                                        const std::uint8_t* rgba, std::size_t size, std::uint32_t stride) -> std::int32_t {
+            ++w.uploads;
+            Sheet& sheet = w.sheets[id];
+            if (x + width > sheet.width || y + height > sheet.height || size < static_cast<std::size_t>(stride) * height || stride < width * 4) {
+                ++g_badUploads;
+                return 0;
+            }
+            for (std::uint32_t row = 0; row < height; ++row) {
+                std::copy_n(rgba + static_cast<std::size_t>(row) * stride, width * 4, &sheet.rgba[(static_cast<std::size_t>(y + row) * sheet.width + x) * 4]);
+            }
+            return 1;
+        };
+        // Upright rectangles only, a texel to a pixel, which is all ViceX draws.
+        surface.draw_mesh = [](std::uintptr_t, std::uint32_t id, const pengvin_mesh_vertex_t* v, std::size_t corners, const std::uint32_t* order, std::size_t count) {
+            ++w.meshes;
+            const auto found = w.sheets.find(id);
+            if (found == w.sheets.end() || corners % 4 != 0 || count != corners / 4 * 6 || corners > 65536) {
+                ++g_badMeshes;
+                return;
+            }
+            const Sheet& sheet = found->second;
+            for (std::size_t i = 0; i < count; ++i) if (order[i] >= corners) ++g_badMeshes;
+            for (std::size_t q = 0; q < corners; q += 4) {
+                const auto &from = v[q], &to = v[q + 2];
+                const float wide = to.x - from.x, u = from.u * static_cast<float>(sheet.width), t = from.v * static_cast<float>(sheet.height);
+                if (std::fabs((to.u - from.u) * static_cast<float>(sheet.width) - wide) > 0.01f || from.x != std::floor(from.x) || from.y != std::floor(from.y)) ++g_badMeshes;
+                for (int y = 0; w.paint && y < static_cast<int>(to.y - from.y); ++y) {
+                    for (int x = 0; x < static_cast<int>(wide); ++x) {
+                        const auto at = (static_cast<std::size_t>(std::lround(t)) + static_cast<std::size_t>(y)) * sheet.width + static_cast<std::size_t>(std::lround(u)) + static_cast<std::size_t>(x);
+                        Blend(static_cast<int>(from.x) + x, static_cast<int>(from.y) + y, from.r, from.g, from.b, from.a * sheet.rgba[at * 4 + 3] / 255.0f);
+                    }
+                }
+            }
+        };
         surface.canvas_update = [](std::uintptr_t, std::uint32_t, const std::uint8_t*, std::size_t, std::uint32_t) -> std::int32_t { return 1; };
         surface.canvas_draw = [](std::uintptr_t, std::uint32_t, float, float, float, float, float, float, float, float) -> std::int32_t { ++w.canvasDraws; return 1; };
     }
@@ -314,12 +383,45 @@ void TestOptions(const std::filesystem::path& mods, const std::filesystem::path&
     Check(!b.game.TeleportToWaypoint(), "no waypoint: said so");
     Check(!b.game.TeleportTo({NAN, 0, 0}), "a broken place is refused");
 
+    b.Ticks(700);  // the last teleport is over
+
     // Super jump: once a jump, not while in the air.
     w.calls.clear();
     w.jumping = true;
-    b.Ticks(20, [&] { b.game.SuperJumpThisFrame(); });
-    w.jumping = false;
-    Check(Host::Called(native::kSetEntityVelocity) == 1, "Super jump: one launch for one jump");
+    // The game as measured (JumpFlight.h): what rises you is the last push,
+    // less the pull for the time in the air.
+    const float ground = w.z;
+    float top = ground, flown = 0.0f;
+    bool limp = true, up = false;
+    for (int i = 0; i < 400; ++i) {
+        const std::size_t before = w.calls.size();
+        b.Ticks(1, [&] { b.game.SuperJumpThisFrame(); });
+        float push = 0.0f;
+        for (std::size_t c = before; c < w.calls.size(); ++c) {
+            if (w.calls[c].hash == 0xCCC0F63B0EA170A2) push = AsFloat(w.calls[c].args[4]);
+            if (w.calls[c].hash == nat::kSetPedCanRagdoll) limp = w.calls[c].args[2] != 0;
+        }
+        flown += 1.0f / 60.0f;
+        w.z = std::max(ground, w.z + (push - 9.81f * flown) / 60.0f);
+        up = up || (w.z > ground + 1.0f && !limp);
+        top = std::max(top, w.z);
+        w.inAir = w.z > ground;
+        if (i > 5) w.jumping = false;
+    }
+    Check(Host::Called(native::kSetEntityVelocity) >= 1 && std::fabs(top - ground - 11.5f) < 1.0f, "Super jump: up to the height asked, once for one jump");
+    Check(up && limp && Host::Called(native::kClearPedTasksImmediately) == 1, "Super jump: landed standing, and may fall again after");
+    b.Ticks(400);
+
+    // Fly mode goes where the camera looks: the game's angles are radians.
+    w.look = 1.5708f;  // a quarter turn from north: west
+    b.input.Key('W', true);
+    b.input.Read(true);
+    const float x0 = w.x, y0 = w.y;
+    b.Ticks(30, [&] { b.game.FlyThisFrame(); });
+    b.input.Key('W', false);
+    b.input.Read(true);
+    Check(w.x < x0 - 1.0f && std::fabs(w.y - y0) < 0.05f, "Fly mode: forward is where the camera looks");
+    w.look = 0.0f;
     b.Ticks(400);
 
     // Spawning, through PengVIn's own event.
@@ -581,6 +683,125 @@ void TestTextBox(const std::filesystem::path& mods, const std::filesystem::path&
     Check(!b.game.ReadAddOns().empty(), "the add-ons that come with ViceX are read");
 }
 
+// The languages PengVIn's font can't write, with a real FreeType and Windows'
+// own fonts in place of Linux's.
+void TestLetters(const std::filesystem::path& mods, const std::filesystem::path& data, const char* freetype, const char* pictures) {
+    using pengvin::Letters;
+    Check(Letters::HostCan("God mode 5 \xC2\xB7 3\xC2\xB0") && !Letters::HostCan("\xC3\xB1") && !Letters::HostCan("\xD0\xAF") && !Letters::HostCan("\xE4\xB8\xAD"),
+          "which letters PengVIn's font has");
+    const auto start = [&](Host& h, const std::filesystem::path& folder, const std::string& code) {
+        std::filesystem::create_directories(folder);
+        std::ofstream(folder / "settings.ini") << "menu.language=" << (code == "en" ? 0 : 99) << "\nmenu.language_code=" << code << "\nmenu.reduce_motion=1\nmenu.welcome=2\n";
+        Check(pengvin_mod_entry(&h.api, &h.mod), "loads (" + code + ")");
+        h.Frames(400);
+        h.Press(0x73);
+    };
+    const auto withQuestionMarks = [] {
+        return std::count_if(w.texts.begin(), w.texts.end(), [](const std::string& t) { return !Letters::HostCan(t); });
+    };
+    {
+        w = {};
+        Host h(mods, data / "none");
+        start(h, data / "none", "ru");
+        const bool told = std::any_of(w.log.begin(), w.log.end(), [](const std::string& l) { return l.find("stays in English") != std::string::npos; });
+        Check(Host::Drawn("Player") && withQuestionMarks() == 0 && told, "without fonts the menu stays in English, and the log says why");
+        h.mod.shutdown(h.mod.user);
+    }
+    if (freetype == nullptr) {
+        std::printf("      skipped: the letters themselves (give a FreeType library)\n");
+        return;
+    }
+    const pengvin::FontSource before = pengvin::g_fontSource;
+    pengvin::g_fontSource = {freetype, [](const std::vector<std::string>& codes, std::string&) {
+                                 pengvin::FontLists lists;
+                                 const std::string at = "C:/Windows/Fonts/";
+                                 for (const std::string& code : codes) {
+                                     auto& list = lists[code];
+                                     if (code == "ja") list.push_back({at + "YuGothR.ttc", 0});
+                                     if (code == "ko") list.push_back({at + "malgun.ttf", 0});
+                                     list.push_back({at + "segoeui.ttf", 0});
+                                     list.push_back({at + "msyh.ttc", 0});
+                                     list.push_back({at + "malgun.ttf", 0});
+                                 }
+                                 return lists;
+                             }};
+    for (const char* code : {"es", "fr", "de", "ru", "zh", "it", "pt", "pl", "tr", "ja", "ko"}) {
+        w = {};
+        g_badUploads = g_badMeshes = 0;
+        const auto folder = data / code;
+        Host h(mods, folder);
+        start(h, folder, code);
+        h.Frames(60);
+        const int uploads = w.uploads;
+        h.Clear();
+        w.meshes = 0;
+        w.paint = true;
+        w.picture.assign(static_cast<std::size_t>(kWide * kHigh * 3), 0.25f);
+        h.Frame();
+        w.paint = false;
+        for (std::size_t i = 0; i < w.texts.size() && i < 5; ++i) std::printf("      in PengVIn's font: %s\n", w.texts[i].c_str());
+        std::printf("      %s: %d letters, %d drawings\n", code, uploads, w.meshes);
+        Check(w.texts.empty() && w.meshes > 0 && w.meshes < 200, std::string(code) + ": all of the menu is in the player's fonts, in a few drawings");
+        Check(w.uploads == uploads && g_badUploads == 0 && g_badMeshes == 0, std::string(code) + ": each letter is made once, and drawn a texel to a pixel");
+        if (pictures != nullptr) {
+            std::ofstream out(std::filesystem::path(pictures) / (std::string(code) + ".ppm"), std::ios::binary);
+            out << "P6 " << kWide << ' ' << kHigh << " 255\n";
+            for (const float c : w.picture) out.put(static_cast<char>(static_cast<int>(std::clamp(c, 0.0f, 1.0f) * 255.0f + 0.5f)));
+        }
+        double spent = 0.0;
+        for (int i = 0; i < 1000; ++i) {
+            g_now += 1000.0 / 60.0;
+            const auto a = std::chrono::steady_clock::now();
+            h.mod.overlay(h.mod.user, &h.surface);
+            spent += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - a).count();
+        }
+        std::printf("      %s: %.1f us a frame on the HUD thread\n", code, spent / 1000.0);
+        Check(spent / 1000.0 < 1000.0, std::string(code) + ": cheap to draw");
+        h.mod.shutdown(h.mod.user);
+    }
+    {
+        // English: PengVIn's own font, but for what it can't write.
+        w = {};
+        Host h(mods, data / "en");
+        start(h, data / "en", "en");
+        Check(Host::Drawn("Player") && withQuestionMarks() == 0, "English is still in PengVIn's font");
+        h.mod.shutdown(h.mod.user);
+    }
+    {
+        // How long the first sight of a page takes, and the sheets once they're all full.
+        w = {};
+        Host h(mods, data / "sheets");
+        pengvin::Letters letters;
+        letters.Load({"zh"});
+        letters.Language("zh");
+        Check(letters.Can("\xE4\xB8\xAD\xE6\x96\x87 menu") && !letters.Can("\xF3\xB0\x80\x80"), "knows which letters its fonts have");
+        double worst = 0.0;
+        int wrong = 0;
+        for (int size = 20; size < 90; size += 5) {
+            std::string all;
+            for (int c = 0x4E00; c < 0x4E00 + 400; ++c) {
+                all += static_cast<char>(0xE0 | (c >> 12));
+                all += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+                all += static_cast<char>(0x80 | (c & 0x3F));
+            }
+            for (int frame = 0; frame < 400; ++frame) {
+                const int uploads = w.uploads;
+                const auto a = std::chrono::steady_clock::now();
+                letters.Begin();
+                letters.Draw(h.surface, all, 0.0f, 0.0f, static_cast<float>(size), {255, 255, 255, 255});
+                letters.Flush(h.surface);
+                worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count());
+                if (w.uploads == uploads) break;
+                if (frame == 399) ++wrong;
+            }
+        }
+        std::printf("      %d letters made on %zu sheets, %.2f ms the slowest picture\n", w.uploads, w.sheets.size(), worst);
+        Check(wrong == 0 && w.sheets.size() == 6 && g_badMeshes == 0, "full sheets start again, and every letter comes out");
+        Check(worst < 8.0, "new letters are spread over several pictures");
+    }
+    pengvin::g_fontSource = before;
+}
+
 void Cost(const std::filesystem::path& mods, const std::filesystem::path& data) {
     w = {};
     Host h(mods, data);
@@ -615,6 +836,7 @@ void Cost(const std::filesystem::path& mods, const std::filesystem::path& data) 
 
 }  // namespace
 
+// pengvin_test.exe [mod folder] [a FreeType library] [folder for pictures]
 int main(int argc, char** argv) {
     pengvin::NowMs = TestClock;
     const std::filesystem::path mods = argc > 1 ? argv[1] : "build/pengvin/vicex";
@@ -628,6 +850,7 @@ int main(int argc, char** argv) {
     TestTranslations(mods, data / "b");
     TestTextBox(mods, data / "c");
     TestMod(mods, data / "d");
+    TestLetters(mods, data / "f", argc > 2 ? argv[2] : nullptr, argc > 3 ? argv[3] : nullptr);
     Cost(mods, data / "e");
     std::filesystem::remove_all(data);
     std::printf(g_failures == 0 ? "\nAll PengVIn tests passed\n" : "\n%d FAILED\n", g_failures);

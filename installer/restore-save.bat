@@ -16,7 +16,7 @@ rem
 rem  Options (double-clicking needs none):
 rem    restore-save.bat larp               that build's copies (also darner, tequila, darlinglucia, bogdy,
 rem                                        bogdy-nvidia,
-rem                                        vodka, suspect, coroq, kelvaroq or mandy)
+rem                                        vodka, suspect, suspect-native, coroq, kelvaroq or mandy)
 rem    restore-save.bat larp <copy>        that copy, by its folder's name; "newest" is the last one
 rem    /list       prints every copy, one line each: build|copy|files|bytes; changes nothing
 rem    /y          doesn't ask (needs the build and the copy)
@@ -41,8 +41,8 @@ exit /b %ERRORLEVEL%
 $ErrorActionPreference = 'Stop'
 $Testing = [bool]$env:VICEX_INSTALLER_HOME
 $Root = Join-Path $(if ($Testing) { $env:VICEX_INSTALLER_HOME } else { Join-Path $env:LOCALAPPDATA 'ViceX' }) 'save-copies'
-$Builds = [ordered]@{ vodka = 'vodka-continued or VODKA'; larp = 'LarpCity or LarpMoreBetter'; darner = 'darner'; tequila = 'Tequila'; darlinglucia = 'DarlingLucia'
-                      bogdy = 'victory-bogdy'; 'bogdy-nvidia' = 'victory-bogdy (NVIDIA)'; suspect = 'VIctory Suspect'; coroq = 'CoroQ'; kelvaroq = 'Kelvaroq'; mandy = 'Mandy'; other = 'another build' }
+$Builds = [ordered]@{ vodka = 'vodka-continued or VODKA'; larp = 'LarpCity or LarpMoreBetter'; darner = 'darner'; tequila = 'Tequila or MERLIN'; darlinglucia = 'DarlingLucia'
+                      bogdy = 'victory-bogdy'; 'bogdy-nvidia' = 'victory-bogdy (NVIDIA)'; suspect = 'Suspect (Classic)'; 'suspect-native' = 'Suspect (Native)'; coroq = 'CoroQ'; kelvaroq = 'Kelvaroq'; mandy = 'Mandy'; other = 'another build' }
 $Reasons = @{ 'start' = 'when the game started'; 'before-change' = 'before an option that changes the save'
               'yours' = 'you asked for it'; 'before-restore' = 'before another copy was put back' }
 
@@ -107,7 +107,7 @@ function Copy-Checked([string]$from, [string]$to) {
         if ((Get-FileHash -LiteralPath $f.FullName).Hash -ne (Get-FileHash -LiteralPath $target).Hash) { throw "$($f.Name) didn't copy whole" }
     }
 }
-function Running { if ($Testing) { return @() }; return @(Get-Process -Name vodka, vodka-continued, larp, 'larp-*', MiniXS, darner, tequila, DarlingLucia, victory, victory-amd, bogdy, bogdy-engine, 'bogdy-engine-*', victory-suspect, 'victory-suspect-*', coroq-engine, 'coroq-engine-*', kelvaroq-engine, 'kelvaroq-engine-*', leonida, leonida-native-game -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*launcher*' }) }
+function Running { if ($Testing) { return @() }; return @(Get-Process -Name vodka, vodka-continued, vodka-native, larp, 'larp-*', MiniXS, darner, tequila, merlin, DarlingLucia, victory, victory-amd, bogdy, bogdy-engine, 'bogdy-engine-*', victory-suspect, 'victory-suspect-*', suspect-classic, 'suspect-classic-*', suspect-native, coroq-engine, 'coroq-engine-*', kelvaroq-engine, 'kelvaroq-engine-*', leonida, leonida-native-game -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*launcher*' }) }
 
 if ($List) {
     foreach ($b in $Builds.Keys) { foreach ($c in @(Read-Copies $b)) { Write-Output "$($c.Build)|$($c.Name)|$($c.Files)|$($c.Bytes)" } }
@@ -163,6 +163,11 @@ if (-not (Whole $copy)) { Say "The copy of $($copy.When) isn't whole, so nothing
 
 # Where it came from: only ever the saves folder of the game's own data.
 $saves = $copy.From.TrimEnd('\')
+# Suspect 3.0's launcher gives the folder of the versions before a new name: the saves went with it.
+if ($build -like 'suspect*' -and -not (Test-Path -LiteralPath (Split-Path -Parent $saves))) {
+    $renamed = $saves -replace '\\VIctorySuspect\\', '\Suspect\'
+    if (Test-Path -LiteralPath (Split-Path -Parent $renamed)) { $saves = $renamed }
+}
 if ($saves -notmatch '^[A-Za-z]:\\' -or $saves -match '\\\.\.(\\|$)' -or (Split-Path -Leaf $saves) -ine 'saves' -or -not (Test-Path -LiteralPath (Split-Path -Parent $saves))) {
     Say 'The folder this copy came from isn''t there any more, so nothing was changed. The copy itself is in:'
     Say "   `"$($copy.Path)`""

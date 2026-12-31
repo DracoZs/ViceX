@@ -1,6 +1,6 @@
 // Keeps the controller's menu buttons away from the game while ViceX's menu
 // is open, in a host with no controller page for trainers: VODKA, Tequila,
-// DarlingLucia, victory-bogdy (both editions), CoroQ, Kelvaroq, and larp, VIctory Suspect and
+// DarlingLucia, victory-bogdy (both editions), CoroQ, Kelvaroq, and larp, Suspect and
 // Mandy when they weren't told to share theirs (Host.h's HoldsPadOnImport;
 // DarnerPadHold finds nothing there).
 //

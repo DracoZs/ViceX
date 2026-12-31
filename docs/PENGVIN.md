@@ -27,6 +27,15 @@ An option is kept up with `Script::Hold`: a command every so many ticks while th
 
 Vehicles are made by PengVIn itself, with its `pengvin:spawn_vehicle` event. If nobody answers it, ViceX says so.
 
+## Letters
+
+PengVIn draws text with a font of its own, built into it: English letters, digits and a few signs. Anything else comes out as `?`, and the fonts of the system are never used. So ViceX writes the other eleven languages itself:
+
+- `Fonts.*` opens `libfontconfig.so.1` and `libfreetype.so.6` with `dlopen` when ViceX starts. ViceX ships neither and isn't linked to them. Fontconfig is asked, on a thread of its own, for the best fonts of each language and the ones that add letters to them; that also gives Chinese and Japanese their own forms of the same characters. FreeType draws the letters.
+- `Letters.*` puts each letter once on a 1024 x 1024 canvas of PengVIn's (six at most, 24 MB; when all are full it starts again) and draws a text as pieces of it, with one `draw_mesh` for each run of text. New letters get about a millisecond a picture, so a page of them can take a few pictures to be complete.
+- English stays in PengVIn's font, except for what it can't write, such as the other languages' names or something you type.
+- `Screen::MenuLanguage` looks at some of the menu's texts when the language changes. If FreeType, Fontconfig, a font or PengVIn's `draw_mesh` is missing, the menu is shown in English, with a notice and a line in the log. The player's choice is kept, for when the font is there.
+
 ## What's left out
 
 - Everything that uses ViceX's own way into the game's memory and functions, which is for the Windows builds: wardrobe, body, stats, money, paint, neon, bodyguards, missions, gravity, sea level, clock speed, a chosen wanted level, drift.
@@ -44,12 +53,12 @@ CXX="zig c++ -target x86_64-linux-gnu.2.31" sh pengvin/build.sh   # anywhere wit
 node tools/package-pengvin.mjs --data <data folder>      # build/pengvin/vicex and release/ViceX-PengVIn-<version>.zip
 ```
 
-The tests run on Windows: `build\rebuild-release.bat` once, `node tools/package-pengvin.mjs --data ...`, `build\build-pengvin-tests.bat`, then `build\pengvin_test.exe` from the repository's folder.
+The tests run on Windows: `build\rebuild-release.bat` once, `node tools/package-pengvin.mjs --data ...`, `build\build-pengvin-tests.bat`, then `build\pengvin_test.exe` from the repository's folder. The other languages need a FreeType library: `build\pengvin_test.exe build\pengvin\vicex <freetype .dll> [folder for pictures]`; without one that part is skipped, and says so.
 
 ## To try first in the game
 
 1. The menu opens with F4 and with RB + right, and the game doesn't hear the menu's keys.
-2. The text is the right size and in its place.
+2. The text is the right size and in its place, in English and in another language.
 3. God mode on and off; teleport to a waypoint; Time; Weather.
 4. Spawn a car: it appears ahead of you and you're put in it.
 5. FPS with the menu closed and open, against PengVIn without ViceX.

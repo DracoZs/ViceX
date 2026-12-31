@@ -25,6 +25,12 @@ ViceX holds no game files and doesn't get you any: PengVIn uses your own copy.
 
 Change them in **Settings > Keys**.
 
+## Languages
+
+Choose yours in **Settings > Language**. PengVIn's own font only has English letters, so ViceX writes the other languages with the fonts of your Linux. It finds them by itself.
+
+For Chinese, Japanese and Korean you need a font that has them, such as Noto Sans CJK: on Ubuntu and Debian, `sudo apt install fonts-noto-cjk`. Then start the game again. If the letters of your language aren't there, the menu stays in English and `vicex.log` says why.
+
 ## What isn't here
 
 ViceX for Windows has more options. The ones missing here need the game's memory or functions that ViceX only knows how to use on Windows: clothes and body, money, paint, bodyguards, people and vehicles near you, objects, challenges. The menu doesn't show them. Ammo options aren't here either.

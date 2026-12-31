@@ -29,5 +29,6 @@ for source in src/core/*.cpp src/pengvin/*.cpp; do
 done
 for job in $jobs; do wait "$job"; done  # set -e: one that fails ends it
 # shellcheck disable=SC2086
-$CXX -shared -s -o "$out/libvicex.so" $objects -Wl,--version-script=pengvin/exports.map -Wl,-z,defs -Wl,-z,now -Wl,-z,relro
+# -pthread and -ldl: for the glibc before 2.34, which has them apart.
+$CXX -shared -s -o "$out/libvicex.so" $objects -pthread -ldl -Wl,--version-script=pengvin/exports.map -Wl,-z,defs -Wl,-z,now -Wl,-z,relro
 echo "$out/libvicex.so"

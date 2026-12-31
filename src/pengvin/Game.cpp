@@ -1345,6 +1345,16 @@ void Game::Type(const std::vector<std::uint32_t>& letters, const Input::Edits& e
     }
 }
 
+int Game::MenuLanguage(int wanted) {
+    std::string why;
+    const int shown = screen_.MenuLanguage(wanted, why);
+    if (!why.empty()) {
+        script_.Log(why, PENGVIN_LOG_WARN);
+        script_.Notice("That language's letters can't be drawn here: the menu stays in English");
+    }
+    return shown;
+}
+
 bool Game::TakeAnswered() { return std::exchange(answered_, false); }
 
 void Game::DrawTextBox() {

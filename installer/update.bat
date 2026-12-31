@@ -271,12 +271,15 @@ $installs = @()
 if (Test-Path -LiteralPath $InstallsFile) {
     foreach ($line in [IO.File]::ReadAllLines($InstallsFile)) {
         $p = $line.Split('|')
+        # Suspect 3.0's launcher gives the folder of the versions before a new name, with ViceX in it.
+        if ($p.Count -ge 3 -and $p[0] -eq 'suspect' -and -not (Test-Path -LiteralPath $p[1])) { $p[1] = $p[1] -replace '\\VIctorySuspect\\', '\Suspect\' }
+        if (@($installs | Where-Object { $_.Mods -ieq $p[1] }).Count -gt 0) { continue }
         if ($p.Count -ge 3 -and (Test-Path -LiteralPath (Join-Path $p[1] 'vicex.dll'))) {
             $installs += [pscustomobject]@{ Build = $p[0]; Mods = $p[1]; Version = $p[2] }
         }
     }
 }
-$names = @{ vodka = 'vodka-continued or VODKA'; larp = 'LarpCity or LarpMoreBetter'; darner = 'darner'; tequila = 'Tequila'; darlinglucia = 'DarlingLucia'; bogdy = 'victory-bogdy'; suspect = 'VIctory Suspect'; coroq = 'CoroQ'; kelvaroq = 'Kelvaroq'; mandy = 'Mandy' }
+$names = @{ vodka = 'vodka-continued or VODKA'; larp = 'LarpCity or LarpMoreBetter'; darner = 'darner'; tequila = 'Tequila or MERLIN'; darlinglucia = 'DarlingLucia'; bogdy = 'victory-bogdy'; suspect = 'Suspect'; coroq = 'CoroQ'; kelvaroq = 'Kelvaroq'; mandy = 'Mandy' }
 
 # The newest release with a ViceX-<version>.zip (releases before install.bat had none).
 Say 'Looking at the ViceX release list on GTA Hub...'

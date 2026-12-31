@@ -38,8 +38,12 @@
 #include "gta6/GameDirect.h"
 #include "gta6/GameMemory.h"
 #include "gta6/GameNames.h"
+#include "gta6/JumpFlight.h"
+#include "gta6/JumpLanding.h"
+#include "gta6/WalletItem.h"
 #include "gta6/NativeHashes.h"
 #include "gta6/SceneFile.h"
+#include "gta6/ShotClock.h"
 #include "gta6/TrackerWork.h"
 #include "gta6/ViceHookBridge.h"
 
@@ -191,8 +195,6 @@ struct ScriptArrayLayout {
 // (`floats`[0], [2], [4]): the one that lies on the line, no further than
 // `reach`, or false.
 bool PointOnRay(const float from[3], const float dir[3], float reach, const float* floats, float out[3]);
-// The way a camera looks: pitch and heading in degrees, as GET_GAMEPLAY_CAM_ROT gives them.
-void CameraDirection(float pitchDegrees, float headingDegrees, float dir[3]);
 
 class GameActions {
 public:
@@ -267,10 +269,10 @@ public:
     // The vehicle the player is in, or 0 (read here, any thread).
     std::uintptr_t PlayerVehicle() const;
     // Super jump, asked each frame while it's on: each jump the player starts
-    // is thrown high and a little forward.
+    // is pushed up to the height asked for (JumpFlight.h).
     void SuperJump() { superJumpAt_ = GetTickCount64(); }
-    // How Super jump throws: about this many metres up (the take-off is
-    // sqrt(2 g h)), and with `forward` as fast ahead as up, 45 degrees, the
+    // How Super jump throws: this many metres up (JumpFlight.h), and with
+    // `forward` as fast ahead as up at the take-off, 45 degrees, the
     // way you were heading (Kerosene's Jump Height and Jump Forward).
     void SetJump(float metres, bool forward) {
         jumpMetres_ = metres;
@@ -376,7 +378,13 @@ public:
     void AddCash(std::uint64_t amount);
     // Cash in hand raised to `amount` (the game's own payment, the difference
     // read from its cash getter; never lowered, $20,000 the most).
+    // The cash in hand made exactly this much, up or down.
     void SetCashTo(std::int64_t amount) { cashTarget_ = amount; }
+    // What the player has, read on the game's thread twice a second while the
+    // menu is open (WatchMoney, every frame of it). -1: not read yet.
+    void WatchMoney() { moneyWatched_ = GetTickCount64(); }
+    std::int64_t CashNow() const { return cashNow_; }
+    std::int64_t BankNow() const { return bankNow_; }
     // The police's records of a heat (the red stars after the wanted ones,
     // and the identification icons under them), found on a thread of
     // ViceX's own at low priority, never on the game's: what 1 Clear heat
@@ -435,7 +443,7 @@ public:
     // The waypoint on the screen, asked each frame while Waypoint marker is on;
     // read about 20 times a second on the game's thread (one projection).
     void WatchWaypoint() { markAt_ = GetTickCount64(); }
-    // The way the player faces, in degrees (0 north, as the game counts),
+    // The way the player faces, in degrees (0 north, growing to the left),
     // read every 10 frames while asked; -1 when unknown.
     void WatchHeading() { headingAt_ = GetTickCount64(); }
     float Heading() const { return heading_.load(); }
@@ -756,6 +764,9 @@ public:
     bool wardrobeAnswered_ = false;
     std::vector<NamedPiece> wornAnswer_;
     bool wornAnswered_ = false;
+    std::atomic<unsigned long long> moneyWatched_{0};
+    std::atomic<std::int64_t> cashNow_{-1}, bankNow_{-1};
+    unsigned long long moneyAt_ = 0;  // the frame of the next look
     std::atomic<bool> bankLock_{false};
     std::int64_t bankLocked_ = -1;
     unsigned long long bankLockAt_ = 0;
@@ -1033,7 +1044,7 @@ private:
     void StepRegen();
     void StepRunBoost();
     std::atomic<float> runBoost_{1.0f};
-    std::atomic<float> jumpMetres_{11.5f};  // Super jump's height (15 m/s up)
+    std::atomic<float> jumpMetres_{11.5f};  // Super jump's height
     std::atomic<bool> jumpForward_{false};
     std::atomic<float> grip_{1.0f};
     std::atomic<bool> firstPerson_{false}, firstPersonCars_{false};
@@ -1053,9 +1064,16 @@ private:
     struct Landing {
         bool watching = false;
         int frames = 0;      // updates since the take-off
+        unsigned long long since = 0;  // the take-off, GetTickCount64
         float topZ = 0.0f;   // the highest the player got
     } landing_;
     void StepLanding();
+    JumpLanding onFeet_;  // a super jump's landing, standing
+    JumpFlight climb_;  // and its way up
+    long long flightAt_ = 0;  // the last update's performance counter
+    void StepOnFeet(unsigned long long frame);
+    void StartFlight(const std::uint64_t* me, const float at[3], float metres, float vx, float vy);
+    void StepFlight(const std::uint64_t* me, const float at[3]);
     std::atomic<bool> cashLock_{false};
     std::int64_t cashLocked_ = -1;      // the amount held, -1: none yet
     unsigned long long cashLockAt_ = 0;  // the next look, in frames
@@ -1073,6 +1091,13 @@ private:
         unsigned long long at = 0;
     } cashRetry_;
     int cashTries_ = 0;
+    wallet::Payment cashPaid_, bankPaid_;
+    struct {
+        std::int64_t amount = -1;  // -1: nothing to set
+        int payments = 0, lowered = 0;
+    } cashSet_;
+    void StepCashSet();
+    bool LowerCash(std::int64_t from, std::int64_t to);
     void DoPaint(const float rgb[3], bool quiet);
     // The game's paints, read once from its mod-item catalog: each paint item,
     // the slot it goes in and its colour.
@@ -1251,7 +1276,7 @@ private:
     void ModelWork();  // in a script thread
     void CallSpawn(std::uint64_t model, bool inside);
     void SettleSpawned(const std::uint64_t* car, bool inFront);
-    // Shots: whether the weapon in hand just fired (its next-shot time moved),
+    // Shots: whether the weapon in hand just fired (the time of its last shot moved),
     // where the camera looks at a person or vehicle, and an explosion of the
     // game's own code (ADD_EXPLOSION's when that's missing).
     bool ShotByTiming();
@@ -1311,8 +1336,7 @@ private:
     int weaponsCarried_ = 0;      // what you already carried when it picked
     void PickWeapons();
     void StepWeapons();
-    std::uintptr_t shotWeapon_ = 0;             // the game's thread: the weapon in hand last update
-    std::uint32_t shotNext_ = 0;                // and its next-shot time
+    ShotClock shotClock_;                       // the game's thread: the weapon in hand and its last shot
     GameImage image_;
     SiteSearch sites_;
     std::vector<std::pair<std::uint64_t, std::uint32_t>> natives_;

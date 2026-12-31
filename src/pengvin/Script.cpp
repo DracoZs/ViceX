@@ -7,6 +7,7 @@
 #include <cstring>
 #include <utility>
 
+#include "gta6/Angles.h"
 #include "gta6/NativeHashes.h"
 #include "gta6/Upright.h"
 
@@ -465,6 +466,7 @@ void Script::CheckCommands() {
           native::kSetVehicleHasBeenOwnedByPlayer, native::kSetVehicleInfluencesWantedLevel, native::kGetGameplayCamRot,
           native::kGetClosestVehicle, native::kSetPedIntoVehicle, native::kGetScreenCoordFromWorldCoord,
           nat::kSetPedCanRagdollFromPlayerImpact, nat::kSetRagdollBlockingFlags, nat::kClearRagdollBlockingFlags,
+          nat::kSetPedCanRagdoll, native::kIsPedSwimming, native::kIsPedClimbing, native::kClearPedTasksImmediately,
           kSpeedVector, kApplyForce, kForceCentre, kUpright, gta6::upright::kSetEntityRotation, kOnFoot, kSprinting, kRunning, kWalking, kRagdoll, kSwimming,
           kClimbing, kClockHours, kClockMinutes, kGetWanted, kRequestCollision, kCollisionLoaded, kWaterHeight});
     std::set<std::uint64_t> have;
@@ -505,6 +507,8 @@ void Script::Tick(bool playerReady) {
         spawned_.clear();
         spawning_.key = 0;
         safeUntil_ = 0.0;
+        climb_ = {};
+        onFeet_ = {};
         playCameraSeen_ = false;
         return;
     }
@@ -517,6 +521,7 @@ void Script::Tick(bool playerReady) {
     RunHolds();
     StepTrip();
     StepSuperJump();
+    StepOnFeet();
     StepFly();
     StepAirJump();
     StepLaunch();
@@ -716,16 +721,43 @@ void Script::StepSuperJump() {
     if (!started || Car() || !Position(at)) return;
     float x = 0.0f, y = 0.0f;
     if (!Forward(x, y)) x = y = 0.0f;
-    // The take-off for the height asked: sqrt(2 g h).
-    const float up = std::sqrt(2.0f * kGravity * std::clamp(jumpMetres_.load(), 2.0f, 50.0f));
+    // As fast ahead as up when it's thrown forward; otherwise the speed of a
+    // run, or straight up (GameActions::StepSuperJump, JumpFlight.h).
+    const float metres = std::clamp(jumpMetres_.load(), 2.0f, 50.0f), up = gta6::JumpFlight::TakeOff(metres);
     const bool far = jumpForward_;
-    float vx = x * (far ? up : 6.0f), vy = y * (far ? up : 6.0f), v[3];
-    if (!far && Speed(me, v) && v[0] * v[0] + v[1] * v[1] > vx * vx + vy * vy) {
-        vx = v[0];  // a faster run is kept
+    float vx = far ? x * up : 0.0f, vy = far ? y * up : 0.0f, v[3];
+    if (!far && Speed(me, v) && v[0] * v[0] + v[1] * v[1] > 1.0f) {
+        vx = v[0];
         vy = v[1];
     }
     KeepSafe(5000.0);
-    StartLaunch(me, at, vx, vy, up);
+    onFeet_.Start(me.a, me.b, at.z, static_cast<std::uint64_t>(now_), Caller());
+    if (!Has(kApplyForce)) return StartLaunch(me, at, vx, vy, up);
+    climb_.Start(at.z, metres, vx, vy);
+    climbAt_ = now_;
+    Place(me, {at.x, at.y, at.z + 0.5f});
+    Call(native::kSetEntityVelocity, {me.a, me.b, Bits(vx, vy), Bits(up)});
+}
+
+// A super jump's way up, and its landing on your feet (JumpLanding.h). Unhurt
+// until then.
+void Script::StepOnFeet() {
+    if (!onFeet_.On()) return;
+    const Ref me = Me();
+    Vec3 at;
+    if (trip_.on || fly_.on || !onFeet_.Is(me.a, me.b) || Car() || !Position(at)) {
+        onFeet_.End(Caller());
+        climb_.End();
+        return;
+    }
+    const float dt = static_cast<float>(now_ - climbAt_) / 1000.0f;
+    climbAt_ = now_;
+    const auto push = climb_.Step(dt, at.x, at.y, at.z);
+    if (climb_.On()) {
+        Call(kApplyForce, {me.a, me.b, 1, Bits(push.x, push.y), Bits(push.z), 0, 0, 0, 0, 1, 1, 0, 1});
+    }
+    KeepSafe(1000.0);
+    onFeet_.Step(at.z, static_cast<std::uint64_t>(now_), Caller());
 }
 
 void Script::StepAirJump() {
@@ -770,19 +802,15 @@ void Script::StepFly() {
     fly_.last = now_;
     const float forward = flyForward_, right = flyRight_, up = flyUp_;
     if (trip_.on || (forward == 0.0f && right == 0.0f && up == 0.0f)) return;
-    // Where the camera looks: pitch and heading, in degrees.
     Cells rot;
     float pitch = 0.0f, heading = 0.0f;
     if (Call(native::kGetGameplayCamRot, {2}, &rot)) {
         pitch = AsFloat(rot[0]);
         heading = AsFloat(rot[1]);
     }
-    if (!Finite(pitch, heading)) pitch = heading = 0.0f;
-    constexpr float kDegrees = 3.14159265f / 180.0f;
-    const float p = pitch * kDegrees, h = heading * kDegrees, step = (flyFast_ ? 45.0f : 12.0f) * dt;
-    fly_.at.x += (-std::sin(h) * std::cos(p) * forward + std::cos(h) * right) * step;
-    fly_.at.y += (std::cos(h) * std::cos(p) * forward + std::sin(h) * right) * step;
-    fly_.at.z += (std::sin(p) * forward + up) * step;
+    float to[3] = {fly_.at.x, fly_.at.y, fly_.at.z};
+    gta6::angle::Move(to, pitch, heading, forward, right, up, (flyFast_ ? 45.0f : 12.0f) * dt);
+    fly_.at = {to[0], to[1], to[2]};
     Place(who, fly_.at);
 }
 

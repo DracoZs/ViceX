@@ -11,6 +11,7 @@
 #include <cstring>
 #include <random>
 
+#include "gta6/Angles.h"
 #include "gta6/GameActions.h"
 
 namespace vicex::gta6 {
@@ -39,7 +40,7 @@ constexpr std::uint64_t kCombatAttribute = 0xF86A1FE660886B8C;    // SET_PED_COM
 constexpr std::uint64_t kWander = 0xD8B095E444631F88;             // TASK_WANDER_STANDARD(ped, 10f, 10)
 constexpr std::uint64_t kHandsUp = 0x865806EF0D154CE6;            // TASK_HANDS_UP(ped, ms, facing, -1, 0)
 constexpr std::uint64_t kFleeFrom = 0x9202831602BAE8A5;           // TASK_FLEE_PED(ped, from, 0, 0)
-constexpr std::uint64_t kDropTasks = 0x834CDF67555CB075;          // CLEAR_PED_TASKS_IMMEDIATELY(ped, 0, 0)
+constexpr std::uint64_t kDropTasks = native::kClearPedTasksImmediately;
 constexpr std::uint64_t kScenario = 0xEDD6EAB0ADB4ABC9;           // TASK_START_SCENARIO_IN_PLACE_HASH(ped, name, -1, enter, 0, -1f, 0)
 constexpr std::uint64_t kCollision = 0xF6BAC47309907DF6;          // SET_ENTITY_COLLISION(entity, on, physics, 0)
 constexpr std::uint64_t kNoLongerNeeded = 0xE9D4698BB68E2D07;     // SET_ENTITY_AS_NO_LONGER_NEEDED(Entity*)
@@ -1082,13 +1083,8 @@ void GameActions::StepCamera(unsigned long long frame, bool on) {
     cam_.tick = now;
     const std::uint32_t input = flyInput_.load();
     const auto unpack = [input](int shift) { return static_cast<std::int8_t>((input >> shift) & 0xFF) / 100.0f; };
-    float dir[3];
-    CameraDirection(FloatOf(rot[0]), FloatOf(rot[1]), dir);
-    const float heading = FloatOf(rot[1]) * 3.14159265f / 180.0f;
     const float step = cameraSpeed_.load() * (((input >> 24) & 1) != 0 ? 4.0f : 1.0f) * dt;
-    cam_.at[0] += (dir[0] * unpack(0) + std::cos(heading) * unpack(8)) * step;
-    cam_.at[1] += (dir[1] * unpack(0) + std::sin(heading) * unpack(8)) * step;
-    cam_.at[2] += (dir[2] * unpack(0) + unpack(16)) * step;
+    angle::Move(cam_.at, FloatOf(rot[0]), FloatOf(rot[1]), unpack(0), unpack(8), unpack(16), step);
     if (!Finite(cam_.at)) return end();
     const std::uint64_t place[4] = {cell(), PackXy(cam_.at[0], cam_.at[1]), Bits(cam_.at[2]), 0};
     Native(kCameraPlace, place, 4, nullptr);
@@ -1297,9 +1293,8 @@ void GameActions::DoObjectAct(ObjectAct act) {
         case ObjectAct::Right: {
             std::uint64_t heading[4] = {};
             if (!Native(native::kGetEntityHeading, object_, 2, heading)) return;
-            float to = FloatOf(heading[0]) + (act == ObjectAct::Left ? objectTurn_.load() : -objectTurn_.load());
-            if (to >= 360.0f) to -= 360.0f;
-            if (to < 0.0f) to += 360.0f;
+            const float turn = angle::ToRadians(objectTurn_.load());
+            const float to = angle::Heading(FloatOf(heading[0]) + (act == ObjectAct::Left ? turn : -turn));
             const std::uint64_t args[3] = {object_[0], object_[1], Bits(to)};
             Native(native::kSetEntityHeading, args, 3, nullptr);
             return;

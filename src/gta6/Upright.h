@@ -9,12 +9,13 @@
 #include <cstring>
 #include <initializer_list>
 
+#include "gta6/Angles.h"
 #include "gta6/NativeHashes.h"
 
 namespace vicex::gta6::upright {
 
 constexpr std::uint64_t kUprightValue = 0xAE9F3C41A9C67419;    // GET_ENTITY_UPRIGHT_VALUE(entity) -> 1 upright, -1 on its roof
-constexpr std::uint64_t kSetEntityRotation = 0x0121BBE16337CEB2;  // SET_ENTITY_ROTATION(entity, degrees, order, true)
+constexpr std::uint64_t kSetEntityRotation = 0x0121BBE16337CEB2;  // SET_ENTITY_ROTATION(entity, turn, order, true)
 constexpr float kLevel = 0.8f;       // a steep street still counts as upright
 constexpr float kHighUp = 6.0f;      // metres over the ground: flying, not lying there
 
@@ -37,13 +38,11 @@ inline float FromSlot(std::uint64_t slot, int half = 0) {
     return value;
 }
 
-// The way the vehicle's nose points, in degrees as the game counts them (0
-// north, 90 west). Upside down, the game's own heading may give the mirror of
+// The way the vehicle's nose points, as the game counts it (Angles.h). Upside down, the game's own heading may give the mirror of
 // it, so it's taken from the nose, unless that points up or down.
 inline float NoseHeading(float x, float y, float otherwise) {
     if (!std::isfinite(x) || !std::isfinite(y) || x * x + y * y < 0.04f) return std::isfinite(otherwise) ? otherwise : 0.0f;
-    const float degrees = std::atan2(-x, y) * 180.0f / 3.14159265f;
-    return degrees < 0.0f ? degrees + 360.0f : degrees;
+    return angle::Heading(std::atan2(-x, y));
 }
 
 // `call(hash, {arguments}, out)` runs a command, with its result in out[4];

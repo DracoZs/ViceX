@@ -1,8 +1,8 @@
 // Which game host ViceX runs in, told by the process's exe: darner, larp, or
 // one of the hosts made from larp: VODKA (github.com/skuza-oss/vodka),
-// Tequila (github.com/neon-agi/tequila), DarlingLucia
-// (github.com/Praisser/DarlingLucia), victory-bogdy (on Radicle), VIctory
-// Suspect (github.com/DKSus17/Suspect), Kelvaroq (github.com/fablinoo/kelvaroq)
+// Tequila (github.com/recompdev/tequila), DarlingLucia
+// (github.com/Praisser/DarlingLucia), victory-bogdy (on Radicle), Suspect
+// (github.com/DKSus17/Suspect), Kelvaroq (github.com/fablinoo/kelvaroq)
 // and CoroQ (coroq.app), made from Kelvaroq; and Mandy (getmandy.ch), whose
 // program is leonida.exe. LarpMoreBetter is larp too, under its own exe names.
 //
@@ -10,7 +10,7 @@
 // so most of ViceX doesn't need to know; what differs is how a trainer keeps
 // the controller from the game while its menu is open: darner and larp share
 // a page for it (DARNER_TRAINER=1, LARP_TRAINER=1, DarnerPadHold.h), and so
-// do VIctory Suspect (SUSPECT_TRAINER=1) and Mandy (LEONIDA_TRAINER=1, or
+// do Suspect Classic (SUSPECT_TRAINER=1) and Mandy (LEONIDA_TRAINER=1, or
 // darner's); the others have none (XInputPadHold.h).
 //
 // Darner Native is darner without that image: the game itself is the process's
@@ -18,6 +18,18 @@
 // page for trainers either. Mandy's native engine is made the same way: the
 // game runs as leonida-native-game.exe, with leonida_native.dll. And so is
 // LarpMoreBetter's from 0.9 on: the game is larp.exe, with larp_runtime.dll.
+// Tequila's native renderer runs the game as native\tequila.exe, with
+// tequila_native.dll; the tequila.exe above it starts it, loads no mods then
+// and waits until it's over.
+// neon-agi's Tequila became MERLIN on 2026-12-29 (github.com/neon-agi/merlin;
+// recompdev's goes on as Tequila): merlin.exe where tequila.exe was before 0.8 (runner\bin): the same host here.
+// Suspect has two engines from 3.0 on: Classic, made from larp, and Native, which
+// is Darner Native under names of its own: native\suspect-native.exe with
+// suspect_native.dll. While Native loads the mods it shows itself to them as
+// darner.exe, so there the library tells the host, not the exe (HostProgram).
+// So it is in vodka-continued's native renderer: native\vodka-native.exe
+// prepares the game and starts it as a larp.exe in its cache, with
+// hustler_game.dll; that larp.exe is VODKA, not larp.
 #pragma once
 
 #include <windows.h>
@@ -51,6 +63,9 @@ inline bool IsFlavourOf(std::wstring_view start, std::wstring_view name) {
     return !IsHelperName(name);
 }
 
+constexpr const wchar_t* kSuspectNativeExe = L"suspect-native.exe";
+constexpr const wchar_t* kVodkaNativeExe = L"vodka-native.exe";
+
 // From the exe's file name, any case: "vodka.exe" -> Vodka.
 inline Host HostFromExeName(std::wstring_view fileName) {
     std::wstring name(fileName);
@@ -60,11 +75,14 @@ inline Host HostFromExeName(std::wstring_view fileName) {
     // Made from larp too, and it maps the game the same way.
     if (name == L"minixs.exe") return Host::Larp;
     if (name == L"vodka.exe" || IsFlavourOf(L"vodka-", name)) return Host::Vodka;
-    if (name == L"tequila.exe") return Host::Tequila;
+    if (name == L"tequila.exe" || name == L"merlin.exe") return Host::Tequila;
     // Its launcher starts the game under a second name, victory.exe.
     if (name == L"darlinglucia.exe" || name == L"victory.exe") return Host::DarlingLucia;
     if (name == L"victory-amd.exe" || name == L"bogdy.exe") return Host::Bogdy;
+    // Up to 2.4, and then Classic and Native.
     if (name == L"victory-suspect.exe" || IsFlavourOf(L"victory-suspect-", name)) return Host::Suspect;
+    if (name == L"suspect-classic.exe" || IsFlavourOf(L"suspect-classic-", name)) return Host::Suspect;
+    if (name == kSuspectNativeExe) return Host::Suspect;
     // The game's process; Coroq.exe and Kelvaroq.exe are their launchers.
     // victory-bogdy's edition for NVIDIA cards is made from CoroQ, not from larp.
     if (name == L"bogdy-engine.exe" || IsFlavourOf(L"bogdy-engine-", name)) return Host::BogdyNvidia;
@@ -84,7 +102,7 @@ inline const char* HostName(Host host) {
         case Host::DarlingLucia: return "DarlingLucia";
         case Host::Bogdy: return "victory-bogdy";
         case Host::BogdyNvidia: return "victory-bogdy (NVIDIA)";
-        case Host::Suspect: return "VIctory Suspect";
+        case Host::Suspect: return "Suspect";
         case Host::Coroq: return "CoroQ";
         case Host::Kelvaroq: return "Kelvaroq";
         case Host::Mandy: return "Mandy";
@@ -94,7 +112,7 @@ inline const char* HostName(Host host) {
 }
 
 // Whether the pad is held on the host's own XInputGetState import. darner has
-// its page for that. larp, VIctory Suspect and Mandy have one too, off unless
+// its page for that. larp, Suspect Classic and Mandy have one too, off unless
 // they were told otherwise (`trainerPage`, TrainerPageOn), and the other hosts
 // made from larp have none; nor has a native engine (`native`).
 inline bool HoldsPadOnImport(Host host, bool trainerPage, bool native = false) {
@@ -126,7 +144,7 @@ inline const char* HostDefaultKey(Host host, const std::string& setting) {
     return "";
 }
 
-// Whether larp, VIctory Suspect or Mandy was told to share its controller page.
+// Whether larp, Suspect Classic or Mandy was told to share its controller page.
 inline bool TrainerPageOn(Host host) {
     const auto on = [](const wchar_t* name) {
         wchar_t value[8] = {};
@@ -148,14 +166,28 @@ inline bool KeepsXInputGetStateEx(Host host) {
     return host == Host::Coroq || host == Host::Kelvaroq || host == Host::BogdyNvidia;
 }
 
-// The host this process is: its exe's file name.
+// The program this process is, with its folder: its exe's path, or in Suspect
+// Native and vodka-continued's native renderer their own name in that folder,
+// whatever name the exe has.
+// Empty when Windows doesn't say.
+inline std::wstring HostProgram() {
+    std::wstring path(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    path.resize(length < path.size() ? length : 0);
+    const wchar_t* const own = GetModuleHandleW(L"suspect_native.dll") != nullptr ? kSuspectNativeExe
+                               : GetModuleHandleW(L"hustler_game.dll") != nullptr ? kVodkaNativeExe
+                                                                                  : nullptr;
+    if (!path.empty() && own != nullptr) {
+        path.resize(path.find_last_of(L"\\/") + 1);  // npos + 1 is 0: a name alone
+        path += own;
+    }
+    return path;
+}
+
+// The host this process is.
 inline Host CurrentHost() {
-    wchar_t path[MAX_PATH] = {};
-    const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-    if (length == 0 || length >= MAX_PATH) return Host::Unknown;
-    std::wstring_view full(path, length);
-    const std::size_t slash = full.find_last_of(L"\\/");
-    return HostFromExeName(slash == std::wstring_view::npos ? full : full.substr(slash + 1));
+    const std::wstring path = HostProgram();
+    return HostFromExeName(std::wstring_view(path).substr(path.find_last_of(L"\\/") + 1));
 }
 
 }  // namespace vicex::gta6

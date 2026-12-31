@@ -3,7 +3,7 @@ rem ============================================================================
 rem  ViceX installer
 rem
 rem  Extract the zip anywhere, then double-click this file. It asks which game build you want ViceX in
-rem  (LarpCity, LarpMoreBetter, darner, Tequila, DarlingLucia, victory-bogdy, vodka-continued, VIctory Suspect,
+rem  (LarpCity, LarpMoreBetter, darner, Tequila, DarlingLucia, victory-bogdy, vodka-continued, Suspect,
 rem  CoroQ, Kelvaroq or Mandy), finds that build on this PC and copies ViceX into the folder the build loads mods from. Nothing is
 rem  changed until you say yes.
 rem
@@ -13,12 +13,12 @@ rem   - copies mods\vicex.dll and the mods\vicex folder into the build's mods fo
 rem       LarpCity and LarpMoreBetter  the mods folder beside their bin folder
 rem       darner   %LOCALAPPDATA%\darner\mods (darner's home), and turns darner's mods folder on
 rem                (DARNER_MODS=1 in darner-settings.txt; the old file is saved first);
-rem       Tequila  the mods folder beside Tequila's bin folder (runner\mods)
+rem       Tequila  the mods folder beside tequila.exe (before 0.8, and in MERLIN, neon-agi's: beside its bin folder, runner\mods)
 rem       DarlingLucia  %LOCALAPPDATA%\DarlingLucia\Mods (its launcher's), and lets its launcher load mods
 rem                ("allowNativeMods" in launcher-settings.json; the old file is saved first);
 rem       victory-bogdy  the mods folder beside victory-amd.exe, in the engine version you choose; its edition for
 rem                NVIDIA cards: %LOCALAPPDATA%\Bogdy\mods, and it starts only the mods you switch on, as CoroQ
-rem       VIctory Suspect  %LOCALAPPDATA%\VIctorySuspect\mods (its launcher's, for every engine version)
+rem       Suspect          %LOCALAPPDATA%\Suspect\mods (its launcher's, for both engines; VIctorySuspect\mods up to 2.4)
 rem       CoroQ    %LOCALAPPDATA%\Coroq\mods. CoroQ starts only the mods you switch on: this tells you where
 rem       Kelvaroq %LOCALAPPDATA%\Kelvaroq\mods, and the same switch
 rem       Mandy    the mods folder beside leonida.exe (or the one a folder above, if only that one is there);
@@ -57,7 +57,7 @@ exit /b %ERRORLEVEL%
 
 ###VICEX-INSTALLER###
 # Test hooks, never set by players: VICEX_INSTALLER_HOME stands in for %LOCALAPPDATA%\ViceX,
-# VICEX_TEST_LOCALAPPDATA for %LOCALAPPDATA% (darner's home, DarlingLucia's, victory-bogdy's, VIctory Suspect's, CoroQ's, Kelvaroq's), VICEX_TEST_SEARCH for the folders searched
+# VICEX_TEST_LOCALAPPDATA for %LOCALAPPDATA% (darner's home, DarlingLucia's, victory-bogdy's, Suspect's, CoroQ's, Kelvaroq's), VICEX_TEST_SEARCH for the folders searched
 # (separated by ;). With VICEX_INSTALLER_HOME set, nothing outside the test's folders is read or looked at:
 # no running games, no old launcher, no VODKA settings, no registry.
 $ErrorActionPreference = 'Stop'
@@ -69,18 +69,18 @@ $StateDir = if ($Testing) { $env:VICEX_INSTALLER_HOME } else { Join-Path $env:LO
 $InstallsFile = Join-Path $StateDir 'installs.txt'
 $Stamp = Get-Date -Format 'yyyy-MM-dd_HHmmss'
 # VODKA has ended and vodka-continued carries it on: both are the 'vodka' build, and the menu names the second.
-$Builds = [ordered]@{ vodka = 'vodka-continued or VODKA'; larp = 'LarpCity or LarpMoreBetter'; darner = 'darner'; tequila = 'Tequila'
-                      darlinglucia = 'DarlingLucia'; bogdy = 'victory-bogdy'; suspect = 'VIctory Suspect'; coroq = 'CoroQ'
+$Builds = [ordered]@{ vodka = 'vodka-continued or VODKA'; larp = 'LarpCity or LarpMoreBetter'; darner = 'darner'; tequila = 'Tequila or MERLIN'
+                      darlinglucia = 'DarlingLucia'; bogdy = 'victory-bogdy'; suspect = 'Suspect'; coroq = 'CoroQ'
                       kelvaroq = 'Kelvaroq'; mandy = 'Mandy' }
 # The menu's key for each build.
 $Offered = @{ '1' = 'larp'; '2' = 'darner'; '3' = 'tequila'; '4' = 'darlinglucia'; '5' = 'bogdy'; '6' = 'vodka'; '7' = 'suspect'
               '8' = 'coroq'; '9' = 'kelvaroq'; 'M' = 'mandy' }
-$AllBuilds = 'LarpCity, LarpMoreBetter, darner, Tequila, DarlingLucia, victory-bogdy, vodka-continued, VIctory Suspect, CoroQ, Kelvaroq and Mandy'
+$AllBuilds = 'LarpCity, LarpMoreBetter, darner, Tequila, DarlingLucia, victory-bogdy, vodka-continued, Suspect, CoroQ, Kelvaroq and Mandy'
 # The processes each build's game runs as (VODKA's first releases ran as larp.exe; larp has builds for one processor,
 # larp-v3.exe or larp-zen4.exe, and its launcher isn't one of them; DarlingLucia's launcher starts the game as victory.exe, and would write its settings over ours).
-$Processes = @{ vodka = @('vodka', 'vodka-continued', 'larp'); larp = @('larp', 'larp-*'); darner = @('darner')
-                tequila = @('tequila'); darlinglucia = @('victory', 'DarlingLucia', 'DarlingLucia Launcher')
-                bogdy = @('victory-amd', 'bogdy', 'bogdy-engine', 'bogdy-engine-*'); suspect = @('victory-suspect', 'victory-suspect-*')
+$Processes = @{ vodka = @('vodka', 'vodka-continued', 'vodka-native', 'larp'); larp = @('larp', 'larp-*'); darner = @('darner')
+                tequila = @('tequila', 'merlin'); darlinglucia = @('victory', 'DarlingLucia', 'DarlingLucia Launcher')
+                bogdy = @('victory-amd', 'bogdy', 'bogdy-engine', 'bogdy-engine-*'); suspect = @('suspect-classic', 'suspect-classic-*', 'suspect-native', 'victory-suspect', 'victory-suspect-*')
                 coroq = @('coroq-engine', 'coroq-engine-*'); kelvaroq = @('kelvaroq-engine', 'kelvaroq-engine-*')
                 mandy = @('leonida') }  # its native engine's game runs below it, and ends with it
 # The ones whose exe isn't in the folder their mods are in.
@@ -372,10 +372,28 @@ function Bogdy-Versions {
     return @($roots | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-ChildItem -LiteralPath $_ -Directory -ErrorAction SilentlyContinue } |
         Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'victory-amd.exe') } | Sort-Object LastWriteTime -Descending | ForEach-Object { $_.FullName })
 }
-# VIctory Suspect's launcher has every engine version load the mods of its home, and so does the engine by itself.
+# Suspect's launcher has both its engines, Classic and Native, load the mods of its home, and so does Classic by itself.
+# The home is the folder a variable names, or the one picked in the launcher (home.txt), or %LOCALAPPDATA%\Suspect. Up to
+# 2.4 that one was VIctorySuspect: 3.0's launcher renames it the first time it can, with the mods in it, and until then
+# both engines go on using it (the same rule as theirs, home/place.rs and config.rs).
 function Suspect-Home {
-    if (-not $Testing -and $env:VICTORY_SUSPECT_HOME) { return (Trim-Folder $env:VICTORY_SUSPECT_HOME) }
-    return (Join-Path $Local 'VIctorySuspect')
+    if (-not $Testing) {
+        foreach ($dir in $env:SUSPECT_HOME, $env:VICTORY_SUSPECT_HOME) { if ($dir) { return (Trim-Folder $dir) } }
+    }
+    $new = Join-Path $Local 'Suspect'; $old = Join-Path $Local 'VIctorySuspect'
+    $note = Join-Path $new 'home.txt'
+    if (Test-Path -LiteralPath $note) {
+        try {
+            $dir = [IO.File]::ReadAllText($note).Trim()
+            if ($dir -match '^([A-Za-z]:\\|\\\\)' -and (Test-Path -LiteralPath $dir -PathType Container)) { return (Trim-Folder $dir) }
+        } catch {}
+    }
+    $played = { param($dir) foreach ($part in 'versions', 'data', 'native') { if (Test-Path -LiteralPath (Join-Path $dir $part)) { return $true } }; return $false }
+    if (Test-Path -LiteralPath $old) {
+        $taken = (Test-Path -LiteralPath (Join-Path $new 'launcher\home.lock')) -and (& $played $new)
+        if (-not $taken -and (-not (Test-Path -LiteralPath $new) -or (& $played $old))) { return $old }
+    }
+    return $new
 }
 # Its edition for NVIDIA cards is made from CoroQ: one mods folder, for every version its launcher keeps elsewhere.
 # The other edition may have a Bogdy folder too, without mods.
@@ -443,15 +461,18 @@ function Resolve-Build([string]$path) {
         if ($leaf -ieq 'bin') { $f = Split-Path -Parent $f }
         return Target 'darlinglucia' $f  # without its launcher: the mods folder beside bin
     }
-    # VIctory Suspect, CoroQ and Kelvaroq load mods from their homes, not from their program's folder.
+    # Suspect, CoroQ and Kelvaroq load mods from their homes, not from their program's folder.
     $suspect = Suspect-Home; $coroq = Coroq-Home; $kelvaroq = Kelvaroq-Home
+    # Or where its engines are in it: Native, made from darner, may have a darner.exe beside it.
     if ($f -ieq $suspect) { return Target 'suspect' $suspect }
+    foreach ($part in 'versions', 'native') { if ("$f\".StartsWith("$(Join-Path $suspect $part)\", [StringComparison]::OrdinalIgnoreCase)) { return Target 'suspect' $suspect } }
     if ($f -ieq $coroq) { return Target 'coroq' $coroq }
     if ($f -ieq $kelvaroq) { return Target 'kelvaroq' $kelvaroq }
     # And victory-bogdy for NVIDIA, by its home, its launcher's folder of versions or the program in one.
     foreach ($nvidia in (Bogdy-Nvidia), (Join-Path $Local 'VIctoryBogdy-NVIDIA')) { if ($f -ieq $nvidia) { return Target 'bogdy' (Bogdy-Nvidia) } }
     foreach ($exe in 'bogdy-engine.exe', 'native\bogdy-engine.exe') { if (Test-Path -LiteralPath (Join-Path $f $exe)) { return Target 'bogdy' (Bogdy-Nvidia) } }
-    foreach ($exe in 'victory-suspect.exe', 'bin\victory-suspect.exe', 'VIctory-Suspect-Launcher.exe', 'suspect-launcher.exe') {
+    foreach ($exe in 'suspect-classic.exe', 'bin\suspect-classic.exe', 'suspect-native.exe', 'native\suspect-native.exe', 'Suspect-Launcher.exe',
+        'victory-suspect.exe', 'bin\victory-suspect.exe', 'VIctory-Suspect-Launcher.exe') {
         if (Test-Path -LiteralPath (Join-Path $f $exe)) { return Target 'suspect' $suspect }
     }
     foreach ($exe in 'Coroq.exe', 'coroq-engine.exe', 'native\coroq-engine.exe') {
@@ -462,7 +483,13 @@ function Resolve-Build([string]$path) {
     }
     foreach ($dir in $f, (Join-Path $f 'bin')) { if (Test-Path -LiteralPath (Join-Path $dir 'leonida.exe')) { return Target 'mandy' (Mandy-Root $dir) } }
     foreach ($exe in 'victory-amd.exe', 'bogdy.exe') { if (Test-Path -LiteralPath (Join-Path $f $exe)) { return Target 'bogdy' $f } }
-    if ($leaf -ieq 'bin' -and (Test-Path -LiteralPath (Join-Path $f 'tequila.exe'))) { $f = Split-Path -Parent $f }
+    # Tequila from 0.8 on: tequila.exe in its folder, mods beside it, and its native renderer's game a folder below
+    # (native\tequila.exe). Before: runner\bin\tequila.exe, and mods beside bin. So it is in MERLIN too (neon-agi's Tequila
+    # until 2026-12-29), with merlin.exe; that goes first, for a Tequila folder MERLIN was put into.
+    if ($leaf -ieq 'bin' -and (Test-Path -LiteralPath (Join-Path $f 'merlin.exe'))) { return Target 'tequila' (Split-Path -Parent $f) }
+    foreach ($dir in $f, (Join-Path $f 'runner')) { if (Test-Path -LiteralPath (Join-Path $dir 'bin\merlin.exe')) { return Target 'tequila' $dir } }
+    if ($leaf -in 'bin', 'native' -and (Test-Path -LiteralPath (Join-Path $f 'tequila.exe'))) { $f = Split-Path -Parent $f }
+    if (Test-Path -LiteralPath (Join-Path $f 'tequila.exe')) { return Target 'tequila' $f }
     foreach ($dir in $f, (Join-Path $f 'runner')) { if (Test-Path -LiteralPath (Join-Path $dir 'bin\tequila.exe')) { return Target 'tequila' $dir } }
     if ($leaf -ieq 'bin' -and (Get-ChildItem -LiteralPath $f -Filter 'larp*.exe' -ErrorAction SilentlyContinue)) { $f = Split-Path -Parent $f }
     foreach ($exe in 'vodka.exe', 'vodka-continued.exe') { if (Test-Path -LiteralPath (Join-Path $f $exe)) { return Target 'vodka' $f } }
@@ -482,6 +509,8 @@ function Read-Installs {
     foreach ($line in [IO.File]::ReadAllLines($InstallsFile)) {
         $p = $line.Split('|')
         if ($p.Count -ge 2 -and $Builds.Contains($p[0])) {
+            # Suspect 3.0's launcher gives the folder of the versions before a new name, with ViceX in it.
+            if ($p[0] -eq 'suspect' -and -not (Test-Path -LiteralPath $p[1])) { $p[1] = $p[1] -replace '\\VIctorySuspect\\', '\Suspect\' }
             [pscustomobject]@{ Build = $p[0]; Mods = (Trim-Folder $p[1]); Version = $(if ($p.Count -ge 3) { $p[2] } else { '' }) }
         }
     }
@@ -531,7 +560,13 @@ function Find-Builds([string]$only) {
             try { & $add (Resolve-Build ([string](Get-ItemProperty -Path "HKCU:\Software\$key" -Name InstallDir -ErrorAction Stop).InstallDir)) } catch {}
         }
         & $add (Resolve-Build (Join-Path $env:LOCALAPPDATA 'VODKA'))
-        try { & $add (Resolve-Build ([string](Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TEQUILA' -Name InstallLocation -ErrorAction Stop).InstallLocation)) } catch {}
+        try {
+            $config = Get-Content -LiteralPath (Join-Path $env:APPDATA 'app.tequila.launcher\launcher-config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+            & $add (Resolve-Build ([string]$config.paths.larpExe))
+        } catch {}
+        foreach ($key in 'MERLIN', 'TEQUILA') {
+            try { & $add (Resolve-Build ([string](Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$key" -Name InstallLocation -ErrorAction Stop).InstallLocation)) } catch {}
+        }
     }
     & $add (Resolve-Build (Join-Path $Local 'Vodka Continued'))  # where its setup puts it
     $lucia = Lucia-Home
@@ -561,7 +596,7 @@ function Find-Builds([string]$only) {
         foreach ($dir in Get-ChildItem -LiteralPath $b[0] -Directory -Recurse -Depth ($b[1] - 1) -Force -ErrorAction SilentlyContinue) {
             Show-Busy
             if ($dir.Name -in 'AppData', 'node_modules', '.git', 'Windows', '$Recycle.Bin', 'ProgramData') { continue }
-            foreach ($exe in 'vodka.exe', 'vodka-continued.exe', 'bin\larp.exe', 'larp.exe', 'larp-launcher.exe', 'bin\tequila.exe', 'victory-amd.exe', 'bin\DarlingLucia.exe', 'victory-suspect.exe', 'VIctory-Suspect-Launcher.exe',
+            foreach ($exe in 'vodka.exe', 'vodka-continued.exe', 'bin\larp.exe', 'larp.exe', 'larp-launcher.exe', 'tequila.exe', 'bin\tequila.exe', 'bin\merlin.exe', 'victory-amd.exe', 'bin\DarlingLucia.exe', 'suspect-classic.exe', 'suspect-native.exe', 'Suspect-Launcher.exe', 'victory-suspect.exe', 'VIctory-Suspect-Launcher.exe',
                 'native\coroq-engine.exe', 'native\kelvaroq-engine.exe', 'native\bogdy-engine.exe', 'leonida.exe') {
                 if (Test-Path -LiteralPath (Join-Path $dir.FullName $exe)) { & $add (Resolve-Build $dir.FullName); break }
             }
@@ -801,8 +836,8 @@ function Ask-Folder {
     while ($true) {
         Write-Host ''
         Say 'Drag the file you start the game with onto this window and press Enter'
-        Say '(larp.exe or larp-launcher.exe, darner.exe, tequila.exe, DarlingLucia''s launcher,'
-        Say 'victory-amd.exe, vodka-continued.exe, VIctory Suspect''s launcher, Coroq.exe, Kelvaroq.exe, leonida.exe), or paste the folder it is in.'
+        Say '(larp.exe or larp-launcher.exe, darner.exe, tequila.exe, merlin.exe, DarlingLucia''s launcher,'
+        Say 'victory-amd.exe, vodka-continued.exe, Suspect''s launcher, Coroq.exe, Kelvaroq.exe, leonida.exe), or paste the folder it is in.'
         Say 'How: open the folder in File Explorer, click its address bar, press Ctrl+C, then right-click here.'
         Say 'An empty line quits.'
         $p = AskLine 'File or folder: '
@@ -810,7 +845,7 @@ function Ask-Folder {
         $t = Resolve-Build $p
         if ($t) { return $t }
         if (-not (Test-Path -LiteralPath $p)) { Say "`"$p`" doesn't exist. Check the path and try again." }
-        else { Say "There's no game build ViceX knows (larp.exe, darner.exe, bin\tequila.exe, DarlingLucia.exe, victory-amd.exe, vodka-continued.exe, victory-suspect.exe, Coroq.exe, Kelvaroq.exe or leonida.exe) in `"$p`". Try the folder you start the game from." }
+        else { Say "There's no game build ViceX knows (larp.exe, darner.exe, tequila.exe, merlin.exe, DarlingLucia.exe, victory-amd.exe, vodka-continued.exe, suspect-classic.exe, suspect-native.exe, Coroq.exe, Kelvaroq.exe or leonida.exe) in `"$p`". Try the folder you start the game from." }
     }
 }
 # Where to act among `list`: one, after asking. 'A' as the answer installs into all of them (install only).
@@ -881,22 +916,22 @@ if ($Want) {
     if ($Builds.Contains($Want.ToLowerInvariant())) { $only = $Want.ToLowerInvariant() }
     else {
         $t = Resolve-Build $Want
-        if (-not $t) { Say "`"$Want`" isn't a game build's folder (no larp.exe, darner.exe, bin\tequila.exe, DarlingLucia.exe, victory-amd.exe, vodka-continued.exe, victory-suspect.exe, Coroq.exe, Kelvaroq.exe or leonida.exe there)."; Finish 1 }
+        if (-not $t) { Say "`"$Want`" isn't a game build's folder (no larp.exe, darner.exe, tequila.exe, merlin.exe, DarlingLucia.exe, victory-amd.exe, vodka-continued.exe, suspect-classic.exe, suspect-native.exe, Coroq.exe, Kelvaroq.exe or leonida.exe there)."; Finish 1 }
         $targets = @($t)
     }
 } elseif (-not $Yes) {
-    $WhichBuild = 'Which build? 1 = LarpCity or LarpMoreBetter, 2 = darner, 3 = Tequila, 4 = DarlingLucia, 5 = victory-bogdy, 6 = vodka-continued, 7 = VIctory Suspect, 8 = CoroQ, 9 = Kelvaroq, M = Mandy, F = show the folder, Q = quit: '
+    $WhichBuild = 'Which build? 1 = LarpCity or LarpMoreBetter, 2 = darner, 3 = Tequila or MERLIN, 4 = DarlingLucia, 5 = victory-bogdy, 6 = vodka-continued, 7 = Suspect, 8 = CoroQ, 9 = Kelvaroq, M = Mandy, F = show the folder, Q = quit: '
     Say
     if ($Action -eq 'install') {
         Say 'Which game build do you want ViceX in?'
         Say
         Say '  [1] LarpCity or LarpMoreBetter'
         Say '  [2] darner'
-        Say '  [3] Tequila'
+        Say '  [3] Tequila or MERLIN'
         Say '  [4] DarlingLucia'
         Say '  [5] victory-bogdy'
         Say '  [6] vodka-continued'
-        Say '  [7] VIctory Suspect'
+        Say '  [7] Suspect'
         Say '  [8] CoroQ'
         Say '  [9] Kelvaroq'
         Say '  [M] Mandy'

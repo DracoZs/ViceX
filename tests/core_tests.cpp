@@ -142,6 +142,7 @@ public:
         drawn.clear();
         icons.clear();
         glowAt.clear();
+        dim = 0.0f;
     }
     bool Drew(const std::string& text) const {
         for (const auto& label : labels) {
@@ -177,6 +178,10 @@ public:
         frameCalls += line + text + "\n";
     }
     void DrawBox(float x, float y, float w, float h, brand::Rgba c) override { Record("box", x, y, w, h, c); }
+    void DimGame(float amount) override { dim = amount; }
+    bool InFront() override { return inFront; }
+    bool inFront = true;
+    float dim = 0.0f;  // this frame's
     void DrawLabel(const std::string& text, float x, float y, float scale, brand::Rgba c, TextAlign align,
                    float rightEdge) override {
         Record("label", x, y, scale, rightEdge, c, text);
@@ -455,15 +460,15 @@ constexpr int kMain = 0, kPlayer = 1, kVehicles = 2, kWorld = 4, kTeleport = 5, 
 // Rows of Settings.
 enum SettingsRow {
     kLanguageRow, kOpenKeyRow, kPadOpenRow, kMenuStyleRow, kMenuSizeRow, kMenuPositionRow, kAccentModeRow, kFixedColorRow, kChaseRow, kAnimatedLogoRow,
-    kReduceMotionRow, kFavoriteKeysRow, kShortcutKeysRow, kKeysRow, kProfilesRow, kHologramRow,
-    kResetRow, kStarRow, kAboutRow
+    kReduceMotionRow, kWelcomeRow, kFavoriteKeysRow, kShortcutKeysRow, kKeysRow, kProfilesRow, kHologramRow,
+    kResetRow, kDiscordRow, kStarRow, kAboutRow
 };
 
 struct Fixture {
-    // The default: a player who has seen the first-run hint (FirstRunHintOnce
+    // The default: a player who has the welcome screen off (WelcomeScreen
     // starts from nothing).
     // Most groups check Obsidian's drawing, so it is picked here; SidebarIsTheDefault checks the default.
-    explicit Fixture(std::string savedSettings = "menu.open_hint_shown=1\nmenu.style=0\nmenu.style_sidebar=1\n", std::vector<GameOption> own = {},
+    explicit Fixture(std::string savedSettings = "menu.welcome=2\nmenu.style=0\nmenu.style_sidebar=1\n", std::vector<GameOption> own = {},
                      std::vector<GamePage> pages = {})
         : game(std::move(savedSettings), std::move(own), std::move(pages)), trainer(game) {}
 
@@ -795,7 +800,7 @@ void SidebarIsTheDefault() {
     CHECK(fresh.menu().look == MenuLook::Sidebar);
 
     // The old defaults move to Sidebar once: Obsidian from before V2, Aurora from V2 in the making.
-    Fixture old("menu.open_hint_shown=1\nmenu.open_key=0\nmenu.style=0\n");
+    Fixture old("menu.welcome=2\nmenu.open_key=0\nmenu.style=0\n");
     old.Frame();
     CHECK(old.menu().look == MenuLook::Sidebar);
     old.Go(kSettingsRow, kMenuStyleRow);
@@ -807,16 +812,16 @@ void SidebarIsTheDefault() {
     again.Frame();
     CHECK(again.menu().look == MenuLook::Obsidian);  // a choice now, so it stays
 
-    Fixture auroraDefault("menu.open_hint_shown=1\nmenu.style=2\nmenu.style_aurora=1\n");
+    Fixture auroraDefault("menu.welcome=2\nmenu.style=2\nmenu.style_aurora=1\n");
     auroraDefault.Frame();
     CHECK(auroraDefault.menu().look == MenuLook::Sidebar);
-    Fixture auroraChosen("menu.open_hint_shown=1\nmenu.style=2\nmenu.style_aurora=1\nmenu.style_sidebar=1\n");
+    Fixture auroraChosen("menu.welcome=2\nmenu.style=2\nmenu.style_aurora=1\nmenu.style_sidebar=1\n");
     auroraChosen.Frame();
     CHECK(auroraChosen.menu().look == MenuLook::Aurora);
-    Fixture obsidianChosen("menu.open_hint_shown=1\nmenu.style=0\nmenu.style_aurora=1\n");
+    Fixture obsidianChosen("menu.welcome=2\nmenu.style=0\nmenu.style_aurora=1\n");
     obsidianChosen.Frame();
     CHECK(obsidianChosen.menu().look == MenuLook::Obsidian);
-    Fixture hologram("menu.open_hint_shown=1\nmenu.style=1\n");
+    Fixture hologram("menu.welcome=2\nmenu.style=1\n");
     hologram.Frame();
     CHECK(hologram.menu().look == MenuLook::Hologram);
 
@@ -865,7 +870,7 @@ void MissingImagesFallBack() {
 
 void LongPagesScroll() {
     Fixture f;
-    f.Go(kSettingsRow);  // 21 rows, more than fit
+    f.Go(kSettingsRow);  // 23 rows, more than fit
     f.Frame(500);
     CHECK(f.game.Drew("Language"));
     CHECK(!f.game.Drew("About ViceX"));  // below the fold
@@ -873,7 +878,7 @@ void LongPagesScroll() {
     f.Frame(500);
     CHECK(f.game.Drew("About ViceX"));
     CHECK(!f.game.Drew("Language"));
-    CHECK(f.game.Drew("21 / 21"));
+    CHECK(f.game.Drew("23 / 23"));
 }
 
 // The link is copied only when the row is selected; without a clipboard (PengVIn) it's on the screen.
@@ -1699,7 +1704,7 @@ void OverlaysDraw() {
 
 void SavedSpotsRejectImpossiblePlaces() {
     // A shared settings.ini can't send the player to nowhere.
-    Fixture f("menu.open_hint_shown=1\nteleport.slot1=nan,1,2\nteleport.slot2=1e30,0,0\nteleport.slot3=inf,-inf,0\n"
+    Fixture f("menu.welcome=2\nteleport.slot1=nan,1,2\nteleport.slot2=1e30,0,0\nteleport.slot3=inf,-inf,0\n"
               "teleport.slot4=10.5,-20.25,30\nteleport.slot5=1,2\n");
     for (int slot = 0; slot < 5; ++slot) {
         f.GoKey("Teleport/Go to location");  // the slot picked last time stays picked
@@ -1715,7 +1720,7 @@ void SavedSpotsRejectImpossiblePlaces() {
 
 void OpensOnTheEssentials() {
     // The menu's first section has something to use from the first day.
-    const std::string sidebar = "menu.open_hint_shown=1\nmenu.style=3\nmenu.style_sidebar=1\n";
+    const std::string sidebar = "menu.welcome=2\nmenu.style=3\nmenu.style_sidebar=1\n";
     Fixture f(sidebar);
     f.Press(Action::ToggleMenu);
     f.Frame(500);
@@ -2034,27 +2039,148 @@ void OpenKeyIsConfigurable() {
     CHECK(Trainer::OpenKeyNames().size() == 10);
 }
 
-// REQ-UX-005: a new ViceX says how to open it, once, when the game is in play.
-void FirstRunHintOnce() {
+// REQ-UX-005: the welcome screen, once each time the game starts, over the game
+// and never in its way.
+void WelcomeScreen() {
+    const auto shown = [](Fixture& f) { return f.game.Drew("Welcome to ViceX"); };
+    const auto wait = [](Fixture& f, double ms) {
+        for (double t = 0; t < ms; t += 100.0) f.Frame(100);
+    };
     Fixture fresh("");
     fresh.game.inPlay = false;  // still loading: not yet
-    fresh.Frame(100);
-    CHECK(!fresh.game.DrewStartingWith("ViceX is ready"));
+    wait(fresh, 5000);
+    CHECK(!shown(fresh));
     fresh.game.inPlay = true;
-    fresh.Frame(100);
-    CHECK(fresh.game.DrewStartingWith("ViceX is ready: press F4"));
-    fresh.Frame(5000);  // longer than an ordinary notice
-    CHECK(fresh.game.DrewStartingWith("ViceX is ready: press F4"));
-    fresh.Frame(5000);
-    CHECK(!fresh.game.DrewStartingWith("ViceX is ready"));
-    CHECK(fresh.game.storage.find("menu.open_hint_shown=") != std::string::npos);
-    Fixture again(fresh.game.storage);
-    again.Frame(100);
-    CHECK(!again.game.DrewStartingWith("ViceX is ready"));
-    // Someone who used ViceX before the hint existed: no hint.
-    Fixture old("menu.open_key=0\n");
-    old.Frame(100);
-    CHECK(!old.game.DrewStartingWith("ViceX is ready"));
+    wait(fresh, 1000);
+    CHECK(!shown(fresh));  // the save fades in first
+    fresh.game.inScene = true;
+    wait(fresh, 6000);
+    CHECK(!shown(fresh));  // not over a cutscene
+    fresh.game.inScene = false;
+    wait(fresh, 4000);
+    CHECK(shown(fresh));
+    CHECK(fresh.game.Drew("Join our Discord"));
+    CHECK(fresh.game.Drew("discord.gg/DhajENR5vJ"));
+    CHECK(fresh.game.Drew("Leave a star on GitHub"));
+    CHECK(fresh.game.Drew("github.com/DracoZs/ViceX"));
+    CHECK(fresh.game.icons[Icon::Discord] == 1 && fresh.game.icons[Icon::GitHub] == 1);
+    CHECK(fresh.game.Drew("F4"));
+    CHECK(!fresh.trainer.GetMenu().IsOpen());
+    wait(fresh, 11000);  // it goes by itself, and is saved as seen
+    CHECK(!shown(fresh));
+    CHECK(fresh.game.storage.find(std::string("menu.welcome_seen=") + kVersion) != std::string::npos);
+    wait(fresh, 30000);  // not again in the same game
+    CHECK(!shown(fresh) && fresh.game.dim == 0.0f);
+    Fixture again(fresh.game.storage);  // the next one: again
+    wait(again, 4000);
+    CHECK(shown(again));
+    CHECK(again.game.dim > 0.3f && again.game.dim < 0.6f);  // the game is darker behind it
+    // The menu puts it away at once, and it stays away.
+    again.Press(Action::ToggleMenu);
+    again.Frame(16);
+    wait(again, 200);
+    CHECK(!shown(again) && again.game.dim == 0.0f);
+    again.Press(Action::ToggleMenu);
+    for (int i = 0; i < 300; ++i) {
+        again.Frame(100);
+        CHECK(!shown(again));
+    }
+    // The menu opened and closed while the save still loads doesn't use it up.
+    Fixture early("");
+    early.game.inPlay = false;
+    wait(early, 1000);
+    early.Press(Action::ToggleMenu);
+    wait(early, 1000);
+    early.Press(Action::ToggleMenu);
+    wait(early, 1000);
+    CHECK(!shown(early));
+    early.game.inPlay = true;
+    wait(early, 4000);
+    CHECK(shown(early));
+    // With another window in front it waits, and its ten seconds stop.
+    Fixture away("");
+    away.game.inFront = false;
+    wait(away, 20000);
+    CHECK(!shown(away));
+    away.game.inFront = true;
+    wait(away, 4000);
+    CHECK(shown(away));
+    away.game.inFront = false;
+    wait(away, 30000);
+    away.game.inFront = true;
+    wait(away, 500);
+    CHECK(shown(away));
+    wait(away, 12000);
+    CHECK(!shown(away));
+    // Loading another save takes it away too, with nothing left dark.
+    Fixture loading("");
+    wait(loading, 4000);
+    CHECK(shown(loading));
+    loading.game.inPlay = false;
+    loading.Frame(16);
+    loading.Frame(16);
+    CHECK(!shown(loading) && loading.game.dim == 0.0f);
+    // Someone already in the menu isn't interrupted later.
+    Fixture busy("");
+    busy.Press(Action::ToggleMenu);
+    wait(busy, 1000);
+    busy.Press(Action::ToggleMenu);
+    wait(busy, 8000);
+    CHECK(!shown(busy));
+    // Settings > Welcome screen: only new versions, and off.
+    Fixture seen(std::string("menu.welcome=1\nmenu.welcome_seen=") + kVersion + "\n");
+    wait(seen, 8000);
+    CHECK(!shown(seen));
+    Fixture updated("menu.welcome=1\nmenu.welcome_seen=1.0.0\n");
+    wait(updated, 4000);
+    CHECK(shown(updated));
+    Fixture off("menu.welcome=2\n");
+    wait(off, 8000);
+    CHECK(!shown(off));
+    // After a crash the notice about it comes alone.
+    Fixture safe("");
+    safe.trainer.StartSafe("Started safely");
+    wait(safe, 8000);
+    CHECK(!shown(safe));
+}
+
+// Reduce motion shows it in one step. With motion it comes in, and then it's
+// the same drawing every frame: the overlay draws nothing while it stays.
+void WelcomeWithoutMotion() {
+    const auto start = [](Fixture& f) {
+        while (f.now < 9000.0 && f.game.dim == 0.0f) f.Frame(16);
+        CHECK(f.game.dim > 0.0f);
+    };
+    Fixture f("menu.reduce_motion=1\n");
+    start(f);
+    const float dim = f.game.dim;
+    const std::string first = f.game.frameCalls;
+    f.Frame(16);
+    CHECK(f.game.frameCalls == first && f.game.dim == dim);
+    Fixture moving("");
+    start(moving);
+    const float faint = moving.game.dim;
+    moving.Frame(1300);
+    CHECK(moving.game.dim > faint);
+    const std::string settled = moving.game.frameCalls;
+    const float dark = moving.game.dim;
+    for (int i = 0; i < 400; ++i) {
+        moving.Frame(16);
+        CHECK(!settled.empty() && moving.game.frameCalls == settled && moving.game.dim == dark);
+    }
+}
+
+void DiscordCopiesTheLink() {
+    Fixture f;
+    f.GoKey("Settings/Join our Discord");
+    f.Press(Action::Select);
+    f.Frame(300);
+    CHECK(f.game.clipboard == kDiscord);
+    CHECK(f.game.DrewStartingWith("The invite link is on"));
+    f.game.hasClipboard = false;
+    f.Press(Action::Select);
+    f.Frame(300);
+    CHECK(f.game.DrewStartingWith("Join us at"));
 }
 
 // REQ-UX-006: Reduce motion stills the menu without changing the player's own choices.
@@ -2064,7 +2190,7 @@ void FirstRunHintOnce() {
 // that loops forever would redraw the menu every frame.
 void MenuIsStillWhenLeftOpen() {
     for (int look = 0; look < 4; ++look) {
-        Fixture f("menu.open_hint_shown=1\nmenu.style=" + std::to_string(look) + "\nmenu.style_aurora=1\nmenu.style_sidebar=1\n");
+        Fixture f("menu.welcome=2\nmenu.style=" + std::to_string(look) + "\nmenu.style_aurora=1\nmenu.style_sidebar=1\n");
         f.Press(Action::ToggleMenu);
         for (int i = 0; i < 400; ++i) f.Frame(16);  // about 6 s at the game's pace: every opening effect is over
         const std::string first = f.game.frameCalls;
@@ -2088,7 +2214,7 @@ void MenuIsStillWhenLeftOpen() {
 }
 
 void ReduceMotionStillsTheMenu() {
-    Fixture f("menu.open_hint_shown=1\nmenu.reduce_motion=1\n");
+    Fixture f("menu.welcome=2\nmenu.reduce_motion=1\n");
     f.Frame();
     CHECK(f.menu().reduceMotion && !f.menu().neon);
     CHECK(!f.menu().style.sweep && !f.menu().style.flicker);
@@ -2206,7 +2332,7 @@ void GamepadComboIsConfigurable() {
     f.Frame(1100);
     Fixture restarted(f.game.storage);
     CHECK(restarted.trainer.PadOpenCombo() == PadOpen::Off);
-    Fixture profiled("menu.open_hint_shown=1\nmenu.pad_open=1\nprofile.1.menu.pad_open=2\nprofile.1.player.god_mode=true\n");
+    Fixture profiled("menu.welcome=2\nmenu.pad_open=1\nprofile.1.menu.pad_open=2\nprofile.1.player.god_mode=true\n");
     profiled.Go(kSettingsRow, kProfilesRow);
     profiled.Press(Action::Select);
     profiled.Press(Action::Down);    // Load
@@ -2257,7 +2383,7 @@ void FavoriteShortcutsRunFavorites() {
 }
 
 void AnyOptionCanHaveAKey() {
-    Fixture f("menu.open_hint_shown=1\nmenu.style=0\nmenu.style_sidebar=1\nmenu.shortcuts=F9=Player/Fast run|XX=Player/God mode|F9=Player/God mode\n");
+    Fixture f("menu.welcome=2\nmenu.style=0\nmenu.style_sidebar=1\nmenu.shortcuts=F9=Player/Fast run|XX=Player/God mode|F9=Player/God mode\n");
     CHECK(f.trainer.Shortcuts().size() == 1);  // no such key, and one already taken, are left out
     f.Go(kPlayerRow);  // God mode
     CHECK(!f.trainer.WaitingForKey());
@@ -2320,7 +2446,7 @@ void AnyOptionCanHaveAKey() {
 void SomeGameOptionsAreNotSaved() {
     GameOption clean{"World", "Clean screen", "", GameOption::Kind::Toggle, {}};
     clean.saved = false;
-    Fixture f("menu.open_hint_shown=1\nmenu.style=0\nmenu.style_sidebar=1\ngame.world.clean_screen=true\n",
+    Fixture f("menu.welcome=2\nmenu.style=0\nmenu.style_sidebar=1\ngame.world.clean_screen=true\n",
               {clean, GameOption{"World", "No trains", "", GameOption::Kind::Toggle, {}}});
     f.Frame();
     CHECK(!f.game.Flag("Game:World/Clean screen"));  // on in an old file: still off
@@ -2865,7 +2991,7 @@ void ShippedLanguageFilesAreWhole() {
         Fixture g(std::string("menu.language=99\nmenu.language_code=") + code + "\n");
         g.GoKey("Player/Fly mode");
         g.Frame(500);
-        const std::string fly = lang::Tr("Fly where the camera looks, through walls. Jump rises, Duck sinks, Sprint is faster");
+        const std::string fly = lang::Tr("Fly where the camera looks, through walls. Space or X rises, Ctrl or B sinks, Shift or A is faster");
         std::size_t pieces = 0;
         for (std::string label : g.game.labels) {
             if (label.size() > 3 && label.compare(label.size() - 3, 3, "...") == 0) label.resize(label.size() - 3);  // cut
@@ -2985,7 +3111,7 @@ void LanguageSetting() {
     Fixture c("menu.language=4\n");
     c.GoKey("Player/Fly mode");  // the longest help line
     c.Frame(500);
-    const std::string fly = lang::Tr("Fly where the camera looks, through walls. Jump rises, Duck sinks, Sprint is faster");
+    const std::string fly = lang::Tr("Fly where the camera looks, through walls. Space or X rises, Ctrl or B sinks, Shift or A is faster");
     bool wrapped = false;
     for (const auto& label : c.game.labels) {
         if (label.size() < fly.size() && fly.rfind(label, 0) == 0 && label.size() > 6) wrapped = true;
@@ -3151,10 +3277,13 @@ void FindsEachHostsSaves() {
     };
     CHECK(s::HostOf("C:\\x\\VODKA.exe") == "vodka" && s::HostOf("larp.exe") == "larp" && s::HostOf("darner.exe") == "darner");
     CHECK(s::HostOf("vodka-continued.exe") == "vodka");
-    CHECK(s::HostOf("larp-znver5.exe") == "larp" && s::HostOf("Tequila.exe") == "tequila");
+    CHECK(s::HostOf("vodka-native.exe") == "vodka");  // the same saves with either renderer
+    CHECK(s::HostOf("larp-znver5.exe") == "larp" && s::HostOf("Tequila.exe") == "tequila" && s::HostOf("merlin.exe") == "tequila");
     CHECK(s::HostOf("victory.exe") == "darlinglucia" && s::HostOf("DarlingLucia.exe") == "darlinglucia");
     CHECK(s::HostOf("victory-amd.exe") == "bogdy" && s::HostOf("bogdy.exe") == "bogdy" && s::HostOf("bogdy-engine.exe") == "bogdy-nvidia");
     CHECK(s::HostOf("victory-suspect.exe") == "suspect" && s::HostOf("coroq-engine.exe") == "coroq" && s::HostOf("kelvaroq-engine.exe") == "kelvaroq");
+    CHECK(s::HostOf("suspect-classic.exe") == "suspect" && s::HostOf("suspect-classic-znver5.exe") == "suspect" &&
+          s::HostOf("Suspect-Native.exe") == "suspect-native");
     CHECK(s::HostOf("leonida.exe") == "mandy" && s::HostOf("leonida-native-game.exe") == "mandy");
     CHECK(s::HostOf("game.exe") == "other");
     CHECK(s::FindSaves(root / "v" / "vodka.exe", env).empty());  // none yet
@@ -3166,6 +3295,14 @@ void FindsEachHostsSaves() {
     CHECK(s::FindSaves(root / "larp" / "bin" / "larp.exe", env) == larp);
     const auto tequila = make(root / "teq" / "runner" / "data");
     CHECK(s::FindSaves(root / "teq" / "runner" / "bin" / "tequila.exe", env) == tequila);
+    CHECK(s::FindSaves(root / "teq" / "runner" / "bin" / "merlin.exe", env) == tequila);  // MERLIN, its new name
+    // From 0.8 on tequila.exe is in its own folder, and its native renderer's game a folder below: the same saves.
+    CHECK(s::FindSaves(root / "teq08" / "native" / "tequila.exe", env).empty());
+    const auto tequilaLauncher = make(root / "roaming" / "app.tequila.launcher" / "data");
+    CHECK(s::FindSaves(root / "teq08" / "native" / "tequila.exe", env) == tequilaLauncher);
+    const auto tequila08 = make(root / "teq08" / "data");
+    CHECK(s::FindSaves(root / "teq08" / "tequila.exe", env) == tequila08);
+    CHECK(s::FindSaves(root / "teq08" / "native" / "tequila.exe", env) == tequila08);
     CHECK(s::FindSaves(root / "x" / "victory.exe", env).empty() && s::FindSaves(root / "x" / "victory-amd.exe", env).empty());
     const auto lucia = make(root / "local" / "DarlingLucia" / "data");
     const auto bogdy = make(root / "local" / "VIctoryBogdy" / "data");
@@ -3180,6 +3317,17 @@ void FindsEachHostsSaves() {
     const auto coroq = make(root / "local" / "Coroq" / "data");
     CHECK(s::FindSaves(root / "x" / "victory-suspect.exe", env) == suspect);
     CHECK(s::FindSaves(root / "x" / "coroq-engine.exe", env) == coroq);
+    // Suspect 3.0: its folder's new name comes first, and each engine has its own saves, never darner's.
+    CHECK(s::FindSaves(root / "x" / "suspect-classic.exe", env) == suspect);
+    const auto suspectNew = make(root / "local" / "Suspect" / "data");
+    CHECK(s::FindSaves(root / "x" / "suspect-classic.exe", env) == suspectNew);
+    CHECK(s::FindSaves(root / "local" / "Suspect" / "native" / "suspect-native.exe", env).empty());
+    const auto suspectNative = make(root / "local" / "Suspect" / "native" / "home" / "data");
+    CHECK(s::FindSaves(root / "x" / "suspect-native.exe", env) == suspectNative);
+    CHECK(s::FindSaves(root / "local" / "Suspect" / "native" / "native" / "suspect-native.exe", env) == suspectNative);
+    const auto suspectElsewhere = make(root / "Mi Suspect" / "native" / "home" / "data");
+    CHECK(s::FindSaves(root / "Mi Suspect" / "native" / "suspect-native.exe", env) == suspectElsewhere);
+    CHECK(s::FindSaves(root / "Mi Suspect" / "native" / "native" / "suspect-native.exe", env) == suspectElsewhere);
     CHECK(s::FindSaves(root / "x" / "kelvaroq-engine.exe", env).empty());
     const auto kelvaroq = make(root / "local" / "Kelvaroq" / "data");
     CHECK(s::FindSaves(root / "x" / "kelvaroq-engine.exe", env) == kelvaroq);
@@ -3198,11 +3346,16 @@ void FindsEachHostsSaves() {
     CHECK(s::FindSaves(continued, env) == shared);
     const auto beside = make(root / "c" / "data");
     CHECK(s::FindSaves(continued, env) == beside);
+    // Its native renderer's game, in a folder of the cache: the same as without the launcher.
+    const auto continuedNative = root / "cache" / "generation-1" / "vodka-native.exe";
+    CHECK(s::FindSaves(continuedNative, env) == shared);
     // What the host was told wins: a data folder of the player's own.
     const auto own = make(root / "mine");
     set[L"LARP_DATA_DIR"] = (root / "mine").wstring();
     CHECK(s::FindSaves(root / "v" / "vodka.exe", env) == own);
     CHECK(s::FindSaves(continued, env) == own);
+    CHECK(s::FindSaves(continuedNative, env) == own);  // what its launcher tells it
+    CHECK(s::FindSaves(root / "teq08" / "native" / "tequila.exe", env) == own);  // Tequila passes larp's variable on
     CHECK(s::FindSaves(root / "x" / "victory.exe", env) == own);
     CHECK(s::FindSaves(root / "x" / "victory-amd.exe", env) == portable);  // not victory-bogdy's
     CHECK(s::FindSaves(root / "d" / "darner.exe", env) == darner);  // not darner's
@@ -3211,6 +3364,8 @@ void FindsEachHostsSaves() {
     const auto home = make(root / "home" / "data");
     CHECK(s::FindSaves(root / "d" / "darner.exe", env) == home);
     CHECK(s::CopiesFolder("vodka", env) == root / "local" / "ViceX" / "save-copies" / "vodka");
+    const auto apart = [&](const wchar_t* name) { return std::wstring(name) == L"VICEX_INSTALLER_HOME" ? (root / "test").wstring() : env(name); };
+    CHECK(s::CopiesFolder("vodka", apart) == root / "test" / "save-copies" / "vodka");
     std::error_code error;
     std::filesystem::remove_all(root, error);
 }
@@ -3313,9 +3468,11 @@ void ReadsWhatTheHostRecorded() {
     CHECK(judge({"ntdll.dll+0x1", "KERNEL32.DLL+0x1"}).where == c::Where::Windows);
     CHECK(judge({"larp.exe+0x1"}).where == c::Where::Host);
     CHECK(judge({"larp-znver5.exe+0x1"}).where == c::Where::Host && judge({"tequila.exe+0x1"}).where == c::Where::Host);
+    CHECK(judge({"merlin.exe+0x1"}).where == c::Where::Host && judge({"xbox-image-b99f.dll+0x1"}).where == c::Where::Game);
     CHECK(judge({"victory.exe+0x1"}).where == c::Where::Host && judge({"victory-amd.exe+0x1"}).where == c::Where::Host);
     CHECK(judge({"victory-suspect.exe+0x1"}).where == c::Where::Host && judge({"coroq-engine.exe+0x1"}).where == c::Where::Host &&
           judge({"kelvaroq-engine.exe+0x1"}).where == c::Where::Host);
+    CHECK(judge({"suspect-classic.exe+0x1"}).where == c::Where::Host && judge({"suspect-classic-znver5.exe+0x1"}).where == c::Where::Host);
     CHECK(judge({"leonida.exe+0x1"}).where == c::Where::Host && judge({"leonida-image-b99f.dll+0x1"}).where == c::Where::Game);
     CHECK(judge({"suspect-image-b99f.dll+0x1"}).where == c::Where::Game && judge({"coroq-image-b99f.dll+0x1"}).where == c::Where::Game);
     CHECK(judge({"tequila-image-b99f.dll+0x1"}).where == c::Where::Game && judge({"bogdy-image-b99f.dll+0x1"}).where == c::Where::Game);
@@ -3330,6 +3487,9 @@ void ReadsWhatTheHostRecorded() {
     CHECK(judgeNative("leonida-native-game.exe+0x4d9dab0") == c::Where::Game && judgeNative("leonida_native.dll+0x1") == c::Where::Host);
     CHECK(judgeNative("larp.exe+0x4d9dab0") == c::Where::Game && judgeNative("larp_runtime.dll+0x1") == c::Where::Host &&
           judgeNative("larp_hal.dll+0x1") == c::Where::Host);
+    CHECK(judgeNative("tequila.exe+0x4d9dab0") == c::Where::Game && judgeNative("tequila_native.dll+0x1") == c::Where::Host);
+    CHECK(judgeNative("suspect-native.exe+0x4d9dab0") == c::Where::Game && judgeNative("suspect_native.dll+0x1") == c::Where::Host);
+    CHECK(judgeNative("hustler_game.dll+0x1") == c::Where::Host);  // vodka-continued's; its game is a larp.exe
     CHECK(judge({"darner.exe+0x1"}).where == c::Where::Host);
     CHECK(c::Judge({}, {}).where == c::Where::Unknown);
 }
@@ -3447,7 +3607,7 @@ void NotesShowWithTheOption() {
 
 // ---------- Keys, the quick wheel, prompts, rules, add-ons and pictures ----------
 
-constexpr const char* kSeen = "menu.open_hint_shown=1\nmenu.style=0\nmenu.style_sidebar=1\n";
+constexpr const char* kSeen = "menu.welcome=2\nmenu.style=0\nmenu.style_sidebar=1\n";
 
 void KeysWithModifiersAndButtons() {
     CHECK(Trainer::IsShortcutName("F6") && Trainer::IsShortcutName("Ctrl+F6") && Trainer::IsShortcutName("Shift+Num 3"));
@@ -3926,7 +4086,9 @@ int main() {
     Run(OpenKeyIsConfigurable);
     Run(AHostCanStartWithOtherKeys);
     Run(OldF5MovesToF4Once);
-    Run(FirstRunHintOnce);
+    Run(WelcomeScreen);
+    Run(WelcomeWithoutMotion);
+    Run(DiscordCopiesTheLink);
     Run(ProfilesHaveNamesAndFiles);
     Run(ThemesStayReadable);
     Run(SidebarIsTheDefault);

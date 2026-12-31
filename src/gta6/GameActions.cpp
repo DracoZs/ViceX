@@ -1,4 +1,5 @@
 #include "gta6/GameActions.h"
+#include "gta6/Angles.h"
 #include "gta6/HostJump.h"
 #include "gta6/ImportSlots.h"
 #include "gta6/ScriptStub.h"
@@ -444,14 +445,6 @@ bool PointOnRay(const float from[3], const float dir[3], float reach, const floa
         return true;
     }
     return false;
-}
-
-void CameraDirection(float pitchDegrees, float headingDegrees, float dir[3]) {
-    constexpr float kDegrees = 3.14159265f / 180.0f;
-    const float p = pitchDegrees * kDegrees, h = headingDegrees * kDegrees;
-    dir[0] = -std::sin(h) * std::cos(p);
-    dir[1] = std::cos(h) * std::cos(p);
-    dir[2] = std::sin(p);
 }
 
 // ---------- Finding the places ----------
@@ -1329,7 +1322,7 @@ void GameActions::OnUpdate(void* a, void* b, void* c, void* d) {
         ReleaseSRWLockShared(&lock_);
         const unsigned long long now = GetTickCount64();
         waits = waits || owning_.load() || personWatch_.load() || wantedSample_.load() || godOffAsked_.load() || spawning_.key != 0 || (loading_.model != 0 && !loading_.called) || trip_.on ||
-                flying_.on || now - flyAt_.load() < 750 || now - superJumpAt_.load() < 750 || jumpFrames_ != 0 || launchFrames_ != 0 || paintCheck_.frames != 0 ||
+                flying_.on || now - flyAt_.load() < 750 || now - superJumpAt_.load() < 750 || onFeet_.On() || jumpFrames_ != 0 || launchFrames_ != 0 || paintCheck_.frames != 0 ||
                 ((physiqueOn_.load() || physiqueHeld_.load()) && frame >= nextPhysique_) ||
                 (missionSkipping_.load() && now >= missionSkip_.nextAt) ||
                 (trip_.safeUntil != 0 && frame >= trip_.safeUntil) ||
@@ -1901,10 +1894,9 @@ void GameActions::StepSuperJump() {
     }
     // Once a jump: a speed set on a ped is ignored a moment into the air
     // (seen in VODKA 2026-12-12; Kerosene's Super Jump research), so the jump
-    // is Launch's push toward the speed asked, which works there (Launch into
-    // the air climbed at 25 m/s). Up 15 m/s, at least 6 m/s the way you face
-    // or the speed you ran at; unhurt until 5 s after, so the landing can't.
-    if (++jumpFrames_ != 1) return;
+    // is pushed all the way up to its height (JumpFlight.h). Unhurt until a
+    // second after the landing (StepOnFeet).
+    if (++jumpFrames_ != 1 || climb_.On()) return;
     Refs refs;
     if (!PlayerRef(refs) || CarRef(refs) || !PositionOf(refs)) return;
     std::uint64_t ahead[4] = {};
@@ -1914,27 +1906,52 @@ void GameActions::StepSuperJump() {
         y = AsFloat(ahead[0], 1);
         if (!std::isfinite(x) || !std::isfinite(y) || std::fabs(x) > 1.5f || std::fabs(y) > 1.5f) x = y = 0.0f;
     }
-    // The take-off for the height asked: sqrt(2 g h), so 11.5 m is the 15 m/s
-    // it always was. Jump forward: as fast ahead as up (45 degrees), the way
-    // you face; otherwise a little ahead, or the speed you ran at.
-    const float up = std::sqrt(2.0f * 9.81f * std::clamp(jumpMetres_.load(), 2.0f, 50.0f));
-    const bool ahead45 = jumpForward_.load();
-    float vx = x * (ahead45 ? up : 6.0f), vy = y * (ahead45 ? up : 6.0f);
-    const std::uint64_t ask[3] = {refs.me[0], refs.me[1], 0};
-    std::uint64_t speed[4] = {};
-    if (!ahead45 && Native(0x95BE623A0D24F67E, ask, 3, speed)) {  // GET_ENTITY_SPEED_VECTOR: keep a faster run
-        const float rx = AsFloat(speed[0]), ry = AsFloat(speed[0], 1);
-        if (std::isfinite(rx) && std::isfinite(ry) && rx * rx + ry * ry > vx * vx + vy * vy) {
-            vx = rx;
-            vy = ry;
+    // Jump forward: as fast ahead as up at the take-off (45 degrees), the way
+    // you face. Otherwise the speed you ran at, or straight up.
+    const float metres = std::clamp(jumpMetres_.load(), 2.0f, 50.0f), up = JumpFlight::TakeOff(metres);
+    float vx = x * up, vy = y * up;
+    if (!jumpForward_.load()) {
+        const std::uint64_t ask[3] = {refs.me[0], refs.me[1], 0};
+        std::uint64_t speed[4] = {};
+        vx = vy = 0.0f;
+        if (Native(0x95BE623A0D24F67E, ask, 3, speed)) {  // GET_ENTITY_SPEED_VECTOR
+            const float rx = AsFloat(speed[0]), ry = AsFloat(speed[0], 1);
+            if (std::isfinite(rx) && std::isfinite(ry) && rx * rx + ry * ry > 1.0f) vx = rx, vy = ry;
         }
     }
     const std::uint64_t safe[3] = {refs.me[0], refs.me[1], 1};
     Native(native::kSetEntityInvincible, safe, 3, nullptr);
     if (!trip_.on) trip_.safeUntil = frames_.load() + 300;
     const float at[3] = {AsFloat(refs.pos[0]), AsFloat(refs.pos[0], 1), AsFloat(refs.pos[1])};
-    StartLaunch(refs.me, at, vx, vy, up);
-    landing_ = Landing{true, 0, at[2]};
+    StartFlight(refs.me, at, metres, vx, vy);
+    landing_ = Landing{true, 0, GetTickCount64(), at[2]};
+    onFeet_.Start(refs.me[0], refs.me[1], at[2], GetTickCount64(),
+                  [this](std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+                      return Native(hash, args.begin(), static_cast<int>(args.size()), out);
+                  });
+}
+
+// Super jump's landing on your feet (JumpLanding.h). It also keeps you unhurt
+// until then: a number of updates alone ran out in the air in a high jump at a
+// high frame rate.
+void GameActions::StepOnFeet(unsigned long long frame) {
+    if (!onFeet_.On()) return;
+    const auto call = [this](std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+        return Native(hash, args.begin(), static_cast<int>(args.size()), out);
+    };
+    Refs refs;
+    if (trip_.on || flying_.on || !PlayerRef(refs) || !onFeet_.Is(refs.me[0], refs.me[1]) || CarRef(refs) || !PositionOf(refs)) {
+        onFeet_.End(call);
+        climb_.End();
+        return;
+    }
+    const float at[3] = {AsFloat(refs.pos[0]), AsFloat(refs.pos[0], 1), AsFloat(refs.pos[1])};
+    StepFlight(refs.me, at);
+    trip_.safeUntil = std::max(trip_.safeUntil, frame + 30);
+    if (onFeet_.Step(at[2], GetTickCount64(), call)) {
+        Note("Super jump: landed standing, fell and was asked for (m x10)", static_cast<long long>(onFeet_.Fell() * 10.0f),
+             static_cast<long long>(climb_.Asked() * 10.0f));
+    }
 }
 
 // Explosive landing (Kerosene 0.12.1's way, MIT; method only): the first
@@ -1943,7 +1960,7 @@ void GameActions::StepSuperJump() {
 // by the jump's height; from 8 m a ring of 3 to 8 smaller ones around it.
 void GameActions::StepLanding() {
     if (!landing_.watching) return;
-    if (!explosiveLanding_.load() || ++landing_.frames > 600) {
+    if (!explosiveLanding_.load() || GetTickCount64() - landing_.since > 30000) {
         landing_.watching = false;
         return;
     }
@@ -1955,7 +1972,7 @@ void GameActions::StepLanding() {
     const float at[3] = {AsFloat(refs.pos[0]), AsFloat(refs.pos[0], 1), AsFloat(refs.pos[1])};
     if (!std::isfinite(at[2])) return;
     landing_.topZ = std::max(landing_.topZ, at[2]);
-    if (landing_.frames < 10) return;  // still taking off
+    if (++landing_.frames < 10) return;  // still taking off
     std::uint64_t air[4] = {};
     if (!Native(native::kIsEntityInAir, refs.me, 2, air) || (air[0] & 0xFF) != 0) return;
     landing_.watching = false;
@@ -2017,30 +2034,18 @@ void GameActions::StepFly(unsigned long long frame) {
     const auto unpack = [input](int shift) { return static_cast<std::int8_t>((input >> shift) & 0xFF) / 100.0f; };
     const float forward = unpack(0), right = unpack(8), up = unpack(16);
     if (forward == 0.0f && right == 0.0f && up == 0.0f) return;
-    // Where the camera looks (pitch and heading in degrees), else where the
-    // player faces.
+    // Where the camera looks, else where the player faces.
     float pitch = 0.0f, heading = 0.0f;
     std::uint64_t rot[4] = {};
     const std::uint64_t order[1] = {2};
     if (Native(native::kGetGameplayCamRot, order, 1, rot)) {
-        const std::uint32_t pb = static_cast<std::uint32_t>(rot[0]), hb = static_cast<std::uint32_t>(rot[1]);
-        std::memcpy(&pitch, &pb, 4);
-        std::memcpy(&heading, &hb, 4);
-    } else {
-        std::uint64_t h[4] = {};
-        if (Native(native::kGetEntityHeading, flying_.entity, 2, h)) {
-            const std::uint32_t hb = static_cast<std::uint32_t>(h[0]);
-            std::memcpy(&heading, &hb, 4);
-        }
+        pitch = AsFloat(rot[0]);
+        heading = AsFloat(rot[1]);
+    } else if (Native(native::kGetEntityHeading, flying_.entity, 2, rot)) {
+        heading = AsFloat(rot[0]);
     }
-    if (!std::isfinite(pitch) || !std::isfinite(heading)) pitch = heading = 0.0f;
-    constexpr float kDegrees = 3.14159265f / 180.0f;
-    const float p = pitch * kDegrees, h = heading * kDegrees;
     const float speed = ((input >> 24) & 1) != 0 ? 45.0f : 12.0f;
-    const float step = speed * dt;
-    flying_.at[0] += (-std::sin(h) * std::cos(p) * forward + std::cos(h) * right) * step;
-    flying_.at[1] += (std::cos(h) * std::cos(p) * forward + std::sin(h) * right) * step;
-    flying_.at[2] += (std::sin(p) * forward + up) * step;
+    angle::Move(flying_.at, pitch, heading, forward, right, up, speed * dt);
     Place(flying_.entity, FloatBits(flying_.at[0]) | FloatBits(flying_.at[1]) << 32, FloatBits(flying_.at[2]), false);
 }
 
@@ -2406,6 +2411,38 @@ void GameActions::StepLaunch() {
     }
 }
 
+// Super jump's take-off and its way up (JumpFlight.h). In a game that can't say
+// how fast you go, the short push of a launch.
+void GameActions::StartFlight(const std::uint64_t* me, const float at[3], float metres, float vx, float vy) {
+    const float up = JumpFlight::TakeOff(metres);
+    climb_.Start(at[2], metres, vx, vy);
+    if (!HasNative(kGetEntitySpeedVector) || !HasNative(kApplyForceToEntity)) {
+        StartLaunch(me, at, vx, vy, up);
+        climb_.End();
+        return;
+    }
+    if (!std::isfinite(at[0]) || !std::isfinite(at[1]) || !std::isfinite(at[2])) return climb_.End();
+    Place(me, PackXy(at[0], at[1]), FloatBits(at[2] + 0.5f), false);
+    const std::uint64_t speed[4] = {me[0], me[1], PackXy(vx, vy), FloatBits(up)};
+    Native(native::kSetEntityVelocity, speed, 4, nullptr);
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    flightAt_ = now.QuadPart;
+}
+
+void GameActions::StepFlight(const std::uint64_t* me, const float at[3]) {
+    if (!climb_.On()) return;
+    LARGE_INTEGER now{}, rate{};
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&rate);
+    const float dt = static_cast<float>(static_cast<double>(now.QuadPart - flightAt_) / static_cast<double>(rate.QuadPart));
+    flightAt_ = now.QuadPart;
+    const JumpFlight::Push push = climb_.Step(dt, at[0], at[1], at[2]);
+    if (push.x == 0.0f && push.y == 0.0f && push.z == 0.0f) return;
+    const std::uint64_t force[13] = {me[0], me[1], 1, PackXy(push.x, push.y), FloatBits(push.z), 0, 0, 0, 0, 1, 1, 0, 1};
+    Native(kApplyForceToEntity, force, 13, nullptr);
+}
+
 void GameActions::DoVitals(bool fill, bool read) {
     Refs refs;
     if (!PlayerRef(refs)) return;
@@ -2427,6 +2464,8 @@ void GameActions::DoVitals(bool fill, bool read) {
         std::uint64_t now[4] = {};
         if (read && Native(native::kGetPedVital, args, 3, now)) v.value[i] = AsFloat(now[0]);
     }
+    // A build that answers -1 to all of them keeps none: nothing to show.
+    v.known = v.known && std::any_of(std::begin(v.most), std::end(v.most), [](float m) { return m > 0.0f; });
     std::uint64_t health[4] = {}, maxHealth[4] = {};
     const std::uint64_t maxArgs[3] = {refs.me[0], refs.me[1], 0};
     if (Native(native::kGetEntityMaxHealth, maxArgs, 3, maxHealth)) v.maxHealth = AsNumber(maxHealth[0]);
@@ -2630,6 +2669,7 @@ void GameActions::DoCash(std::uint64_t amount) {
     reinterpret_cast<AddFn>(image_.base + kAddCashRva)(wallet, &done, kCashKind, amount, kCashReason, &flag);
     if (done == none) return later("Add cash: the wallet refused");
     cashTries_ = 0;
+    cashPaid_ = {before, GetTickCount64() + 3000};
     Note("Add cash: added", static_cast<long long>(amount));
 }
 
@@ -2682,8 +2722,7 @@ void GameActions::StepRegen() {
 void GameActions::StepRunBoost() {
     constexpr std::uint64_t kIsPedOnFoot = 0x4C80A64DFE011982ull, kIsPedSprinting = 0xD3F03E97A81BA832ull,
                             kIsPedRunning = 0xE890D75D3AD79003ull, kIsPedWalking = 0xD464F8E521B3E7B4ull,
-                            kIsPedRagdoll = 0xA7E3A4AAB81B1688ull, kIsPedFalling = 0x0E3B205C046D5EFDull,
-                            kIsPedSwimming = 0xED6A4B3D621CD89Cull, kIsPedClimbing = 0xB74019DCAC1734B0ull;
+                            kIsPedRagdoll = 0xA7E3A4AAB81B1688ull;
     constexpr float kPerUnit = 0.8f, kMaxForce = 70.0f, kIntegral = 2.5f, kRampTime = 0.3f;
     const float times = runBoost_.load();
     auto& b = boost_;
@@ -2707,8 +2746,8 @@ void GameActions::StepRunBoost() {
     const float vx = AsFloat(speed[0]), vy = AsFloat(speed[0], 1), vz = AsFloat(speed[1]);
     if (!std::isfinite(vx) || !std::isfinite(vy) || !std::isfinite(vz)) return;
     const float hs = std::sqrt(vx * vx + vy * vy);
-    const bool air = yes(native::kIsEntityInAir) || yes(kIsPedFalling) || yes(native::kIsPedJumping);
-    if (air || !yes(kIsPedOnFoot) || yes(kIsPedRagdoll) || yes(kIsPedSwimming) || yes(kIsPedClimbing)) {
+    const bool air = yes(native::kIsEntityInAir) || yes(native::kIsPedFalling) || yes(native::kIsPedJumping);
+    if (air || !yes(kIsPedOnFoot) || yes(kIsPedRagdoll) || yes(native::kIsPedSwimming) || yes(native::kIsPedClimbing)) {
         b.integral = b.ramp = 0.0f;
         if (air && b.sincePush < 0.6f && hs > b.groundSpeed + 0.5f && hs > 0.1f) {
             const float k = b.groundSpeed / hs;
@@ -2742,7 +2781,51 @@ void GameActions::StepRunBoost() {
     b.sincePush = 0.0f;
 }
 
+// Set cash: the cash in hand made exactly the amount asked. Up, through the
+// game's own payment; down, on the wallet itself (WalletItem.h) and with a
+// dollar of the game's own, so the figure on screen follows. It looks at the
+// balance again until the game has booked it, so asking twice in a row
+// can't pay twice.
+void GameActions::StepCashSet() {
+    if (const std::int64_t asked = cashTarget_.exchange(-1); asked >= 1) cashSet_ = {asked, 0, 0};
+    if (cashSet_.amount < 0 || cashRetry_.amount != 0) return;
+    if (!CanCash() || !direct_.Has(direct::Fn::CashBalance)) {
+        cashSet_.amount = -1;
+        return;
+    }
+    const std::int64_t now = direct_.As<std::int64_t (*)()>(direct::Fn::CashBalance)(), target = cashSet_.amount;
+    const auto step = wallet::NextSetStep(now, target, cashSet_.payments, cashSet_.lowered, cashPaid_, GetTickCount64());
+    if (step == wallet::SetStep::Wait) return;
+    if (step == wallet::SetStep::Pay || step == wallet::SetStep::Lower) {
+        Note("Cash: to set, and in hand before (dollars)", static_cast<long long>(target), static_cast<long long>(now));
+    }
+    if (step == wallet::SetStep::Pay) {
+        ++cashSet_.payments;
+        cashTries_ = 0;
+        return DoCash(static_cast<std::uint64_t>(target - now));
+    }
+    if (step == wallet::SetStep::Lower) {
+        ++cashSet_.lowered;
+        if (!LowerCash(now, wallet::LowerTo(target))) {
+            cashSet_.amount = -1;
+            return Note("Set cash: the wallet wasn't found, so nothing changed");
+        }
+        if (cashLocked_ >= 0) cashLocked_ = target;  // Lock cash holds the new amount, whatever comes next
+        return;                                      // the last dollar, and the check, on the next frame
+    }
+    cashSet_.amount = -1;
+    if (step == wallet::SetStep::Unread) return Note("Set cash: the balance couldn't be read");
+    if (step == wallet::SetStep::Refused) return Note("Set cash: the game didn't take the payment; try again in a moment");
+    if (cashLocked_ >= 0) cashLocked_ = target;  // Lock cash holds the new amount
+    Note("Set cash: done");
+}
+
 void GameActions::StepCash() {
+    if (GetTickCount64() - moneyWatched_.load() < 500 && frames_.load() >= moneyAt_) {
+        moneyAt_ = frames_.load() + 30;
+        if (CanCash() && direct_.Has(direct::Fn::CashBalance)) cashNow_ = direct_.As<std::int64_t (*)()>(direct::Fn::CashBalance)();
+        if (direct_.Has(direct::Fn::BankBalance)) bankNow_ = direct_.As<std::int64_t (*)()>(direct::Fn::BankBalance)();
+    }
     if (!bankLock_.load()) {
         bankLocked_ = -1;
     } else if (frames_.load() >= bankLockAt_ && direct_.Has(direct::Fn::BankBalance)) {
@@ -2752,26 +2835,16 @@ void GameActions::StepCash() {
             if (bankLocked_ < 0) {
                 bankLocked_ = now;
                 Note("Lock bank money: held at (dollars)", static_cast<long long>(now));
-            } else if (now < bankLocked_) {
+            } else if (now < bankLocked_ && !bankPaid_.Waits(now, GetTickCount64())) {
                 Do(DirectOp::BankCash, 0.0f, 0.0f, 0.0f, static_cast<std::uint64_t>(bankLocked_ - now));
                 bankLockAt_ = frames_.load() + 300;  // the deposit shows a moment later
             }
         }
     }
-    if (const std::int64_t target = cashTarget_.exchange(-1); target >= 0 && CanCash() && direct_.Has(direct::Fn::CashBalance)) {
-        const std::int64_t now = direct_.As<std::int64_t (*)()>(direct::Fn::CashBalance)();
-        if (now < 0) {
-            Note("Set cash: the balance couldn't be read");
-        } else if (now >= target) {
-            Note("Set cash: you already have that much or more");
-        } else {
-            cashTries_ = 0;
-            DoCash(static_cast<std::uint64_t>(target - now));
-        }
-    }
+    StepCashSet();
     if (!cashLock_.load()) {
         cashLocked_ = -1;
-    } else if (frames_.load() >= cashLockAt_ && cashRetry_.amount == 0 && CanCash() &&
+    } else if (frames_.load() >= cashLockAt_ && cashRetry_.amount == 0 && cashSet_.amount < 0 && CanCash() &&
                direct_.Has(direct::Fn::CashBalance)) {
         cashLockAt_ = frames_.load() + 120;
         const std::int64_t now = direct_.As<std::int64_t (*)()>(direct::Fn::CashBalance)();
@@ -2779,7 +2852,7 @@ void GameActions::StepCash() {
             if (cashLocked_ < 0) {
                 cashLocked_ = now;
                 Note("Lock cash: held at (dollars)", static_cast<long long>(now));
-            } else if (now < cashLocked_) {
+            } else if (now < cashLocked_ && !cashPaid_.Waits(now, GetTickCount64())) {
                 DoCash(static_cast<std::uint64_t>(cashLocked_ - now));
             }
         }
@@ -3715,9 +3788,8 @@ bool GameActions::DoPerson(int what, std::uint64_t model, std::uint32_t weapon) 
         at[1] = FloatBits(to[2]);
     }
     std::uint64_t heading[4] = {};
-    float facing = 180.0f;
-    if (Native(native::kGetEntityHeading, refs.me, 2, heading)) facing += AsFloat(heading[0]);
-    if (facing >= 360.0f) facing -= 360.0f;
+    float facing = angle::kHalfTurn;
+    if (Native(native::kGetEntityHeading, refs.me, 2, heading)) facing = angle::Heading(AsFloat(heading[0]) + angle::kHalfTurn);
     std::vector<std::uintptr_t> before = PeopleOf(key);
     // The calling program's token for the person task's type (GameDirect.h).
     const std::uintptr_t program = ScriptProgram();
@@ -3927,7 +3999,7 @@ bool GameActions::AimPoint(Refs& refs, float hit[3]) {
     const float from[3] = {AsFloat(cam[0]), AsFloat(cam[0], 1), AsFloat(cam[1])};
     if (!Sane(from)) return false;
     float dir[3];
-    CameraDirection(AsFloat(rot[0]), AsFloat(rot[1]), dir);
+    angle::Direction(AsFloat(rot[0]), AsFloat(rot[1]), dir);
     constexpr float kReach = 400.0f;
     const float to[3] = {from[0] + dir[0] * kReach, from[1] + dir[1] * kReach, from[2] + dir[2] * kReach};
     // Everything (-1), the player left out, 7 as the game's scripts pass.
@@ -3960,7 +4032,7 @@ void GameActions::StepShots(unsigned long long frame) {
     if ((!explode && !fire && !teleport && !toys && !aim) || (frame < nextShot_ && (!aim || frame < nextAim_))) return;
     Refs refs;
     if (!PlayerRef(refs)) return;
-    // A shot: IS_PED_SHOOTING, or the weapon in hand's next-shot time moving.
+    // A shot: IS_PED_SHOOTING, or the time of the weapon in hand's last shot moving.
     std::uint64_t shooting[4] = {};
     const bool byNative = Native(native::kIsPedShooting, refs.me, 2, shooting) && (shooting[0] & 0xFF) != 0;
     const bool byTiming = ShotByTiming();
@@ -4118,7 +4190,7 @@ void GameActions::StepSpawned(unsigned long long frame) {
             const std::uint64_t args[2] = {refs.me[0], refs.me[1]};
             if (Native(native::kGetEntityHeading, args, 2, out)) {
                 const float h = AsFloat(out[0]);
-                heading_ = std::isfinite(h) ? std::fmod(std::fmod(h, 360.0f) + 360.0f, 360.0f) : -1.0f;
+                heading_ = std::isfinite(h) ? angle::ToDegrees(angle::Heading(h)) : -1.0f;
             }
         }
     }
@@ -4576,6 +4648,7 @@ void GameActions::Work() {
     StepSuperJump();
     lap();
     StepLanding();
+    StepOnFeet(frame);
     lap();
     StepLaunch();
     lap();

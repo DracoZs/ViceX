@@ -5,6 +5,8 @@
 #include <system_error>
 #include <utility>
 
+#include "core/Lang.h"
+
 namespace vicex::pengvin {
 
 namespace {
@@ -44,6 +46,48 @@ void Screen::Begin(const pengvin_overlay_t* surface) {
     }
     width_ = surface->width;
     height_ = surface->height;
+    letters_.Begin();
+}
+
+// ---------- Letters PengVIn's font lacks ----------
+
+void Screen::LoadFonts() {
+    std::vector<std::string> codes;
+    for (int i = 0; i < lang::Count(); ++i) codes.push_back(lang::Code(i));
+    letters_.Load(std::move(codes));
+}
+
+int Screen::MenuLanguage(int wanted, std::string& why) {
+    if (wanted == wanted_ || surface_ == nullptr) return wanted == wanted_ ? shown_ : wanted;
+    if (wanted == 0 && letters_.Loading()) return 0;  // English doesn't wait for the fonts
+    wanted_ = shown_ = wanted;
+    own_ = false;
+    widths_.clear();
+    letters_.Language(lang::Code(wanted));
+    if (wanted == 0) return 0;  // PengVIn's font, but for the other languages' names
+    lang::Set(wanted);
+    std::string sample;
+    for (const char* text : {"Settings", "Language", "Vehicles", "Search", "Weather", "Weapons", "Menu language: {}", "Closes the menu",
+                             "Every section and every option", "Waypoint"}) {
+        sample += lang::Tr(text);
+    }
+    if (Letters::Works(*surface_) && letters_.Can(sample)) own_ = true;
+    else if (!Letters::HostCan(sample)) {
+        shown_ = 0;
+        letters_.Language(lang::Code(0));
+        why = "The menu stays in English instead of \"" + std::string(lang::Code(wanted)) + "\": ";
+        if (!Letters::Works(*surface_)) why += "this PengVIn can't draw pieces of a picture";
+        else if (letters_.Loading()) why += "the fonts are still being looked for";
+        else if (!letters_.Trouble().empty()) why += letters_.Trouble();
+        else why += "no font here has all its letters (for Chinese, Japanese and Korean, install Noto Sans CJK)";
+    }
+    return shown_;
+}
+
+// All of the menu in one font, or only what PengVIn's can't write: a name typed
+// by the player, the languages' own names.
+bool Screen::Own(const std::string& text) {
+    return own_ || (!Letters::HostCan(text) && surface_ != nullptr && Letters::Works(*surface_) && letters_.Can(text));
 }
 
 // The menu's glows: pictures made once, in memory, white and see-through.
@@ -125,7 +169,7 @@ float Screen::Measure(const std::string& text, float scale) {
     const std::string key = std::to_string(static_cast<int>(std::lround(pixels * 10.0f))) + ":" + text;
     if (const auto it = widths_.find(key); it != widths_.end()) return it->second / width_;
     if (widths_.size() > 4000) widths_.clear();
-    const float width = Width(text, HostScale(pixels));
+    const float width = Own(text) ? letters_.Width(text, pixels) : Width(text, HostScale(pixels));
     widths_.emplace(key, width);
     return width / width_;
 }
@@ -152,8 +196,9 @@ void Screen::Label(const std::string& text, float x, float y, float scale, brand
         width = Measure(shown, scale);
     }
     const float left = align == TextAlign::Left ? x : align == TextAlign::Center ? x - width / 2.0f : rightEdge - width;
-    commands_.push_back({Command::Kind::Text, left * width_, y * height_, 0.0f, 0.0f, color, HostScale(Pixels(scale)), 0,
-                         std::move(shown)});
+    const bool own = Own(shown);
+    commands_.push_back({Command::Kind::Text, left * width_, y * height_, 0.0f, 0.0f, color, own ? 0.0f : HostScale(Pixels(scale)), 0,
+                         std::move(shown), own ? Pixels(scale) : 0.0f});
 }
 
 bool Screen::Has(Icon icon) const {
@@ -192,6 +237,11 @@ void Screen::Replay() {
     const pengvin_overlay_t& s = *surface_;
     for (const Command& c : commands_) {
         const Color k(c.color);
+        if (c.pixels > 0.0f) {
+            letters_.Draw(s, c.text, c.x, c.y, c.pixels, c.color);
+            continue;
+        }
+        letters_.Flush(s);  // in the menu's order: what comes next goes over it
         switch (c.kind) {
             case Command::Kind::Box: s.rect(s.ctx, c.x, c.y, c.w, c.h, k.r, k.g, k.b, k.a, 0.0f); break;
             case Command::Kind::Line: s.line(s.ctx, c.x, c.y, c.w, c.h, k.r, k.g, k.b, k.a, c.size); break;
@@ -205,6 +255,7 @@ void Screen::Replay() {
                 break;
         }
     }
+    letters_.Flush(s);
 }
 
 }  // namespace vicex::pengvin

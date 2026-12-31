@@ -1,8 +1,8 @@
 ViceX for GTA VI - installing
 =============================
 
-ViceX is a story mode trainer for GTA VI run by LarpCity, LarpMoreBetter, darner, Tequila, DarlingLucia,
-victory-bogdy, vodka-continued, VIctory Suspect, CoroQ, Kelvaroq or Mandy. It is a mod: the game build loads it
+ViceX is a story mode trainer for GTA VI run by LarpCity, LarpMoreBetter, darner, Tequila, MERLIN,
+DarlingLucia, victory-bogdy, vodka-continued, Suspect, CoroQ, Kelvaroq or Mandy. It is a mod: the game build loads it
 from its mods folder when the game starts.
 
 The easy way
@@ -10,7 +10,7 @@ The easy way
 1. Extract the whole zip (right-click it, Extract All). Don't run anything from inside the zip.
 2. Close the game.
 3. Double-click install.bat. Choose your game build: [1] LarpCity or LarpMoreBetter, [2] darner,
-   [3] Tequila, [4] DarlingLucia, [5] victory-bogdy, [6] vodka-continued, [7] VIctory Suspect, [8] CoroQ,
+   [3] Tequila or MERLIN, [4] DarlingLucia, [5] victory-bogdy, [6] vodka-continued, [7] Suspect, [8] CoroQ,
    [9] Kelvaroq or [M] Mandy. It finds the build on this PC and asks before it changes anything.
    If it can't find it, choose [F] and drag the file you start the
    game with (larp.exe, darner.exe, tequila.exe...) onto the window.
@@ -40,19 +40,22 @@ side:
 - LarpCity and LarpMoreBetter: the mods folder beside the bin folder
 - darner: %LOCALAPPDATA%\darner\mods (or the folder chosen in darner's F1 menu); some darner builds also need
           the line DARNER_MODS=1 in darner-settings.txt, in the folder above mods
-- Tequila: runner\mods in Tequila's folder (the mods folder beside its bin folder)
+- Tequila: the mods folder beside tequila.exe (before Tequila 0.8: runner\mods, beside its bin folder)
+- MERLIN (neon-agi's build, called Tequila until December 29): runner\mods in its folder, beside runner\bin
 - DarlingLucia: %LOCALAPPDATA%\DarlingLucia\Mods (Data\Mods in its portable copy). Its launcher keeps mods off: with it closed, open
           launcher-settings.json, in the folder above Mods, and set "allowNativeMods" to true
 - vodka-continued: the mods folder beside vodka-continued.exe
 - victory-bogdy: the mods folder beside victory-amd.exe. Each engine version has its own folder, in
           %LOCALAPPDATA%\VIctoryBogdy\launcher\versions: after it updates, install ViceX again.
           Its NVIDIA edition: %LOCALAPPDATA%\Bogdy\mods, then switch vicex.dll on in its launcher's Mods page
-- VIctory Suspect: %LOCALAPPDATA%\VIctorySuspect\mods
+- Suspect: %LOCALAPPDATA%\Suspect\mods (up to Suspect 2.4: %LOCALAPPDATA%\VIctorySuspect\mods)
 - CoroQ: %LOCALAPPDATA%\Coroq\mods, then switch vicex.dll on in the Mods tab of the game's page. Copy the vicex
           folder yourself: CoroQ's Add a mod button takes only vicex.dll
 - Kelvaroq: %LOCALAPPDATA%\Kelvaroq\mods, the same way: its Mods page is in the left column
 - Mandy: the mods folder beside leonida.exe (C:\Mandy\mods if you left its place as it was)
 If a key does something in the game build too (LarpMoreBetter uses F2, F9 and F10), change ViceX's in Settings > Keys.
+If W and S don't drive in LarpMoreBetter (you steer, but the car stays put), that's a setting of its own, with ViceX
+or without it: turn on Keyboard Driving in its Controls settings and start the game again.
 To remove it, delete vicex.dll and the vicex folder from mods.
 
 Something wrong? ViceX writes what it found in mods\vicex\vicex.log. Ask on our Discord:
@@ -69,7 +72,7 @@ ViceX para GTA VI - instalar
 1. Extrae todo el zip (clic derecho, Extraer todo). No ejecutes nada desde dentro del zip.
 2. Cierra el juego.
 3. Haz doble clic en install.bat y elige tu build: [1] LarpCity o LarpMoreBetter, [2] darner,
-   [3] Tequila, [4] DarlingLucia, [5] victory-bogdy, [6] vodka-continued, [7] VIctory Suspect, [8] CoroQ,
+   [3] Tequila o MERLIN, [4] DarlingLucia, [5] victory-bogdy, [6] vodka-continued, [7] Suspect, [8] CoroQ,
    [9] Kelvaroq o [M] Mandy. La busca en el PC y pregunta antes de cambiar nada. Si no la encuentra, elige [F] y arrastra a la ventana
    el archivo con el que abres el juego (larp.exe, darner.exe, tequila.exe...).
 4. Solo en CoroQ, la primera vez: abre la pagina del juego en CoroQ, su pestana Mods, y activa vicex.dll.

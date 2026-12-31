@@ -256,8 +256,7 @@ std::string Gta6Game::CostSummary() {
 // ---------- The last crash ----------
 
 void Gta6Game::BeginTrust(bool endedEarly) {
-    std::wstring exe(32768, L'\0');
-    exe.resize(GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size())));
+    const std::wstring exe = HostProgram();
     const auto env = [](const wchar_t* name) {
         std::wstring value(32768, L'\0');
         value.resize(GetEnvironmentVariableW(name, value.data(), static_cast<DWORD>(value.size())));

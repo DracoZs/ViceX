@@ -15,9 +15,10 @@
 namespace vicex::gta6 {
 
 // The native engines: the game is the process's own program there, and one of
-// these libraries stands for the host. Darner Native's, Mandy's and
-// LarpMoreBetter's from 0.9 on, in that order.
-constexpr const wchar_t* kNativeLibraries[] = {L"darner_native.dll", L"leonida_native.dll", L"larp_runtime.dll"};
+// these libraries stands for the host. Darner Native's, Mandy's,
+// LarpMoreBetter's from 0.9 on, Tequila's, Suspect's from 3.0 on and vodka-continued's, in that order.
+constexpr const wchar_t* kNativeLibraries[] = {L"darner_native.dll", L"leonida_native.dll", L"larp_runtime.dll", L"tequila_native.dll",
+                                               L"suspect_native.dll", L"hustler_game.dll"};
 // LarpMoreBetter's native game calls this one, which hands the call over to the library above.
 constexpr const wchar_t* kNativeBridge = L"larp_hal.dll";
 

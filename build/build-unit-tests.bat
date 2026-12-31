@@ -1,7 +1,7 @@
 @echo off
 rem The unit tests CMake builds (CMakeLists.txt, VICEX_BUILD_TESTS), without
 rem CMake: actions_test, clock_test, overlay_test,
-rem pads_test, player_test, watch_test. Objects go to build\uobj.
+rem pads_test, player_test, prompt_test, watch_test. Objects go to build\uobj.
 call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul 2>nul
 set "SRC=%~dp0.."
 set "O=%~dp0uobj"
@@ -16,6 +16,7 @@ rem The same, linked as LarpMoreBetter is: xinput1_4.dll is a delayed import.
 if not exist "%O%\delay" mkdir "%O%\delay"
 cl %FLAGS% /DVICEX_TEST_DELAYED_XINPUT /Fo"%O%\delay\\" /Fe"%~dp0clock_test_delay.exe" "%SRC%\tests\clock_test.cpp" "%SRC%\src\gta6\GameClock.cpp" "%SRC%\src\gta6\GameMemory.cpp" "%SRC%\src\gta6\DarnerPadHold.cpp" "%SRC%\src\gta6\ImportSlots.cpp" "%SRC%\src\gta6\XInputPadHold.cpp" "%SRC%\src\gta6\Log.cpp" delayimp.lib /link /DELAYLOAD:xinput1_4.dll || exit /b 1
 cl %FLAGS% /Fo"%O%\\" /Fe"%~dp0overlay_test.exe" "%SRC%\tests\overlay_test.cpp" "%SRC%\src\gta6\Overlay.cpp" "%SRC%\src\gta6\Log.cpp" user32.lib gdi32.lib gdiplus.lib ole32.lib || exit /b 1
+cl %FLAGS% /Fo"%O%\\" /Fe"%~dp0prompt_test.exe" "%SRC%\tests\prompt_test.cpp" "%SRC%\src\gta6\TextPrompt.cpp" "%SRC%\src\gta6\Overlay.cpp" "%SRC%\src\gta6\Log.cpp" "%SRC%\src\core\Lang.cpp" "%SRC%\src\core\LangData.cpp" user32.lib gdi32.lib gdiplus.lib ole32.lib || exit /b 1
 cl %FLAGS% /Fo"%O%\\" /Fe"%~dp0pads_test.exe" "%SRC%\tests\pads_test.cpp" "%SRC%\src\gta6\Pads.cpp" "%SRC%\src\gta6\HidPadHold.cpp" "%SRC%\src\gta6\SdlPadHold.cpp" "%SRC%\src\gta6\ImportSlots.cpp" "%SRC%\src\gta6\Log.cpp" hid.lib cfgmgr32.lib || exit /b 1
 rem Darner Native: the library has to be called darner_native.dll.
 if not exist "%~dp0native" mkdir "%~dp0native"

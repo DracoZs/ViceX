@@ -41,6 +41,7 @@
 #include "gta6/GameActions.h"
 #include "gta6/GamePlayer.h"
 #include "gta6/Overlay.h"
+#include "gta6/TextPrompt.h"
 #include "gta6/PicturePack.h"
 #include "gta6/Challenges.h"
 #include "gta6/SavedLists.h"
@@ -106,10 +107,15 @@ public:
     void DrawLabel(const std::string& text, float x, float y, float scale, brand::Rgba color, TextAlign align,
                    float rightEdge) override;
     float MeasureLabel(const std::string& text, float scale) override;
+    void DimGame(float amount) override {
+        if (!clean_) overlay_.Dim(amount);
+    }
     void DrawIcon(Icon icon, float x, float y, float width, float height, brand::Rgba color) override;
     bool DrawHeaderImage(Header header, float x, float y, float width, float height, brand::Rgba tint) override;
     bool HasIcon(Icon icon) override;
     bool RequestText(const std::string& title, std::string& text) override;
+    bool InFront() override { return overlay_.GameWindow() == nullptr || overlay_.GameInFront(); }
+    void ReduceMotion(bool on) override { reduceMotion_ = on; }
     void BlockGameInputThisFrame() override;
     void UiSound(vicex::UiSound sound) override { PlayUiSound(sound); }
     void Trace(const std::string& what) override;
@@ -118,7 +124,7 @@ public:
     // Player
     void SetPlayerInvincible(bool on) override { actions_.SetGod(on); }
     int WantedLevel() override;
-    void SetWantedLevel(int level) override { actions_.SetWanted(level); }
+    void SetWantedLevel(int level) override;
     void ClearWantedLevel() override;
     void SuperJumpThisFrame() override;
     void SetFastRun(bool on) override;
@@ -507,6 +513,9 @@ private:
     const std::atomic<bool>& stop_;
     Overlay overlay_;
     Host host_ = CurrentHost();
+    bool Ask(TextBox& box, std::string& text);     // the text box, over the game
+    bool AskAmount(bool bank, long long& amount);  // Set cash, Set bank money
+    bool reduceMotion_ = false;
     DarnerPadHold padHold_;                        // darner and larp (their trainer page)
     // No trainer page: ViceX holds them itself, on each way the host reads a controller.
     XInputPadHold xinputHold_{HoldsPadOnImport(host_, TrainerPageOn(host_), NativeHost() != nullptr), KeepsXInputGetStateEx(host_)};
@@ -522,6 +531,7 @@ private:
     GameActions actions_;
     std::vector<VehicleCategory> catalog_;  // from vehicles.txt, read once
     unsigned long long rainbowAt_ = 0;      // Rainbow paint: when the vehicle was last painted
+    unsigned long long starsAskedAt_ = 0;   // Wanted level 1 to 5: when, until the stars come
     unsigned long long clearAskedAt_ = 0;   // Never wanted: asked every frame while it's on
     // The speedometer: speed from how the player moved.
     float speed_ = 0.0f;

@@ -47,7 +47,19 @@ $LoadSeconds = 420       # and this long for the first one, while the game loads
 $MostWithoutProgress = 3 # starts in a row with no option finished
 
 function Get-Running { @(Get-Process -Name "vodka", "larp", "larp-znver5", "darner", "game_scarlett_master" -ErrorAction SilentlyContinue) }
-function Get-LogText { if (Test-Path $Log) { [IO.File]::ReadAllText($Log) } else { "" } }
+# The game may be writing it at that very moment: read beside it, and tried again when Windows says no.
+function Get-LogText {
+    if (-not (Test-Path $Log)) { return "" }
+    for ($i = 0; ; $i++) {
+        try {
+            $file = New-Object IO.FileStream($Log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]"ReadWrite, Delete")
+            try { return (New-Object IO.StreamReader($file)).ReadToEnd() } finally { $file.Dispose() }
+        } catch [IO.IOException] {
+            if ($i -ge 20) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
 function Get-Ended { ([regex]::Matches((Get-LogText), "\tend\t")).Count }
 
 # robocopy says how it went with a number: 8 and more is an error.
@@ -170,6 +182,8 @@ if ($Prepare) { return }
 
 # The copy of the data folder, whatever else is set in this console.
 Get-ChildItem Env: | Where-Object Name -match '^(VIMP_|LARP_|DARNER_)' | ForEach-Object { Remove-Item "Env:$($_.Name)" }
+# The copies of the saves too: a run makes dozens, and ViceX keeps only the newest.
+$env:VICEX_INSTALLER_HOME = Join-Path $Work "vicex-home"
 if (-not $Lmb) {
     $env:LARP_DATA_DIR = $Data
     $env:LARP_CACHE_DIR = Join-Path $HostData "cache"

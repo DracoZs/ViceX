@@ -21,6 +21,7 @@
 #include "gta6/MenuImages.h"
 #include "gta6/Relationship.h"
 #include "gta6/Temperament.h"
+#include "gta6/Amount.h"
 #include "gta6/TextPrompt.h"
 #include "gta6/Log.h"
 
@@ -658,6 +659,7 @@ void Gta6Game::BlockGameInputThisFrame() {
     sdlHold_.MenuOpenThisFrame();
     hidHold_.MenuOpenThisFrame();
     keyBlock_.MenuOpenThisFrame(overlay_.GameWindow());
+    actions_.WatchMoney();
 }
 
 bool Gta6Game::Supports(const std::string& optionKey) {
@@ -939,6 +941,11 @@ bool Gta6Game::TeleportForward(float meters) {
 }
 
 int Gta6Game::WantedLevel() { return std::max(0, actions_.WantedLevel()); }
+
+void Gta6Game::SetWantedLevel(int level) {
+    actions_.SetWanted(level);
+    starsAskedAt_ = level > 0 ? GetTickCount64() : 0;
+}
 
 void Gta6Game::ClearWantedLevel() {
     // The trainer asks every frame while Never wanted is on; BeginFrame lets
@@ -1413,9 +1420,9 @@ std::vector<GameOption> Gta6Game::GameOptions() {
         choice("Player", "Jump height", "How high Super jump throws you",
                {"11 m", "5 m", "20 m", "35 m", "50 m"}, true),
         toggle("Player", "Jump forward", "Super jump throws you as far ahead as up, the way you face"),
-        action("Player", "Set cash", "Type an amount: your cash in hand goes up to it (the game holds $20,000 at most)"),
+        action("Player", "Set cash", "Type an amount: your cash in hand becomes exactly that ($20,000 at most)"),
         toggle("Player", "Lock bank money", "Your bank balance is held: what's spent is paid back in as a deposit"),
-        action("Player", "Set bank money", "Type an amount: your bank account goes up to it, paid in as a deposit"),
+        action("Player", "Set bank money", "Type an amount: your bank account goes up to it with a deposit. It can't go down: the game takes money out only when you spend it"),
         toggle("Player", "Explosive landing", "A super jump's landing sets off a blast at your feet, bigger the higher the jump"),
         toggle("Player", "Lock cash", "The cash in your wallet stays as it is now: what you spend comes back"),
         toggle("Player", "Freeze yourself", "You can't move from where you stand"),
@@ -2151,19 +2158,11 @@ std::string Gta6Game::UseGameOption(const std::string& key, int value) {
     }
     if (key == "Player/Set cash" || key == "Player/Set bank money") {
         const bool bank = key == "Player/Set bank money";
-        std::string text;
-        if (!RequestText(bank ? "Bank money: amount in dollars" : "Cash: amount in dollars (20000 at most)", text)) return {};
-        std::string digits;
-        for (char c : text) {
-            if (c >= '0' && c <= '9') digits += c;
-        }
-        if (digits.empty() || digits.size() > 10) return "Type an amount in dollars";
-        const long long amount = std::stoll(digits);
+        long long amount = 0;
+        if (!AskAmount(bank, amount)) return {};
         if (bank) {
-            if (amount < 1 || amount > 999999999) return "Bank money: from $1 to $999,999,999";
             actions_.Do(A::DirectOp::BankCash, 1.0f, 0.0f, 0.0f, static_cast<std::uint64_t>(amount));
         } else {
-            if (amount < 1 || amount > 20000) return "Cash: from $1 to $20,000 (the game's most in hand)";
             actions_.SetCashTo(amount);
         }
         return {};
@@ -3008,7 +3007,7 @@ void Gta6Game::DrawMonitors() {
         }
         std::snprintf(text, sizeof(text), lang::Tr("Speed: %.0f km/h").c_str(), speed_ * 3.6f);
         lines.emplace_back(text);
-        // Kerosene's Info Panel heading: the game counts degrees from north, to the left.
+        // Kerosene's Info Panel heading: degrees from north, to the left.
         actions_.WatchHeading();
         if (const float heading = actions_.Heading(); heading >= 0.0f) {
             static const char* kPoints[] = {"N", "NW", "W", "SW", "S", "SE", "E", "NE"};
@@ -3594,6 +3593,16 @@ void Gta6Game::BeginFrame() {
             if (line.rfind(told, 0) == 0) notices_.push_back(line);
         }
     }
+    // The game gives none in some places (a hotel suite, 2026-12-30), and doesn't say so.
+    if (starsAskedAt_ != 0) {
+        const bool held = clearAskedAt_ != 0 || frozenWanted_ >= 0;  // Never wanted, Freeze wanted level: known why
+        if (WantedLevel() > 0 || held || !inPlay_ || actions_.InScene()) {
+            starsAskedAt_ = 0;
+        } else if (GetTickCount64() - starsAskedAt_ > 2500) {
+            starsAskedAt_ = 0;
+            notices_.push_back("No stars in this place: try it out on the street");
+        }
+    }
     if (clearAskedAt_ != 0 && GetTickCount64() - clearAskedAt_ > 1000) {
         actions_.KeepWantedAt(-1);
         clearAskedAt_ = 0;
@@ -3674,13 +3683,45 @@ bool Gta6Game::HasIcon(Icon icon) {
 }
 
 bool Gta6Game::RequestText(const std::string& title, std::string& text) {
+    TextBox box;
+    box.title = Widen(lang::Tr(title));
+    return Ask(box, text);
+}
+
+// What you have now is in the box, and what's wrong with an amount is said
+// there: it stays open until the amount will do.
+bool Gta6Game::AskAmount(bool bank, long long& amount) {
+    const std::int64_t have = bank ? actions_.BankNow() : actions_.CashNow();
+    const std::wstring range = Widen(lang::Tr(bank ? "Bank money: from $1 to $999,999,999" : "Cash: from $1 to $20,000 (the game's most in hand)"));
+    TextBox box;
+    box.title = Widen(lang::Tr(bank ? "Set bank money" : "Set cash"));
+    if (have >= 0) box.detail = Widen(lang::Tr(bank ? "In the bank now" : "In hand now")) + L": " + amount::Dollars(have);
+    box.hint = bank ? Widen(lang::Tr("The game only lets the bank go up")) : range;
+    box.amount = true;
+    box.problem = [&](const std::wstring& typed) -> std::wstring {
+        const long long value = amount::Value(typed);
+        if (value < 1) return Widen(lang::Tr("Type an amount in dollars"));
+        if (value > (bank ? 999999999 : 20000)) return range;
+        if (bank && have >= 0 && value <= have) return Widen(lang::Tr("The game only lets the bank go up: type more than you have"));
+        return {};
+    };
+    std::string text;
+    if (!Ask(box, text)) return false;
+    amount = amount::Value(Widen(text));
+    log::Write(std::string(bank ? "Set bank money" : "Set cash") + ": asked for $" + std::to_string(amount) + ", with $" + std::to_string(have) + " there");
+    return amount >= 1;
+}
+
+bool Gta6Game::Ask(TextBox& box, std::string& text) {
     // The box belongs over the game: with no game window (tests, previews) there's nothing to ask over.
     if (overlay_.GameWindow() == nullptr || unattended_) return false;
     // The menu is hidden while the box is open.
     overlay_.Begin();
-    overlay_.Present(false);
+    overlay_.Dim(kTextBoxDim);
+    overlay_.Present(true);
+    box.motion = !reduceMotion_;
     std::wstring typed = Widen(text);
-    const bool accepted = AskForText(overlay_.GameWindow(), Widen(lang::Tr(title)), typed, stop_);
+    const bool accepted = AskForText(overlay_.GameWindow(), box, typed, stop_);
     textInputUsed_ = true;
     if (accepted) text = Narrow(typed);
     return accepted;

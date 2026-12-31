@@ -37,6 +37,7 @@ enum class Icon {
     SectionFavorites, SectionRecent, SectionPlayer, SectionVehicles, SectionWeapons, SectionWorld,
     SectionTeleport, SectionPartner, SectionDisplay, SectionSettings, SectionActive,
     SectionEssentials, SectionMissions, SectionTools,
+    Discord, GitHub,                       // their marks, beside the links on the welcome screen
     // Light, made in memory and drawn in any color at no extra cost (the
     // menu's glows, shadows and sheens). Fade<Way>: brightest on the opposite
     // side, fading towards <Way>. Soft<Corner>: brightest at the corner that
@@ -193,6 +194,13 @@ public:
     // Describes what changed in the menu, for screen readers. Adapters without
     // assistive technology support can ignore it.
     virtual void Announce(const std::string& /*text*/) {}
+    // Darkens the game behind what's drawn this frame, 0 (not at all) to 1.
+    // Asked for again every frame it should last.
+    virtual void DimGame(float /*amount*/) {}
+    // Whether the player is looking at the game: false while another window is in front.
+    virtual bool InFront() { return true; }
+    // Settings > Reduce motion, for what the adapter animates itself. Told every frame.
+    virtual void ReduceMotion(bool /*on*/) {}
     // Plays one of the menu's sounds. Adapters without sound can ignore it.
     virtual void UiSound(UiSound /*sound*/) {}
     // Notes what the player just used, for the log (nothing else reads it).
@@ -335,6 +343,9 @@ public:
     // (an action done on the game's own thread): one per call, asked every
     // frame until it returns false.
     virtual bool TakeNotice(std::string& /*text*/) { return false; }
+    // The language to show the menu in when the player has `wanted`: another
+    // one, English, where its letters can't be drawn. Asked every frame.
+    virtual int MenuLanguage(int wanted) { return wanted; }
 
     // ---- Rules, prompts, add-ons and pictures ----
     // What's going on now. Asked twice a second, only while a rule or the

@@ -1,4 +1,4 @@
-# ViceX-Funktionen (2.2.1)
+# ViceX-Funktionen (2.2.2)
 
 Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus dem Menü selbst erstellt von `tools/dev/vicex-features.cpp`: nicht von Hand bearbeiten. Welche Optionen auf welchem Host geprüft sind, steht in [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -21,7 +21,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Schnell laufen** (an/aus): Zu Fuß schneller laufen
 - **Schnell schwimmen** (an/aus): Schneller schwimmen
 - **Unbegrenzte Luft** (an/aus): Bleib so lange unter Wasser, wie du willst
-- **Flugmodus** (an/aus): Flieg in Blickrichtung, durch Wände. Springen steigt, Ducken sinkt, Sprinten ist schneller
+- **Flugmodus** (an/aus): Flieg in Blickrichtung, durch Wände. Leertaste oder X steigt, Strg oder B sinkt, Umschalt oder A ist schneller
 - **Sprunghöhe** (Auswahl): Wie hoch dich der Supersprung wirft
 - **Sprung nach vorn** (an/aus): Der Supersprung wirft dich so weit nach vorn wie nach oben, in Blickrichtung
 - **Explosive Landung** (an/aus): Die Landung eines Supersprungs löst unter dir eine Explosion aus, je höher desto größer
@@ -58,8 +58,8 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 
 - **Geld hinzufügen** (Auswahl): Wähl einen Betrag und dann Auswählen, um ihn hinzuzufügen
 - **Geld auf die Bank einzahlen** (Auswahl): Pick an amount, then Select bis add it bis the bank account
-- **Bargeld festlegen** (Aktion): Gib einen Betrag ein: dein Bargeld steigt bis dahin (das Spiel hält höchstens 20.000 $)
-- **Bankguthaben festlegen** (Aktion): Gib einen Betrag ein: dein Konto steigt per Einzahlung bis dahin
+- **Bargeld festlegen** (Aktion): Gib einen Betrag ein: dein Bargeld ist dann genau so hoch (höchstens 20.000 $)
+- **Bankguthaben festlegen** (Aktion): Gib einen Betrag ein: dein Konto steigt per Einzahlung bis dahin. Senken geht nicht: das Spiel bucht nur ab, wenn du Geld ausgibst
 - **Bargeld sperren** (an/aus): Das Bargeld in deiner Geldbörse bleibt wie jetzt: Ausgegebenes kommt zurück
 - **Bankguthaben sperren** (an/aus): Dein Kontostand bleibt: Ausgegebenes wird per Einzahlung zurückgezahlt
 
@@ -596,9 +596,11 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Verfolgungsfarben bei Fahndung** (an/aus): Das Menü blinkt rot und blau, während die Polizei dich jagt
 - **Animiertes Logo** (an/aus): Ein Licht fährt bei jedem Öffnen des Menüs einmal das X im Menükopf nach
 - **Bewegung reduzieren** (an/aus): Im Menü bewegt sich nichts von selbst: kein Gleiten, kein Lichtstreifen, kein Flackern, keine blinkenden Polizeifarben
+- **Willkommensbild** (Auswahl): Die Begrüßung beim Spielstart: einmal je neuer Version, jedes Mal oder nie
 - **Favoriten-Tastenkürzel** (Auswahl): Führt deine ersten neun Favoriten ohne Menü aus, in der Reihenfolge der Liste
 - **Tastenkürzel** (Auswahl): Die Tasten deiner Optionen: K auf einer Option gibt ihr eine. Auswählen entfernt die gezeigte
 - **Zurücksetzen** (Aktion): Schaltet alle Optionen aus. Orte, Profile und Favoriten bleiben
+- **Unser Discord** (Aktion): Kopiert den Einladungslink: Hilfe, Neuigkeiten und neue Versionen
 - **Stern auf GitHub** (Aktion): Kopiert den Link. Ein Stern hilft anderen, ViceX zu finden
 - **Über ViceX** (Aktion): Zeigt die laufende Version und die Credits
 

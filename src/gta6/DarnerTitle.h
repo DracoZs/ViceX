@@ -4,7 +4,7 @@
 // The hosts made from larp put their own name there or none: " | DarlingLucia
 // 60 fps 16.6 ms/frame ...", Tequila's " | 60 fps 16.6 ms/frame ...".
 // victory-bogdy writes a rate only when told to (BOGDY_TITLE_COUNTERS=1).
-// VIctory Suspect's ends in " | 26.2 Real FPS", the frames without frame
+// Suspect Classic's ends in " | 26.2 Real FPS", the frames without frame
 // generation's, and "--" for the number until it has one. CoroQ and Kelvaroq write
 // none. Mandy's: " | Mandy 2.2.1 60 fps 16.6 ms/frame ...".
 // With frame generation, "... 35 fps (frame gen 70 fps) ...".

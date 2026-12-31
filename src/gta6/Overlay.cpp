@@ -24,6 +24,7 @@ namespace gp = Gdiplus;
 namespace {
 
 constexpr const wchar_t* kWindowClass = L"ViceXOverlay";
+constexpr const wchar_t* kDimClass = L"ViceXDim";  // "ViceX...": never taken for the game (ConsiderWindow)
 constexpr const wchar_t* kFontName = L"Segoe UI";  // close to the game's interface font
 // The menu's text scale to pixels, as a fraction of the screen's height:
 // the size the menu's layout was made for.
@@ -51,18 +52,19 @@ BOOL CALLBACK ConsiderWindow(HWND window, LPARAM data) {
     if (process != GetCurrentProcessId() || window == search.skip || !IsWindowVisible(window)) return TRUE;
     // darner's black backdrop behind a full-screen game is a disabled tool
     // window as big as the screen; its shader preload window is a separate
-    // dialog shown before the game starts, as are Darner Native's and Mandy's
-    // native engine's while they prepare: never the game.
+    // dialog shown before the game starts, as are those of the native engines
+    // (Darner's, Mandy's, Tequila's and Suspect's, which is Darner's with names
+    // of its own) while they prepare: never the game.
     if (!IsWindowEnabled(window) || (GetWindowLongW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0) return TRUE;
     wchar_t name[64] = {};
     GetClassNameW(window, name, 64);
     // A console's window reports the program it belongs to as its own process.
-    if (std::wcscmp(name, L"ConsoleWindowClass") == 0 || std::wcscmp(name, L"DarnerBackdrop") == 0 ||
-        std::wcscmp(name, L"darner-backdrop") == 0 || std::wcscmp(name, L"DarnerPreload") == 0 ||
-        std::wcscmp(name, L"hustler-waiting") == 0 || std::wcscmp(name, L"darner-waiting") == 0 ||
-        std::wcscmp(name, L"leonida-native-waiting") == 0 ||
-        std::wcsncmp(name, L"ViceX", 5) == 0) {
-        return TRUE;
+    if (std::wcsncmp(name, L"ViceX", 5) == 0) return TRUE;
+    for (const wchar_t* other : {L"ConsoleWindowClass", L"DarnerBackdrop", L"darner-backdrop", L"DarnerPreload", L"DarnerProfiles",
+                                 L"hustler-waiting", L"darner-waiting", L"leonida-native-waiting", L"tequila-waiting",
+                                 L"SuspectBackdrop", L"suspect-backdrop", L"SuspectNativePreload", L"SuspectNativeProfiles",
+                                 L"suspect-waiting"}) {
+        if (std::wcscmp(name, other) == 0) return TRUE;
     }
     RECT client{};
     GetClientRect(window, &client);
@@ -134,7 +136,9 @@ Overlay::~Overlay() {
     }
     if (dib_ != nullptr) DeleteObject(dib_);
     if (window_ != nullptr) DestroyWindow(window_);
+    if (dimWindow_ != nullptr) DestroyWindow(dimWindow_);
     UnregisterClassW(kWindowClass, ThisModule());
+    UnregisterClassW(kDimClass, ThisModule());
 }
 
 void Overlay::PumpMessages() {
@@ -363,6 +367,7 @@ gp::Font* Overlay::FontFor(float pixels) {
 
 void Overlay::Begin() {
     commands_.clear();
+    dim_ = 0.0f;
     minX_ = minY_ = 1e9f;
     maxX_ = maxY_ = -1e9f;
 }
@@ -614,13 +619,50 @@ bool Overlay::SavePng(const std::filesystem::path& file, brand::Rgba background,
             gp::Bitmap picture(backdrop.wstring().c_str());
             if (picture.GetLastStatus() == gp::Ok) graphics.DrawImage(&picture, 0, 0, width, height);
         }
+        if (dim_ > 0.0f) {
+            gp::SolidBrush dark(gp::Color(static_cast<BYTE>(dim_ * 255.0f + 0.5f), 0, 0, 0));
+            graphics.FillRectangle(&dark, 0, 0, width, height);
+        }
         gp::Bitmap frame(surfaceWidth_, surfaceHeight_, surfaceWidth_ * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits_));
         graphics.DrawImage(&frame, gp::Rect(0, 0, width, height), 0, 0, width, height, gp::UnitPixel);
     }
     return image.Save(file.wstring().c_str(), &png, nullptr) == gp::Ok;
 }
 
+void Overlay::ShowDim(float amount) {
+    const int alpha = static_cast<int>(amount * 255.0f + 0.5f);
+    if (alpha == 0) {
+        if (dimShown_ != 0) ShowWindow(dimWindow_, SW_HIDE);
+        dimShown_ = 0;
+        return;
+    }
+    if (dimWindow_ == nullptr) {
+        WNDCLASSW type{};
+        type.lpfnWndProc = OverlayProc;
+        type.hInstance = ThisModule();
+        type.lpszClassName = kDimClass;
+        type.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+        RegisterClassW(&type);
+        dimWindow_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                                     kDimClass, L"ViceX", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, type.hInstance, nullptr);
+        if (dimWindow_ == nullptr) return;
+    }
+    if (alpha != dimShown_) SetLayeredWindowAttributes(dimWindow_, 0, static_cast<BYTE>(alpha), LWA_ALPHA);
+    if (dimShown_ == 0 || !EqualRect(&dimPlace_, &client_)) {
+        // Right under ViceX's own window.
+        SetWindowPos(dimWindow_, window_ != nullptr ? window_ : HWND_TOPMOST, client_.left, client_.top, client_.right - client_.left, client_.bottom - client_.top,
+                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        dimPlace_ = client_;
+    }
+    dimShown_ = alpha;
+}
+
 void Overlay::Hide() {
+    ShowDim(0.0f);
+    HideDrawing();
+}
+
+void Overlay::HideDrawing() {
     if (shown_ && window_ != nullptr) ShowWindow(window_, SW_HIDE);
     shown_ = false;
     gate_.Invalidate();
@@ -885,6 +927,7 @@ void Overlay::StayAbove() {
     for (HWND above = GetWindow(window_, GW_HWNDPREV); above != nullptr && left > 0; above = GetWindow(above, GW_HWNDPREV), --left) {
         if (above != game_) continue;
         SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if (dimShown_ != 0) SetWindowPos(dimWindow_, window_, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         if (!toldAbove_) vicex::log::Write("Overlay: the game's window was over ViceX's; ViceX's is back on top");
         toldAbove_ = true;
         return;
@@ -894,8 +937,13 @@ void Overlay::StayAbove() {
 void Overlay::Present(bool visible) {
     const long clientWidth = client_.right - client_.left;
     const long clientHeight = client_.bottom - client_.top;
-    if (fixedSize_ || !visible || commands_.empty() || clientWidth <= 0 || clientHeight <= 0) {
+    if (fixedSize_ || !visible || clientWidth <= 0 || clientHeight <= 0) {
         Hide();
+        return;
+    }
+    if (commands_.empty()) {  // nothing over the game, but maybe the game darker (the text box)
+        HideDrawing();
+        ShowDim(dim_);
         return;
     }
     CreateWindowIfNeeded();
@@ -914,6 +962,7 @@ void Overlay::Present(bool visible) {
     }
     ReportFrames();
     StayAbove();
+    ShowDim(dim_);
     // The same drawing in the same place as the frame on screen: leave it there.
     const FramePlace place{client_.left + left, client_.top + top, width, height};
     if (shown_ && !gate_.ShouldPresent(commands_, place)) return;

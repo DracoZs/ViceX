@@ -1,9 +1,11 @@
-// The native engines (Darner's, Mandy's, LarpMoreBetter's): the game is the process's own exe
-// and darner_native.dll, leonida_native.dll or larp_runtime.dll stands for the host. Here this test is the "game" and
+// The native engines (Darner's, Mandy's, LarpMoreBetter's, Tequila's, Suspect's, vodka-continued's): the game is the process's own exe
+// and darner_native.dll, leonida_native.dll, larp_runtime.dll, tequila_native.dll, suspect_native.dll or hustler_game.dll stands for the host. Here this test is the "game" and
 // darner_fake_native.cpp the library.
 //
 // Run from build\: native_test native\darner_native.dll, and again with a
-// copy of it called leonida_native.dll and one called larp_runtime.dll
+// copy of it called leonida_native.dll, larp_runtime.dll, tequila_native.dll, suspect_native.dll and hustler_game.dll. The last two also
+// from a copy of this test called darner.exe, which is how Suspect Native shows itself to the mods it loads, and
+// larp.exe, the name vodka-continued gives the game.
 #include "gta6/GameMemory.h"
 #include "gta6/Host.h"
 #include "gta6/ImportSlots.h"
@@ -79,6 +81,16 @@ int wmain(int argc, wchar_t** argv) {
     const HMODULE library = LoadLibraryW(std::filesystem::absolute(argv[1]).c_str());
     Check(library != nullptr && NativeHost() == library, "the stand-in library loads");
     if (library == nullptr) return 1;
+    {
+        const auto name = std::filesystem::path(argv[1]).filename();
+        const bool suspect = name == L"suspect_native.dll", vodka = name == L"hustler_game.dll";
+        std::wstring self(32768, L'\0');
+        self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
+        const std::filesystem::path exe(self), program(HostProgram());
+        Check(program.parent_path() == exe.parent_path() && program.filename() == (suspect ? L"suspect-native.exe" : vodka ? L"vodka-native.exe" : exe.filename().wstring()),
+              "the host's program: this exe, or Suspect Native's or vodka-continued's whatever this one is called");
+        Check(CurrentHost() == (suspect ? Host::Suspect : vodka ? Host::Vodka : HostFromExeName(exe.filename().wstring())), "and the host told by it");
+    }
     const auto cells = reinterpret_cast<CellsFn>(reinterpret_cast<void*>(GetProcAddress(library, "fake_cells")));
     const auto lookUp = reinterpret_cast<PlainFn>(reinterpret_cast<void*>(GetProcAddress(library, "fake_look_up")));
     const auto now = [&] {

@@ -150,6 +150,7 @@ public:
     void SetGameOption(const std::string& key, bool on) override;
     std::string UseGameOption(const std::string& key, int value) override;
     bool TakeNotice(std::string& text) override { return script_.TakeNotice(text); }
+    int MenuLanguage(int wanted) override;
     Moment Now() override;
 
     std::vector<std::pair<std::string, std::string>> ReadAddOns() override;

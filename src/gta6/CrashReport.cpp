@@ -143,7 +143,8 @@ Verdict Judge(const Record& record, const std::vector<std::string>& mods, bool n
     const auto isGame = [native](const std::string& module) { return IsGame(module) || (native && IsHost(module)); };
     const auto isHost = [native](const std::string& module) {
         if (!native) return IsHost(module);
-        return Starts(module, "darner_native") || Starts(module, "leonida_native") || Starts(module, "larp_runtime") || Starts(module, "larp_hal");
+        return Starts(module, "darner_native") || Starts(module, "leonida_native") || Starts(module, "larp_runtime") || Starts(module, "larp_hal") ||
+               Starts(module, "tequila_native") || Starts(module, "suspect_native") || Starts(module, "hustler_game");
     };
     Verdict verdict;
     std::vector<std::string> modules;

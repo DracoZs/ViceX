@@ -6,6 +6,7 @@
 // Nothing here is Linux's own: the tests build it on any system.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -18,6 +19,8 @@
 #include <vector>
 
 #include "core/IGame.h"
+#include "gta6/JumpFlight.h"
+#include "gta6/JumpLanding.h"
 #include "pengvin_mod.h"
 
 namespace vicex::pengvin {
@@ -128,6 +131,15 @@ public:
     // Runs a command. `out` gets its results, zeroed first.
     bool Call(std::uint64_t hash, std::initializer_list<std::uint64_t> args, Cells* out = nullptr);
     bool Yes(std::uint64_t hash, std::initializer_list<std::uint64_t> args);  // its answer is true
+    // The same, for the headers src/gta6 shares: results in out[4].
+    auto Caller() {
+        return [this](std::uint64_t hash, std::initializer_list<std::uint64_t> args, std::uint64_t* out) {
+            Cells cells;
+            const bool ran = Call(hash, args, &cells);
+            std::copy_n(cells.begin(), 4, out);
+            return ran;
+        };
+    }
     // Looked up once a tick each.
     Ref Me();
     Ref Car();
@@ -176,6 +188,7 @@ private:
     void StepTrip();
     void StepSafe();
     void StepSuperJump();
+    void StepOnFeet();
     void StepFly();
     void StepAirJump();
     void StepLaunch();
@@ -228,6 +241,9 @@ private:
     Trip trip_;
     double safeUntil_ = 0.0;  // 0: not kept safe
     bool jumping_ = false, jumpHeld_ = false;
+    gta6::JumpFlight climb_;    // a super jump's way up
+    gta6::JumpLanding onFeet_;  // and its landing on your feet
+    double climbAt_ = 0.0;
     struct Flying {
         bool on = false;
         Ref who;

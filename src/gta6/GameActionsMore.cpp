@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "gta6/Angles.h"
 #include "gta6/Challenges.h"
 #include "gta6/GameActions.h"
 #include "gta6/GameHelpers.h"
@@ -24,14 +25,13 @@ constexpr std::uint64_t kDriver = 0x8F49AC9944BF22DD;            // GET_PED_IN_V
 constexpr std::uint64_t kOneBullet = 0x389F90D37989AB34;         // SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from, to, damage, true, weapon, owner, true, 300f, false)
 constexpr std::uint64_t kSeesTarget = 0x9EF2F8DE152BD21C;        // CAN_PED_IN_COMBAT_SEE_TARGET(ped, target)
 constexpr std::uint64_t kExists = 0xD1F0E9882BD42914;            // DOES_ENTITY_EXIST(entity)
-constexpr std::uint64_t kDropTasks = 0x834CDF67555CB075;         // CLEAR_PED_TASKS_IMMEDIATELY(ped, 0, 0)
+constexpr std::uint64_t kDropTasks = native::kClearPedTasksImmediately;
 constexpr std::uint64_t kScenario = 0xEDD6EAB0ADB4ABC9;          // TASK_START_SCENARIO_IN_PLACE_HASH(ped, name, -1, enter, 0, -1f, 0)
 constexpr std::uint64_t kCollision = 0xF6BAC47309907DF6;         // SET_ENTITY_COLLISION(entity, on, physics, 0)
 constexpr std::uint64_t kPlaceExactly = 0x53E25C7ADC65CCAE;      // SET_ENTITY_COORDS_NO_OFFSET(entity, place, 0, 0, 0, -1f)
 constexpr std::uint64_t kAttach = 0x54F86920946442C7;            // ATTACH_ENTITY_TO_ENTITY(entity, to, 0, offset, turn, 4 flags, 2)
 constexpr std::uint64_t kDetach = 0x4071352C9B321629;            // DETACH_ENTITY(entity, 0, 0)
 constexpr std::uint64_t kAttached = 0x40A63F48119529C5;          // IS_ENTITY_ATTACHED(entity)
-constexpr std::uint64_t kTurnOf = 0x3CD34B701F635079;            // GET_ENTITY_ROTATION(entity, order)
 constexpr std::uint64_t kCharacterOfPed = 0xE14D40F7F7B2B95D;    // (ped) -> the story character it is, 0 none
 constexpr std::uint64_t kStoryCharacter = 0xCFF4391AEED220A9;    // VI_GET_PERSISTENT_CHARACTER(hash) -> its record
 constexpr std::uint64_t kStoryCharacterOk = 0x6ECCAA0C7FF20C03;  // _IS_PERSISTENT_CHARACTER_VALID(record)
@@ -40,11 +40,6 @@ constexpr std::uint64_t kBringStoryCharacter = 0x88668B8DF3523C56;  // _FORCE_SP
 constexpr std::uint64_t kReadyForSwitch = 0x317FC19343F91A7B;    // (ped) -> bool
 constexpr std::uint64_t kSwitching = 0xAD6886E212DF34E0;         // IS_PLAYER_SWITCH_IN_PROGRESS()
 constexpr std::uint64_t kFadedOut = 0x20D007B80AB8D37F;          // IS_SCREEN_FADED_OUT()
-
-float HeadingOf(const std::uint64_t out[4]) {
-    float h = FloatOf(out[0]);
-    return std::isfinite(h) ? std::remainder(h, 360.0f) : 0.0f;
-}
 
 }  // namespace
 
@@ -481,7 +476,7 @@ void GameActions::TrimSpawned(const std::uint64_t* driven, const std::uint64_t* 
 // ---------- Objects ----------
 
 bool GameActions::CanAttach() const {
-    return Hooked() && HasNative(kAttach) && HasNative(kDetach) && HasNative(kTurnOf) && HasNative(native::kGetEntityHeading);
+    return Hooked() && HasNative(kAttach) && HasNative(kDetach) && HasNative(native::kGetEntityHeading);
 }
 
 void GameActions::ListObjects(Answer& answer) {
@@ -515,22 +510,17 @@ void GameActions::DoAttach(bool toCar) {
     }
     if (to[1] == object_[1] || !Exists(to)) return Note("Object: pick the other one first, then this one");
     float at[3] = {}, base[3] = {};
-    std::uint64_t mine[4] = {}, theirs[4] = {}, turn[4] = {};
-    const std::uint64_t ask[3] = {object_[0], object_[1], 2};
+    std::uint64_t mine[4] = {}, theirs[4] = {};
     if (!CoordsOf(object_, at) || !CoordsOf(to, base) || !Native(native::kGetEntityHeading, object_, 2, mine) ||
         !Native(native::kGetEntityHeading, to, 2, theirs)) {
         return;
     }
     const float dx = at[0] - base[0], dy = at[1] - base[1], dz = at[2] - base[2];
     if (std::sqrt(dx * dx + dy * dy + dz * dz) > 15.0f) return Note("Object: too far from it to attach");
-    const float heading = HeadingOf(theirs), rad = heading * 3.14159265f / 180.0f;
-    const float x = dx * std::cos(rad) + dy * std::sin(rad), y = -dx * std::sin(rad) + dy * std::cos(rad);
-    // Whether this build turns entities in radians: its own turn of the object against its heading.
-    float relative = std::remainder(HeadingOf(mine) - heading, 360.0f);
-    if (Native(kTurnOf, ask, 3, turn)) {
-        const float z = FloatOf(turn[1]), h = HeadingOf(mine);
-        if (std::fabs(z - h) > 1.0f && std::fabs(z - h * 3.14159265f / 180.0f) < 0.05f) relative *= 3.14159265f / 180.0f;
-    }
+    const float heading = FloatOf(theirs[0]);
+    const float x = dx * std::cos(heading) + dy * std::sin(heading), y = -dx * std::sin(heading) + dy * std::cos(heading);
+    const float relative = std::remainder(FloatOf(mine[0]) - heading, angle::kTurn);
+    if (!std::isfinite(relative)) return;
     const std::uint64_t loose[3] = {object_[0], object_[1], 0};
     Native(native::kFreezeEntityPosition, loose, 3, nullptr);
     const std::uint64_t args[14] = {object_[0], object_[1], to[0], to[1], 0, PackXy(x, y), Bits(dz), 0, Bits(relative),

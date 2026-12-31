@@ -1,4 +1,4 @@
-# Fonctions de ViceX (2.2.1)
+# Fonctions de ViceX (2.2.2)
 
 Toutes les options du menu de ViceX, page par page, avec leur ligne d'aide. Généré à partir du menu par `tools/dev/vicex-features.cpp` : ne pas modifier à la main. Les options vérifiées sur chaque hôte sont dans [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -21,7 +21,7 @@ Toutes les options du menu de ViceX, page par page, avec leur ligne d'aide. Gén
 - **Course rapide** (activable): Courez plus vite à pied
 - **Nage rapide** (activable): Nagez plus vite
 - **Souffle illimité** (activable): Restez sous l'eau aussi longtemps que vous voulez
-- **Mode vol** (activable): Volez où regarde la caméra, à travers les murs. Sauter monte, S'accroupir descend, Sprinter accélère
+- **Mode vol** (activable): Volez où regarde la caméra, à travers les murs. Espace ou X monte, Ctrl ou B descend, Maj ou A accélère
 - **Hauteur du saut** (choix): La hauteur à laquelle le super saut vous projette
 - **Saut vers l'avant** (activable): Le super saut vous projette aussi loin devant qu'en haut, dans la direction où vous regardez
 - **Atterrissage explosif** (activable): L'atterrissage d'un super saut déclenche une explosion à vos pieds, plus forte si le saut est haut
@@ -58,8 +58,8 @@ Toutes les options du menu de ViceX, page par page, avec leur ligne d'aide. Gén
 
 - **Ajouter de l'argent** (choix): Choisissez un montant, puis Sélectionner pour l'ajouter au portefeuille
 - **Ajouter de l'argent à la banque** (choix): Pick an amount, then Select à add it à the bank account
-- **Définir l'argent liquide** (action): Tapez un montant : votre argent liquide monte jusqu'à lui (le jeu garde 20 000 $ au plus)
-- **Définir l'argent en banque** (action): Tapez un montant : votre compte monte jusqu'à lui, par un dépôt
+- **Définir l'argent liquide** (action): Tapez un montant : votre argent liquide sera exactement celui-ci (20 000 $ au plus)
+- **Définir l'argent en banque** (action): Tapez un montant : votre compte monte jusqu'à lui par un dépôt. Il ne peut pas baisser : le jeu ne retire de l'argent que lorsque vous le dépensez
 - **Bloquer l'argent liquide** (activable): L'argent de votre portefeuille reste tel quel : ce que vous dépensez revient
 - **Bloquer l'argent en banque** (activable): Votre solde est maintenu : ce qui est dépensé est remis par un dépôt
 
@@ -596,9 +596,11 @@ Toutes les options du menu de ViceX, page par page, avec leur ligne d'aide. Gén
 - **Couleurs de poursuite si recherché** (activable): Le menu clignote rouge et bleu pendant les poursuites
 - **Logo animé** (activable): Une lumière parcourt le X du logo une fois à chaque ouverture du menu
 - **Réduire les animations** (activable): Rien ne bouge tout seul dans le menu : pas de glissements, de balayage, de scintillement ni de couleurs de police clignotantes
+- **Écran de bienvenue** (choix): L'accueil au démarrage du jeu : une fois par nouvelle version, à chaque fois ou jamais
 - **Raccourcis des favoris** (choix): Lance vos neuf premiers favoris sans le menu, dans l'ordre de la liste
 - **Touches directes** (choix): Les touches données aux options : K sur une option lui en donne une. Sélectionner retire celle affichée
 - **Réinitialiser** (action): Désactive toutes les options. Positions, profils et favoris restent
+- **Rejoindre notre Discord** (action): Copie le lien d'invitation : aide, actualités et nouvelles versions
 - **Étoile sur GitHub** (action): Copie le lien. Une étoile aide à faire connaître ViceX
 - **À propos de ViceX** (action): Affiche la version utilisée et les crédits
 

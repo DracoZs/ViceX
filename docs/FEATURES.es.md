@@ -1,4 +1,4 @@
-# Funciones de ViceX (2.2.1)
+# Funciones de ViceX (2.2.2)
 
 Todas las opciones del menú de ViceX, página a página, con su línea de ayuda. Generado a partir del menú por `tools/dev/vicex-features.cpp`: no lo edites a mano. Qué opciones están verificadas en cada host está en [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -21,7 +21,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Correr rápido** (activable): Corre más rápido a pie
 - **Nadar rápido** (activable): Nada más rápido
 - **Aliento ilimitado** (activable): Quédate bajo el agua todo lo que quieras
-- **Modo vuelo** (activable): Vuela hacia donde mira la cámara, atravesando paredes. Saltar sube, Agacharse baja, Esprintar acelera
+- **Modo vuelo** (activable): Vuela hacia donde mira la cámara, atravesando paredes. Espacio o X sube, Ctrl o B baja, Mayús o A acelera
 - **Altura del salto** (selección): Lo alto que te lanza el supersalto
 - **Salto hacia delante** (activable): El supersalto te lanza tan lejos hacia delante como hacia arriba, hacia donde miras
 - **Aterrizaje explosivo** (activable): El aterrizaje del supersalto provoca una explosión a tus pies, mayor cuanto más alto el salto
@@ -58,8 +58,8 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 
 - **Añadir dinero** (selección): Elige una cantidad y pulsa Seleccionar para añadirla a la cartera
 - **Añadir dinero al banco** (selección): Pick an amount, then Select a add it a the bank account
-- **Fijar efectivo** (acción): Escribe una cantidad: tu efectivo sube hasta ella (el juego guarda 20.000 $ como máximo)
-- **Fijar dinero del banco** (acción): Escribe una cantidad: tu cuenta sube hasta ella, como un ingreso
+- **Fijar efectivo** (acción): Escribe una cantidad: tu efectivo pasa a ser exactamente esa (20.000 $ como máximo)
+- **Fijar dinero del banco** (acción): Escribe una cantidad: tu cuenta sube hasta ella con un ingreso. No puede bajar: el juego solo saca dinero cuando lo gastas
 - **Bloquear el efectivo** (activable): El efectivo de tu cartera se queda como está: lo que gastas vuelve
 - **Bloquear dinero del banco** (activable): Tu saldo del banco se mantiene: lo gastado se devuelve como un ingreso
 
@@ -596,9 +596,11 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Colores de persecución con búsqueda** (activable): El menú parpadea en rojo y azul mientras la policía te persigue
 - **Logo animado** (activable): Una luz recorre la X de la cabecera una vez cada vez que abres el menú
 - **Reducir movimiento** (activable): Nada del menú se mueve solo: sin deslizamientos, barrido, parpadeo ni colores de policía destellando
+- **Pantalla de bienvenida** (selección): La bienvenida al empezar el juego: una vez con cada versión nueva, siempre o nunca
 - **Atajos de favoritos** (selección): Ejecuta tus nueve primeros favoritos sin el menú, en el orden de la lista
 - **Teclas directas** (selección): Las teclas que diste a opciones: K sobre una opción le da una. Seleccionar quita la que se ve
 - **Restablecer** (acción): Desactiva todas las opciones. Ubicaciones, perfiles y favoritos se quedan
+- **Entra en nuestro Discord** (acción): Copia el enlace de invitación: ayuda, novedades y versiones nuevas
 - **Estrella en GitHub** (acción): Copia el enlace. Una estrella ayuda a dar a conocer ViceX
 - **Acerca de ViceX** (acción): Muestra la versión que usas y los créditos
 

@@ -236,6 +236,15 @@ if(VICEX_BUILD_TESTS)
   vicex_warnings(overlay_test)
   add_test(NAME overlay COMMAND overlay_test)
 
+  # The text box, typed in on a desktop nobody sees (tests/prompt_test.cpp).
+  add_executable(prompt_test tests/prompt_test.cpp src/gta6/TextPrompt.cpp src/gta6/Overlay.cpp src/gta6/Log.cpp
+                 src/core/Lang.cpp src/core/LangData.cpp)
+  target_include_directories(prompt_test PRIVATE src)
+  target_compile_definitions(prompt_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+  target_link_libraries(prompt_test PRIVATE user32 gdi32 gdiplus ole32)
+  vicex_warnings(prompt_test)
+  add_test(NAME prompt COMMAND prompt_test)
+
   # The .bat install end to end, against stand-in game folders (tests/installer_integration.mjs).
   find_program(VICEX_NODE_EXE NAMES node)
   if(VICEX_NODE_EXE)

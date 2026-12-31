@@ -1,4 +1,4 @@
-# ViceX features (2.2.1)
+# ViceX features (2.2.2)
 
 Every option in ViceX's menu, page by page, with its help line. Made from the menu itself by `tools/dev/vicex-features.cpp`: don't edit it by hand. Which options are verified on which host is in [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -21,7 +21,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Fast run** (on/off): Run faster on foot
 - **Fast swim** (on/off): Swim faster
 - **Unlimited breath** (on/off): Stay underwater as long as you like
-- **Fly mode** (on/off): Fly where the camera looks, through walls. Jump rises, Duck sinks, Sprint is faster
+- **Fly mode** (on/off): Fly where the camera looks, through walls. Space or X rises, Ctrl or B sinks, Shift or A is faster
 - **Jump height** (choice): How high Super jump throws you
 - **Jump forward** (on/off): Super jump throws you as far ahead as up, the way you face
 - **Explosive landing** (on/off): A super jump's landing sets off a blast at your feet, bigger the higher the jump
@@ -58,8 +58,8 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 
 - **Add cash** (choice): Pick an amount, then Select to add it to the story wallet
 - **Add bank money** (choice): Pick an amount, then Select to add it to the bank account
-- **Set cash** (action): Type an amount: your cash in hand goes up to it (the game holds $20,000 at most)
-- **Set bank money** (action): Type an amount: your bank account goes up to it, paid in as a deposit
+- **Set cash** (action): Type an amount: your cash in hand becomes exactly that ($20,000 at most)
+- **Set bank money** (action): Type an amount: your bank account goes up to it with a deposit. It can't go down: the game takes money out only when you spend it
 - **Lock cash** (on/off): The cash in your wallet stays as it is now: what you spend comes back
 - **Lock bank money** (on/off): Your bank balance is held: what's spent is paid back in as a deposit
 
@@ -596,9 +596,11 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Chase colors when wanted** (on/off): The menu flashes red and blue while police chase you
 - **Animated logo** (on/off): A light traces the X in the menu's header once each time the menu opens
 - **Reduce motion** (on/off): Nothing on the menu moves by itself: no slides, sweep, flicker or flashing police colors
+- **Welcome screen** (choice): The welcome when your game starts: once for each new version, every time or never
 - **Favorite shortcuts** (choice): Run your first nine favorites without the menu, in the order they're listed
 - **Shortcut keys** (choice): The keys you gave to options: K on any option gives it one. Select takes away the one shown
 - **Reset to defaults** (action): Turns every option off. Locations, profiles and favorites stay
+- **Join our Discord** (action): Copies the invite link: help, news and new versions
 - **Star ViceX on GitHub** (action): Copies the link. A star helps others find ViceX
 - **About ViceX** (action): Shows the version you are running and the credits
 

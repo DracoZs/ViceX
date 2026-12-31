@@ -93,17 +93,18 @@ const char* WhyTag(Why why) {
 }
 
 std::string HostOf(const fs::path& exe) {
+    const std::string name = Lower(exe.filename().wstring());
     switch (HostFromExeName(exe.filename().wstring())) {
         case Host::DarlingLucia: return "darlinglucia";
         case Host::Bogdy: return "bogdy";
         case Host::BogdyNvidia: return "bogdy-nvidia";
-        case Host::Suspect: return "suspect";
+        case Host::Suspect: return name == "suspect-native.exe" ? "suspect-native" : "suspect";
         case Host::Coroq: return "coroq";
         case Host::Kelvaroq: return "kelvaroq";
         case Host::Mandy: return "mandy";
+        case Host::Tequila: return "tequila";  // MERLIN too, so the copies made before the new name stay in sight
         default: break;
     }
-    const std::string name = Lower(exe.filename().wstring());
     for (const char* host : {"vodka", "larp", "darner", "tequila"}) {
         if (name.find(host) != std::string::npos) return host;
     }
@@ -115,6 +116,13 @@ fs::path FindSaves(const fs::path& exe, const Env& env) {
     const auto add = [&](const std::wstring& base, const fs::path& below = {}) {
         if (!base.empty()) roots.push_back(below.empty() ? fs::path(base) : fs::path(base) / below);
     };
+    // Suspect's own folder: the one it was told, else today's name and the one up to 2.4, which its launcher renames.
+    const auto addSuspect = [&](const fs::path& below) {
+        add(env(L"SUSPECT_HOME"), below);
+        add(env(L"VICTORY_SUSPECT_HOME"), below);
+        add(env(L"LOCALAPPDATA"), "Suspect" / below);
+        add(env(L"LOCALAPPDATA"), "VIctorySuspect" / below);
+    };
     // What the host was told, then where each keeps its data when it wasn't told.
     const std::string host = HostOf(exe);
     if (host == "darner") {
@@ -123,9 +131,17 @@ fs::path FindSaves(const fs::path& exe, const Env& env) {
         add(exe.parent_path().wstring(), "data");  // beside the program, when that folder is there (Darner Native)
         add(env(L"LOCALAPPDATA"), "darner\\data");
     } else if (host == "tequila") {
+        // Its launcher names the folder in larp's variable, and tequila.exe passes it on to its native game.
+        // As MERLIN it has a variable of its own.
+        add(env(L"MERLIN_DATA_DIR"));
+        add(env(L"LARP_DATA_DIR"));
         add(env(L"TEQUILA_DATA_DIR"));
-        add(exe.parent_path().parent_path().wstring(), "data");  // <runner>\bin\tequila.exe
+        add(exe.parent_path().wstring(), "data");                // <Tequila>\tequila.exe, from 0.8 on
+        add(exe.parent_path().parent_path().wstring(), "data");  // <Tequila>\native\tequila.exe, or <runner>\bin\tequila.exe
+        if (Lower(exe.filename().wstring()) == "merlin.exe") add(env(L"LOCALAPPDATA"), "xbox\\data");  // without its launcher
+        add(env(L"LOCALAPPDATA"), "larp\\data");                 // the same, as Tequila
         add(env(L"LOCALAPPDATA"), "tequila\\data");
+        add(env(L"APPDATA"), "app.tequila.launcher\\data");      // the launcher's own
     } else if (host == "bogdy") {
         add(env(L"BOGDY_DATA_DIR"));
         add(exe.parent_path().wstring(), "data");
@@ -136,7 +152,14 @@ fs::path FindSaves(const fs::path& exe, const Env& env) {
         add(env(L"LOCALAPPDATA"), "Bogdy\\data");
     } else if (host == "suspect") {
         add(env(L"SUSPECT_DATA_DIR"));
-        add(env(L"LOCALAPPDATA"), "VIctorySuspect\\data");
+        addSuspect("data");
+    } else if (host == "suspect-native") {
+        // Darner's switches under its own name; its launcher gives it <Suspect's folder>\native\home.
+        add(env(L"SUSPECT_NATIVE_DATA_DIR"));
+        add(env(L"SUSPECT_NATIVE_HOME"), "data");
+        add(exe.parent_path().wstring(), "home\\data");                // <Suspect's folder>\native, as mods see it
+        add(exe.parent_path().parent_path().wstring(), "home\\data");  // the game's program, a folder below
+        addSuspect("native\\home\\data");
     } else if (host == "coroq") {
         add(env(L"COROQ_DATA_DIR"));
         add(env(L"LOCALAPPDATA"), "Coroq\\data");
@@ -172,6 +195,9 @@ fs::path FindSaves(const fs::path& exe, const Env& env) {
 }
 
 fs::path CopiesFolder(const std::string& host, const Env& env) {
+    // The self-test's games keep theirs apart: only the newest copies stay, and a run would push out the player's.
+    const std::wstring apart = env(L"VICEX_INSTALLER_HOME");  // restore-save.bat's own variable for its tests
+    if (!apart.empty()) return fs::path(apart) / "save-copies" / host;
     const std::wstring local = env(L"LOCALAPPDATA");
     return local.empty() ? fs::path() : fs::path(local) / "ViceX" / "save-copies" / host;
 }
@@ -375,8 +401,7 @@ std::string Guard::Summary() {
 
 void Guard::Run() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-    std::wstring exe(32768, L'\0');
-    exe.resize(GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size())));
+    const std::wstring exe = HostProgram();
     const std::string host = HostOf(exe);
     const fs::path copies = CopiesFolder(host, GameEnv);
     std::unique_lock<std::mutex> hold(lock_);

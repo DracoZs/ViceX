@@ -377,7 +377,7 @@ void Gta6Game::StepFun() {
             const Survival::End end = survival_.Step(dt, WantedLevel(), actions_.Life() == A::kDead);
             const std::string time = ClockText(survival_.Seconds());
             if (end == Survival::End::NoStars) {
-                notices_.push_back("The stars didn't come: turn Never wanted off");
+                notices_.push_back("The stars didn't come: turn Never wanted off, or go out on the street");
             } else if (end != Survival::End::None) {
                 const bool best = Record("survive", survival_.Seconds(), false);
                 notices_.push_back((end == Survival::End::Escaped ? "You lost the police after " : "The police got you after ") + time);

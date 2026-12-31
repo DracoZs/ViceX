@@ -27,7 +27,8 @@ const char* WhyTag(Why why);
 
 using Env = std::function<std::wstring(const wchar_t*)>;  // a variable's value, empty when it isn't set
 
-// "vodka", "larp", "darner" or "other", from the name of the game's exe.
+// "vodka", "larp", "darner" or "other", from the name of the game's exe (HostProgram, Host.h). Two engines or
+// editions with saves of their own have two names: "bogdy-nvidia", "suspect-native".
 std::string HostOf(const std::filesystem::path& exe);
 // The folder the host keeps the game's saves in; empty when there's none yet.
 std::filesystem::path FindSaves(const std::filesystem::path& exe, const Env& env);

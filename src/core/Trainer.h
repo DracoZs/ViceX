@@ -120,6 +120,8 @@ private:
     void StepMoment();
     void StepPrompt(const Moment& now);
     void DrawPrompt();
+    void StepWelcome();
+    void DrawWelcome();
     std::string ClearWantedKey() const;
     void StepRules(const Moment& now);
     bool Undoable(const std::string& key) const;
@@ -335,9 +337,19 @@ private:
     bool reduceMotion_ = false;  // REQ-UX-006: Settings > Reduce motion
     int openKeyIndex_ = 0;  // F4
     std::string startNotice_;  // shown on the first frame (the open key moved)
-    // REQ-UX-005: how to open the menu, once per settings file (each host's
-    // ViceX has its own), the first time the game is in play.
-    bool hintPending_ = false;
+    // REQ-UX-005: the welcome screen, over the game once you're playing: how to
+    // open the menu and where the community is. Once each time the game
+    // starts, or only for a new version (each host's ViceX has its own settings).
+    enum class Welcome { EveryStart, NewVersions, Off };
+    int welcomeIndex_ = 0;               // Welcome::EveryStart
+    std::string welcomeSeen_;            // the version last welcomed to
+    bool welcomePending_ = false;        // to be shown in this run
+    double welcomeAtMs_ = -1.0;          // when it shows; -1: not in play yet
+    double welcomeSinceMs_ = -1.0;       // on screen since then; -1: it isn't
+    double welcomeLeftMs_ = -1.0;        // going away since then; -1: it isn't
+    double welcomeStepMs_ = 0.0;         // the last look at it
+    double welcomeOutMs_ = 0.0;          // how long that takes
+    double nextWelcomeMs_ = 0.0;
     int padOpenIndex_ = 0;  // PadOpen::RbRight
     int favoriteKeysIndex_ = 0;  // FavoriteKeys::Off
     int languageIndex_ = 0;  // lang::Language: English

@@ -609,6 +609,32 @@ void GameActions::SetPedFlag(std::uintptr_t ped, int flag, bool on) {
     }
 }
 
+// Set cash's way down: the wallet's own item, and only when the game then
+// counts what was asked for.
+bool GameActions::LowerCash(std::int64_t from, std::int64_t to) {
+    if (to < 1 || to >= from) return false;
+    const auto read = [](std::uintptr_t at, void* out, std::size_t size) { return at >= 0x10000 && ReadMemory(at, out, size) == size; };
+    const std::uintptr_t item = wallet::FindCash(read, PlayerInventory(), from);
+    if (item == 0 || (item & 7) != 0) return false;
+    struct Job {
+        std::int64_t* at;
+        std::int64_t from, to;
+        std::int64_t (*balance)();
+        bool done;
+    } job{reinterpret_cast<std::int64_t*>(item + wallet::kBalanceAt), from, to,
+          direct_.As<std::int64_t (*)()>(direct::Fn::CashBalance), false};
+    std::uintptr_t fault = 0;
+    const bool ok = Safely(
+        [](void* context) {
+            auto* j = static_cast<Job*>(context);
+            *j->at = j->to;
+            j->done = j->balance() == j->to;
+            if (!j->done) *j->at = j->from;  // not the one the game counts: as it was
+        },
+        &job, &fault);
+    return ok && job.done;
+}
+
 std::int64_t GameActions::PayIn(std::uintptr_t wallet, std::uint32_t item, std::int64_t amount, std::uintptr_t def,
                                std::uint32_t& count, Into* into) {
     using direct::Fn;
@@ -1097,6 +1123,10 @@ void GameActions::DoDirect(DirectOp op, const float value[3], std::uint64_t word
                     }
                     const std::int64_t before = g.direct_.As<std::int64_t (*)()>(Fn::BankBalance)();
                     if (before >= kMost) return g.Note("Bank money: the account is at the game's limit");
+                    // Set, or pay back, by a balance the last deposit isn't in yet: it would go in twice.
+                    if (j->value[0] > 0.5f && g.bankPaid_.Waits(before, GetTickCount64())) {
+                        return g.Note("Set bank money: the last deposit is still going in; try again in a moment");
+                    }
                     std::uint64_t asked = j->word;
                     if (j->value[0] > 0.5f) {  // Set bank money: up to the amount, never down
                         if (static_cast<std::int64_t>(asked) <= before) {
@@ -1112,6 +1142,7 @@ void GameActions::DoDirect(DirectOp op, const float value[3], std::uint64_t word
                     const std::int64_t paid = g.PayIn(wallet, kCash, amount, def, parts);
                     if (paid == -2) return g.Note("Bank money: the game didn't open a transaction");
                     if (paid > 0) {
+                        g.bankPaid_ = {before, GetTickCount64() + 5000};
                         g.Note("Bank money: paid in (dollars, balance before)", static_cast<long long>(paid),
                                static_cast<long long>(before));
                         return;
@@ -2302,15 +2333,12 @@ bool GameActions::ShotByTiming() {
             if (!Heap(manager)) return;
             const std::uintptr_t weapon =
                 g.direct_.As<std::uintptr_t (*)(std::uintptr_t, std::uint32_t)>(direct::Fn::CurrentWeapon)(manager + 0x1410, 0);
-            std::uint32_t now = 0, next = 0;
-            if (!Heap(weapon) || !Get(weapon + 0x30C, now) || !Get(weapon + 0x310, next)) {
-                g.shotWeapon_ = 0;
+            std::uint32_t fired = 0;
+            if (!Heap(weapon) || !Get(weapon + 0x310, fired)) {
+                g.shotClock_.Forget();
                 return;
             }
-            // The same weapon as last update, whose next shot moved later: it fired.
-            j->shot = weapon == g.shotWeapon_ && next != g.shotNext_ && next > now;
-            g.shotWeapon_ = weapon;
-            g.shotNext_ = next;
+            j->shot = g.shotClock_.Fired(weapon, fired);
         },
         &job, &at);
     if (!ok) {

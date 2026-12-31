@@ -9,6 +9,8 @@
 #include "core/Names.h"
 #include "core/Shapes.h"
 #include "core/Trainer.h"
+#include "core/LogoGeometry.h"
+#include "core/Version.h"
 
 namespace vicex {
 namespace {
@@ -18,6 +20,11 @@ using brand::Rgba;
 constexpr double kMomentMs = 500.0;        // how often what's going on is looked at
 constexpr double kRuleRestMs = 3000.0;     // a rule doesn't start again sooner
 constexpr double kPromptMs = 6000.0;       // a prompt stays on screen this long
+constexpr double kWelcomeWaitMs = 2500.0;  // in play this long first: the save has faded in
+constexpr double kWelcomeMs = 10000.0;     // on screen this long, or until the menu opens
+constexpr double kWelcomeOutMs = 300.0;     // going away by itself
+constexpr double kWelcomeMenuMs = 160.0;   // or because the menu opened: out of its way
+constexpr float kWelcomeDim = 0.42f;       // how much darker the game gets behind it
 constexpr double kAddOnStepMs = 60.0;      // between two lines of an add-on
 constexpr double kAskAgainMs = 6000.0;
 constexpr std::size_t kKeyRows = 3;        // the Keys page's own rows, before the list
@@ -123,6 +130,7 @@ int Trainer::DefaultKeyIn(const std::vector<std::string>& choices, const char* s
 void Trainer::RegisterExtraSettings() {
     boolSettings_.push_back({"display.prompts", &promptsOn_, true});
     boolSettings_.push_back({"rules.on", &rulesOn_, true});
+    intSettings_.push_back({"menu.welcome", &welcomeIndex_, 0, 3});
     intSettings_.push_back({"menu.wheel_key", &wheelKeyIndex_, DefaultKeyIn(kWheelKeys, "menu.wheel_key"), static_cast<int>(kWheelKeys.size())});
     intSettings_.push_back({"menu.wheel_pad", &wheelPadIndex_, 0, static_cast<int>(kWheelPads.size())});
     intSettings_.push_back({"menu.prompt_key", &promptKeyIndex_, 0, static_cast<int>(kPromptKeys.size())});
@@ -304,7 +312,7 @@ void Trainer::UsePrompt(double nowMs) {
 }
 
 void Trainer::DrawPrompt() {
-    if (promptFor_ == When::Never || menu_.IsVisible() || wheelOpen_ || nowMs_ - promptSinceMs_ > kPromptMs) return;
+    if (promptFor_ == When::Never || menu_.IsVisible() || wheelOpen_ || welcomeSinceMs_ >= 0.0 || nowMs_ - promptSinceMs_ > kPromptMs) return;
     const std::string key = PromptKeyName();
     if (key == "Off") return;
     const char* what = promptFor_ == When::OnRoof      ? "Put your vehicle upright"
@@ -323,6 +331,180 @@ void Trainer::DrawPrompt() {
     game_.DrawLabel(key, x + 0.008f + keyWidth / 2.0f, kY + 0.0138f, kKeyScale, Faded(brand::kText, alpha), TextAlign::Center,
                     x + 0.008f + keyWidth);
     game_.DrawLabel(text, x + keyWidth + 0.017f, kY + 0.0118f, kScale, Faded(brand::kText, alpha), TextAlign::Left, x + width);
+}
+
+// ---------- The welcome screen ----------
+
+void Trainer::StepWelcome() {
+    const double passed = nowMs_ - welcomeStepMs_;
+    welcomeStepMs_ = nowMs_;
+    if (welcomeSinceMs_ >= 0.0) {
+        // Its ten seconds are the player's: they don't run while another window is in front.
+        if (welcomeLeftMs_ < 0.0 && !game_.InFront()) {
+            welcomeSinceMs_ += passed;
+            return;
+        }
+        // It never holds a key or the game: opening the menu is what it asks
+        // for, and puts it away.
+        // It doesn't come back until the game starts again.
+        if (welcomeLeftMs_ < 0.0) {
+            const bool asked = menu_.IsVisible() || wheelOpen_;
+            if (!asked && nowMs_ - welcomeSinceMs_ <= kWelcomeMs && game_.InPlay()) return;
+            welcomeLeftMs_ = nowMs_;
+            welcomeOutMs_ = reduceMotion_ || !game_.InPlay() ? 0.0 : asked ? kWelcomeMenuMs : kWelcomeOutMs;
+        }
+        if (nowMs_ - welcomeLeftMs_ >= welcomeOutMs_) welcomeSinceMs_ = -1.0;
+        return;
+    }
+    if (!welcomePending_ || nowMs_ < nextWelcomeMs_) return;
+    nextWelcomeMs_ = nowMs_ + kMomentMs;
+    if (!game_.InPlay() || game_.InScene() || wheelOpen_ || !game_.InFront()) {
+        welcomeAtMs_ = -1.0;
+        return;
+    }
+    // The menu is already open: the player knows the way, so it doesn't come up
+    // in the middle of their game later. The next start can show it. Before
+    // that, while the save loads, opening it doesn't count: many press the key
+    // then, to see whether ViceX is there.
+    if (menu_.IsVisible()) {
+        welcomePending_ = false;
+        return;
+    }
+    if (welcomeAtMs_ < 0.0) welcomeAtMs_ = nowMs_ + kWelcomeWaitMs;
+    if (nowMs_ < welcomeAtMs_) return;
+    welcomePending_ = false;
+    welcomeSeen_ = kVersion;  // saved at the next settings check
+    welcomeSinceMs_ = nowMs_;
+    game_.Announce(lang::Tr("Welcome to ViceX") + ". " + OpenKeyName() + ": " + lang::Tr("Open the menu") + ". " +
+                   lang::Tr("Join our Discord") + ": " + kDiscord + ". " + lang::Tr("Leave a star on GitHub") + ": " + kRepository);
+}
+
+// It comes in piece by piece in about a second. Then it's the same drawing
+// every frame, which Overlay skips: nothing on it moves for as long as it stays.
+void Trainer::DrawWelcome() {
+    if (welcomeSinceMs_ < 0.0) return;
+    const double age = nowMs_ - welcomeSinceMs_;
+    // How far a piece that starts at `from` has come in, 0 to 1.
+    const auto come = [&](double from, double takes) {
+        return reduceMotion_ ? 1.0f : brand::EaseOut(static_cast<float>((age - from) / takes));
+    };
+    const float stays = welcomeLeftMs_ < 0.0 ? 1.0f : 1.0f - static_cast<float>(std::min(1.0, (nowMs_ - welcomeLeftMs_) / std::max(1.0, welcomeOutMs_)));
+    const float cardIn = come(0.0, 420.0);
+    game_.DimGame(kWelcomeDim * cardIn * stays);
+    // The piece being drawn: how see-through, and how far below its place.
+    float alpha = cardIn * stays;
+    const float cardShift = 0.026f * (1.0f - cardIn) + 0.012f * (1.0f - stays);
+    float lift = 0.0f;
+    const auto piece = [&](double from) {
+        const float in = come(from, 340.0);
+        alpha = in * stays;
+        lift = 0.012f * (1.0f - in);
+    };
+    const float aspect = std::max(0.5f, game_.AspectRatio());
+    const auto across = [&](float heights) { return heights / aspect; };  // a width given in screen heights
+    const Rgba accent = menu_.CurrentAccent();
+    const float width = std::min(0.94f, across(0.74f)), height = 0.356f;
+    const float x = 0.5f - width / 2.0f, y = 0.5f - height / 2.0f + cardShift, room = width - across(0.08f);
+    constexpr Rgba kCard{13, 13, 20, 246}, kEdge{46, 47, 66, 255};
+    const Rgba soft = brand::kObsidianLabel;
+    // Twice, half a pixel apart, where it's strong: the font has one weight.
+    const auto text = [&](const std::string& words, float at, float top, float scale, Rgba color, TextAlign align, bool strong = false) {
+        for (int i = 0; i < (strong ? 2 : 1); ++i) {
+            game_.DrawLabel(words, at + across(0.0006f) * static_cast<float>(i), top + lift, scale, Faded(color, alpha), align, x + width);
+        }
+    };
+    // On the card's middle, smaller where it doesn't fit.
+    const auto middle = [&](const std::string& words, float top, float scale, Rgba color, bool strong = false) {
+        const float size = std::max(0.2f, std::min(scale, scale * room / std::max(room, game_.MeasureLabel(words, scale))));
+        text(words, 0.5f, top + (scale - size) * 0.035f, size, color, TextAlign::Center, strong);
+    };
+
+    const float line = 0.0012f;
+    DrawRoundedBox(game_, x, y, width, height, 0.028f, Faded(kEdge, alpha), aspect);
+    DrawRoundedBox(game_, x + across(line), y + line, width - 2.0f * across(line), height - 2.0f * line, 0.028f - line, Faded(kCard, alpha), aspect);
+
+    piece(90.0);
+    if (game_.HasIcon(Icon::Mark)) {
+        constexpr float kMark = 0.044f, kMarkTop = 0.034f, kGlow = 0.112f;
+        game_.DrawIcon(Icon::Disc, 0.5f - across(kGlow), y + kMarkTop + kMark / 2.0f - kGlow / 2.0f, across(2.0f * kGlow), kGlow,
+                       Faded(accent, alpha * 0.24f));
+        const float w = across(kMark * logo::kMarkAspect);
+        game_.DrawIcon(Icon::Mark, 0.5f - w / 2.0f, y + kMarkTop + lift, w, kMark, Faded({255, 255, 255, 255}, alpha));
+    }
+    piece(170.0);
+    middle(lang::Tr("Welcome to ViceX"), y + 0.096f, 0.58f, brand::kText, true);
+
+    // The key, and the gamepad's buttons, before what they do.
+    std::vector<std::string> caps{OpenKeyName()};
+    if (PadOpenCombo() != PadOpen::Off) {
+        static constexpr const char* kPads[] = {"RB + right", "LB + RB", "LS + RS"};
+        caps.push_back(lang::Tr(kPads[static_cast<std::size_t>(PadOpenCombo())]));
+    }
+    constexpr float kCapTop = 0.154f, kCapHeight = 0.030f, kCapScale = 0.28f, kOpenScale = 0.31f;
+    const std::string opens = lang::Tr("Open the menu");
+    const float gap = across(0.008f), pad = across(0.011f);
+    float total = game_.MeasureLabel(opens, kOpenScale) + across(0.004f);
+    for (const std::string& cap : caps) total += game_.MeasureLabel(cap, kCapScale) + 2.0f * pad + gap;
+    float at = 0.5f - total / 2.0f;
+    piece(250.0);
+    for (const std::string& cap : caps) {
+        const float w = game_.MeasureLabel(cap, kCapScale) + 2.0f * pad;
+        DrawRoundedBox(game_, at, y + kCapTop + lift, w, kCapHeight, 0.008f, Faded({40, 41, 58, 255}, alpha), aspect);
+        text(cap, at + w / 2.0f, y + kCapTop + 0.0052f, kCapScale, brand::kText, TextAlign::Center);
+        at += w + gap;
+    }
+    text(opens, at + across(0.004f), y + kCapTop + 0.0036f, kOpenScale, soft, TextAlign::Left);
+
+    // The line opens from the middle.
+    const float open = come(330.0, 420.0);
+    if (open > 0.0f) game_.DrawIcon(Icon::Line, 0.5f - room * open / 2.0f, y + 0.212f, room * open, 0.0012f, Faded({255, 255, 255, 70}, open * stays));
+
+    // The two links, each beside its own logo, short enough to copy by eye.
+    struct Place {
+        Icon icon;
+        Rgba logo;
+        std::string title, link;
+        float width = 0.0f;
+    };
+    Place places[] = {{Icon::Discord, {88, 101, 242, 255}, lang::Tr("Join our Discord"), std::string(kDiscord).substr(8)},
+                      {Icon::GitHub, {255, 255, 255, 255}, lang::Tr("Leave a star on GitHub"), std::string(kRepository).substr(8)}};
+    constexpr float kLogo = 0.036f, kTitleScale = 0.32f, kLinkScale = 0.28f, kStar = 0.017f;
+    const float beside = across(kLogo + 0.013f), starRoom = across(kStar + 0.006f), between = across(0.044f);
+    // Each as wide as its text; smaller where the two don't fit side by side.
+    const float limit = (room - between) / 2.0f - beside;
+    total = between;
+    for (Place& place : places) {
+        const float star = place.icon == Icon::GitHub ? starRoom : 0.0f;
+        place.width = beside + std::min(limit, std::max(game_.MeasureLabel(place.title, kTitleScale) + star, game_.MeasureLabel(place.link, kLinkScale)));
+        total += place.width;
+    }
+    at = 0.5f - total / 2.0f;
+    for (const Place& place : places) {
+        piece(place.icon == Icon::GitHub ? 490.0 : 410.0);
+        const float top = y + 0.236f, from = at + beside;
+        const float star = place.icon == Icon::GitHub ? starRoom : 0.0f;
+        const auto fit = [&](const std::string& words, float scale, float space) {
+            return std::max(0.2f, std::min(scale, scale * space / std::max(space, game_.MeasureLabel(words, scale))));
+        };
+        if (game_.HasIcon(place.icon)) game_.DrawIcon(place.icon, at, top + 0.0045f + lift, across(kLogo), kLogo, Faded(place.logo, alpha));
+        const float size = fit(place.title, kTitleScale, limit - star);
+        text(place.title, from, top + (kTitleScale - size) * 0.035f, size, brand::kText, TextAlign::Left, true);
+        if (star > 0.0f && game_.HasIcon(Icon::Star)) {
+            // Last of all, the star pops: a little too big, then its size.
+            const float t = reduceMotion_ ? 1.0f : static_cast<float>(std::clamp((age - 780.0) / 320.0, 0.0, 1.0));
+            const float side = kStar * (t < 0.6f ? 1.45f * brand::EaseOut(t / 0.6f) : 1.45f - 0.45f * brand::EaseOut((t - 0.6f) / 0.4f));
+            const float starX = from + game_.MeasureLabel(place.title, size) + across(0.006f + kStar / 2.0f);
+            if (t > 0.0f) {
+                game_.DrawIcon(Icon::Star, starX - across(side / 2.0f), top + 0.0032f + (kStar - side) / 2.0f, across(side), side,
+                               Faded(brand::kFavorites, stays));
+            }
+        }
+        text(place.link, from, top + 0.0245f, fit(place.link, kLinkScale, limit), soft, TextAlign::Left);
+        at += place.width + between;
+    }
+
+    piece(570.0);
+    middle(lang::Tr("Both are in the menu too: Settings, at the end"), y + 0.309f, 0.26f, brand::kObsidianValue);
 }
 
 // The sky moves on by itself: what the menu's row said isn't what it was.
