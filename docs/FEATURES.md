@@ -1,4 +1,4 @@
-# ViceX features (2.2.2)
+# ViceX features (2.2.3)
 
 Every option in ViceX's menu, page by page, with its help line. Made from the menu itself by `tools/dev/vicex-features.cpp`: don't edit it by hand. Which options are verified on which host is in [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -596,6 +596,7 @@ Every option in ViceX's menu, page by page, with its help line. Made from the me
 - **Chase colors when wanted** (on/off): The menu flashes red and blue while police chase you
 - **Animated logo** (on/off): A light traces the X in the menu's header once each time the menu opens
 - **Reduce motion** (on/off): Nothing on the menu moves by itself: no slides, sweep, flicker or flashing police colors
+- **Menu sounds** (on/off): The little sounds of moving, choosing and going back in the menu. The game's own sound stays as it is
 - **Welcome screen** (choice): The welcome when your game starts: once for each new version, every time or never
 - **Favorite shortcuts** (choice): Run your first nine favorites without the menu, in the order they're listed
 - **Shortcut keys** (choice): The keys you gave to options: K on any option gives it one. Select takes away the one shown

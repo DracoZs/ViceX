@@ -335,6 +335,7 @@ private:
     int menuSizeIndex_ = 1;      // kMenuSizes: Medium
     bool animatedLogo_ = true;   // Obsidian: the neon on the header's X
     bool reduceMotion_ = false;  // REQ-UX-006: Settings > Reduce motion
+    bool menuSounds_ = true;     // Settings > Menu sounds
     int openKeyIndex_ = 0;  // F4
     std::string startNotice_;  // shown on the first frame (the open key moved)
     // REQ-UX-005: the welcome screen, over the game once you're playing: how to

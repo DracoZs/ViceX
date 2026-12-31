@@ -9,6 +9,6 @@ inline constexpr const char* kName = "ViceX";
 inline constexpr const char* kRepository = "https://github.com/DracoZs/ViceX";
 // The community: on the welcome screen, and Settings > Join our Discord copies it.
 inline constexpr const char* kDiscord = "https://discord.gg/DhajENR5vJ";
-inline constexpr const char* kVersion = "2.2.2";
+inline constexpr const char* kVersion = "2.2.3";
 
 }  // namespace vicex

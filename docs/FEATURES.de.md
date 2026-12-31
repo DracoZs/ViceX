@@ -1,4 +1,4 @@
-# ViceX-Funktionen (2.2.2)
+# ViceX-Funktionen (2.2.3)
 
 Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus dem Menü selbst erstellt von `tools/dev/vicex-features.cpp`: nicht von Hand bearbeiten. Welche Optionen auf welchem Host geprüft sind, steht in [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -596,6 +596,7 @@ Alle Optionen im Menü von ViceX, Seite für Seite, mit ihrer Hilfezeile. Aus de
 - **Verfolgungsfarben bei Fahndung** (an/aus): Das Menü blinkt rot und blau, während die Polizei dich jagt
 - **Animiertes Logo** (an/aus): Ein Licht fährt bei jedem Öffnen des Menüs einmal das X im Menükopf nach
 - **Bewegung reduzieren** (an/aus): Im Menü bewegt sich nichts von selbst: kein Gleiten, kein Lichtstreifen, kein Flackern, keine blinkenden Polizeifarben
+- **Menütöne** (an/aus): Die kleinen Töne beim Bewegen, Auswählen und Zurückgehen im Menü. Der Ton des Spiels bleibt, wie er ist
 - **Willkommensbild** (Auswahl): Die Begrüßung beim Spielstart: einmal je neuer Version, jedes Mal oder nie
 - **Favoriten-Tastenkürzel** (Auswahl): Führt deine ersten neun Favoriten ohne Menü aus, in der Reihenfolge der Liste
 - **Tastenkürzel** (Auswahl): Die Tasten deiner Optionen: K auf einer Option gibt ihr eine. Auswählen entfernt die gezeigte

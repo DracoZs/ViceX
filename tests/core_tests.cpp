@@ -54,6 +54,9 @@ public:
     explicit FakeGame(std::string savedSettings = {}, std::vector<GameOption> own = {}, std::vector<GamePage> pages = {})
         : storage(std::move(savedSettings)), ownOptions(std::move(own)), ownPages(std::move(pages)) {}
 
+    int sounds = 0;  // the menu's sounds that were played
+    void UiSound(vicex::UiSound) override { ++sounds; }
+    bool HasUiSounds() const override { return true; }
     std::map<std::string, std::string> defaultKeys;  // what the host starts a key setting with
     std::string DefaultKey(const std::string& setting) override {
         const auto it = defaultKeys.find(setting);
@@ -460,7 +463,7 @@ constexpr int kMain = 0, kPlayer = 1, kVehicles = 2, kWorld = 4, kTeleport = 5, 
 // Rows of Settings.
 enum SettingsRow {
     kLanguageRow, kOpenKeyRow, kPadOpenRow, kMenuStyleRow, kMenuSizeRow, kMenuPositionRow, kAccentModeRow, kFixedColorRow, kChaseRow, kAnimatedLogoRow,
-    kReduceMotionRow, kWelcomeRow, kFavoriteKeysRow, kShortcutKeysRow, kKeysRow, kProfilesRow, kHologramRow,
+    kReduceMotionRow, kMenuSoundsRow, kWelcomeRow, kFavoriteKeysRow, kShortcutKeysRow, kKeysRow, kProfilesRow, kHologramRow,
     kResetRow, kDiscordRow, kStarRow, kAboutRow
 };
 
@@ -870,7 +873,7 @@ void MissingImagesFallBack() {
 
 void LongPagesScroll() {
     Fixture f;
-    f.Go(kSettingsRow);  // 23 rows, more than fit
+    f.Go(kSettingsRow);  // 24 rows, more than fit
     f.Frame(500);
     CHECK(f.game.Drew("Language"));
     CHECK(!f.game.Drew("About ViceX"));  // below the fold
@@ -878,7 +881,7 @@ void LongPagesScroll() {
     f.Frame(500);
     CHECK(f.game.Drew("About ViceX"));
     CHECK(!f.game.Drew("Language"));
-    CHECK(f.game.Drew("23 / 23"));
+    CHECK(f.game.Drew("24 / 24"));
 }
 
 // The link is copied only when the row is selected; without a clipboard (PengVIn) it's on the screen.
@@ -2211,6 +2214,28 @@ void MenuIsStillWhenLeftOpen() {
                         now.substr(line, now.find('\n', line) - line).c_str());
         }
     }
+}
+
+// Settings > Menu sounds: off is off for all of them, the switch's own too, and it stays off.
+void MenuSoundsCanBeOff() {
+    Fixture f;
+    f.GoKey("Settings/Menu sounds");
+    f.game.sounds = 0;
+    f.Press(Action::Down);
+    f.Press(Action::Up);
+    CHECK(f.game.sounds == 2);
+    f.Press(Action::Select);
+    f.Press(Action::Down);
+    f.Press(Action::Up);
+    f.Press(Action::Back);
+    CHECK(f.game.sounds == 2);
+    f.GoKey("Settings/Menu sounds");
+    f.Press(Action::Select);
+    CHECK(f.game.sounds == 3);  // on again: the switch is heard
+    Fixture kept("menu.welcome=2\nmenu.sounds=0\n");
+    kept.GoKey("Settings/Menu sounds");
+    kept.Press(Action::Back);
+    CHECK(kept.game.sounds == 0);
 }
 
 void ReduceMotionStillsTheMenu() {
@@ -4093,6 +4118,7 @@ int main() {
     Run(ThemesStayReadable);
     Run(SidebarIsTheDefault);
     Run(ReduceMotionStillsTheMenu);
+    Run(MenuSoundsCanBeOff);
     Run(MenuIsStillWhenLeftOpen);
     Run(GamepadComboIsConfigurable);
     Run(FavoriteShortcutsRunFavorites);

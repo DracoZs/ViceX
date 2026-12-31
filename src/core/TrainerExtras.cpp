@@ -208,7 +208,7 @@ void Trainer::Wheel(bool held, int pick, double nowMs) {
     if (held) {
         if (pick >= 0 && pick < static_cast<int>(std::min(favorites.size(), kWheelSlots)) && pick != wheelPick_) {
             wheelPick_ = pick;
-            game_.UiSound(UiSound::Navigate);
+            menu_.sound(UiSound::Navigate);
         }
         return;
     }

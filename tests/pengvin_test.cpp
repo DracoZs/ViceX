@@ -418,11 +418,14 @@ void TestOptions(const std::filesystem::path& mods, const std::filesystem::path&
     b.input.Read(true);
     const float x0 = w.x, y0 = w.y;
     b.Ticks(30, [&] { b.game.FlyThisFrame(); });
+    const auto* const ghost = Host::Last(nat::kSetEntityCollision);
+    Check(ghost && ghost->args.size() == 5 && ghost->args[0] == kMe[0] && ghost->args[2] == 0, "Fly mode: through people, vehicles and walls");
     b.input.Key('W', false);
     b.input.Read(true);
     Check(w.x < x0 - 1.0f && std::fabs(w.y - y0) < 0.05f, "Fly mode: forward is where the camera looks");
     w.look = 0.0f;
     b.Ticks(400);
+    Check(Host::Last(nat::kSetEntityCollision)->args[2] == 1, "Fly mode off: solid again");
 
     // Spawning, through PengVIn's own event.
     const auto catalog = b.game.VehicleCatalog();

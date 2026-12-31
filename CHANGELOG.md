@@ -1,5 +1,15 @@
 # Changelog
 
+## ViceX 2.2.3
+
+- **Fly mode goes through everything by itself**: people, vehicles and walls. Before, vehicles still hit you unless you turned No collision on too. When you stop flying you're solid again.
+- **43 more vehicles in Spawn vehicle**, 326 in all, each with its picture: the P-996 LAZER, the Valkyrie, the Police Maverick, the APC, the '85 Emperor and others. Every one was spawned in the game. Thanks to the players who asked for the LAZER and sent their list.
+- **A spawned vehicle looks for a free place.** It always went 5.8 m in front of you, into whatever was there. If a wall, another vehicle or someone is in the way, it now goes to one side or behind you, never to the other side of a wall, and a long one goes further off, so it doesn't land on top of you. Bushes and hedges don't count. It was also moved a second time once you sat in it, another 5.8 m on; now it stays where it was put.
+- **Letting go of a grenade isn't a shot.** Explosive ammo, Fire ammo, Teleport gun and the guns of Sandbox acted at the moment you threw it, where you were looking.
+- **One shot, one effect**, also with weapons that take a moment to fire.
+- **What acts where you shoot reaches 1,000 m**; it was 400.
+- **Settings, Menu sounds** turns off the little sounds of the menu. The game's own sound stays as it is. A player asked for it.
+
 ## ViceX 2.2.2
 
 - **A welcome screen** when you start playing: the keys that open the menu, the links to our Discord and to GitHub, where a star helps others find ViceX, and where both are in the menu. The game gets a little darker behind it. It shows once each time you start the game, for ten seconds you are looking at the game: it waits while another window is in front. Opening the menu puts it away. Settings, **Welcome screen** shows it only for new versions or never. It takes the place of the "ViceX is ready" notice of the first start.

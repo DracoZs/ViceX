@@ -1,10 +1,11 @@
 """Packs a picture of every vehicle into one file for vicex\\ (src/gta6/PicturePack.h reads it).
 
-    python tools/dev/vehicle-pictures.py <folder of .webp> <vehicles.txt> <out: vehicle-pictures.bin> [--sheet <out.png>]
+    python tools/dev/vehicle-pictures.py <folder of .webp> <vehicles.txt> <out: vehicle-pictures.bin> [--sheet <out.png>] [--keep <packed.bin>]
 
 The pictures are rage.tools' (github.com/ragetools/rage.tools, img/gta6/vehicles, MIT licence), one a
 vehicle, named by its model, on a clear background. Each is cropped, put in the middle of a dark
 studio-like 16:9 background the size ViceX's own pictures have, and kept as a JPEG. Needs Pillow.
+--keep takes the pictures the folder doesn't have from a file packed before, as they are.
 Run it only when the list of vehicles or the pictures change; the packed file goes in release-data.
 
 The file, little endian: "VXPICS01", how many (u32), 0 (u32), then for each, sorted by key:
@@ -47,9 +48,23 @@ def picture(source, back):
     return whole.convert("RGB")
 
 
+def unpack(path):
+    """The JPEGs of a file packed before, by key."""
+    data = path.read_bytes()
+    if data[:8] != b"VXPICS01":
+        raise ValueError(f"{path} isn't a packed file")
+    count = struct.unpack_from("<I", data, 8)[0]
+    entries = (struct.unpack_from("<QII", data, 16 + 16 * i) for i in range(count))
+    return {key: data[at:at + size] for key, at, size in entries}
+
+
 def main():
     args = sys.argv[1:]
-    sheet = None
+    sheet, kept = None, {}
+    if "--keep" in args:
+        at = args.index("--keep")
+        kept = unpack(Path(args[at + 1]))
+        del args[at:at + 2]
     if "--sheet" in args:
         at = args.index("--sheet")
         sheet = args[at + 1]
@@ -62,7 +77,11 @@ def main():
         key, name = line.split()[:2]
         source = folder / f"{name.lower()}.webp"
         if not source.exists():
-            missing.append(name)
+            if int(key, 16) in kept:
+                packed.append((int(key, 16), kept[int(key, 16)]))
+                shown.append(Image.open(io.BytesIO(kept[int(key, 16)])))
+            else:
+                missing.append(name)
             continue
         image, data = picture(source, back), io.BytesIO()
         image.save(data, "JPEG", quality=QUALITY, optimize=True)

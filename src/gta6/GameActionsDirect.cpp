@@ -16,6 +16,8 @@
 #include <limits>
 
 #include "gta6/GameActions.h"
+
+#include "gta6/ClearSpot.h"
 #include "gta6/Relationship.h"
 
 namespace vicex::gta6 {
@@ -1314,7 +1316,7 @@ void GameActions::StepDirect(unsigned long long frame) {
 // So Give all weapons fills only the places still free, one weapon of the
 // right kind each (GET_WEAPONTYPE_GROUP), and never takes one away.
 void GameActions::PickWeapons() {
-    constexpr std::uint64_t kWeaponGroup = 0xAE6600DA1235EB35;   // GET_WEAPONTYPE_GROUP(weapon)
+    constexpr std::uint64_t kWeaponGroup = native::kGetWeaponGroup;
     constexpr std::uint64_t kIsCarrying = 0x2BD74AAD0D65E791;    // IS_PED_CARRYING_WEAPON(ped, weapon)
     weaponsPicked_ = true;
     weaponsCarried_ = 0;
@@ -2281,33 +2283,124 @@ void GameActions::DoSetStat(std::uint32_t base, std::uint32_t perm, std::uint32_
     }
 }
 
+// Where the new vehicle goes, and which way it faces: ClearSpot.h's first free
+// place, or in front of the player when none is. A few straight lines, once
+// for each vehicle.
+bool GameActions::ChooseSpot(const std::uint64_t* car, Refs& refs) {
+    const auto offset = [&](float x, float y, float out[3]) {
+        const std::uint64_t args[4] = {refs.me[0], refs.me[1], PackXy(x, y), Bits(0.0f)};
+        std::uint64_t to[4] = {};
+        if (!Native(native::kGetOffsetInWorldCoords, args, 4, to)) return false;
+        out[0] = FloatOf(to[0]);
+        out[1] = FloatOf(to[0], 1);
+        out[2] = FloatOf(to[1]);
+        return std::all_of(out, out + 3, [](float v) { return std::isfinite(v) && std::fabs(v) <= 100000.0f; });
+    };
+    float me[3], ahead[3];
+    std::uint64_t heading[4] = {};
+    if (!offset(0.0f, 0.0f, me) || !offset(0.0f, 1.0f, ahead) || !Native(native::kGetEntityHeading, refs.me, 2, heading)) return false;
+    float fx = ahead[0] - me[0], fy = ahead[1] - me[1];
+    const float flat = std::sqrt(fx * fx + fy * fy);
+    if (!(flat > 0.05f)) return false;
+    fx /= flat;
+    fy /= flat;
+    // Vector3s the game writes: three floats together, or one every 8 bytes.
+    alignas(16) float least[8] = {}, most[8] = {};
+    const std::uint64_t ask[3] = {spawning_.key, reinterpret_cast<std::uint64_t>(least), reinterpret_cast<std::uint64_t>(most)};
+    spot::Size size;
+    if (HasNative(native::kGetModelDimensions) && Native(native::kGetModelDimensions, ask, 3, nullptr)) {
+        const int y = least[1] != 0.0f || most[1] != 0.0f ? 1 : 2;
+        size = spot::Sane(most[0] - least[0], most[y] - least[y]);
+    }
+    const auto world = [&](spot::Place p, float out[2]) {
+        out[0] = me[0] + fx * p.ahead + fy * p.right;
+        out[1] = me[1] + fy * p.ahead - fx * p.right;
+    };
+    // The ground there; the player's own height when the game doesn't say.
+    const auto ground = [&](const float at[2], float& z) {
+        alignas(16) std::uint64_t height[2] = {}, normal[4] = {};
+        const std::uint64_t probe[4] = {PackXy(at[0], at[1]), Bits(me[2] + 3.0f), reinterpret_cast<std::uint64_t>(height),
+                                        reinterpret_cast<std::uint64_t>(normal)};
+        std::uint64_t hit[4] = {};
+        if (!Native(native::kGetGroundZAndNormal, probe, 4, hit) || (hit[0] & 0xFF) == 0) return false;
+        z = FloatOf(height[0]);
+        return std::isfinite(z) && std::fabs(z - me[2]) < 25.0f;
+    };
+    // What stops a car: the map and buildings (1), vehicles (2), people (4, 8), objects (16) and glass (64). Bushes
+    // and hedges (256) don't, nor does water. Each told apart in LarpMoreBetter 0.8.1.
+    constexpr std::uint64_t kSolid = 1 | 2 | 4 | 8 | 16 | 64;
+    constexpr float kFeet = 1.0f, kDoor = 0.95f;  // a person's middle over the ground, and the height looked at
+    float from = 0.0f;
+    // Whether the first solid thing along a line is none of `mine`.
+    const auto stopped = [&](spot::Place a, float az, spot::Place b, float bz, const std::uint64_t* past,
+                             std::initializer_list<const std::uint64_t*> mine) {
+        float p[2], q[2];
+        world(a, p);
+        world(b, q);
+        const std::uint64_t probe[8] = {PackXy(p[0], p[1]), Bits(az), PackXy(q[0], q[1]), Bits(bz), kSolid, past[0], past[1], 7};
+        std::uint64_t handle[4] = {};
+        if (!Native(native::kStartShapeTestNow, probe, 8, handle)) return false;
+        alignas(16) std::uint64_t hitFlag[4] = {}, end[4] = {}, normal[4] = {}, entity[4] = {};
+        const std::uint64_t result[6] = {handle[0], reinterpret_cast<std::uint64_t>(hitFlag), reinterpret_cast<std::uint64_t>(end),
+                                         reinterpret_cast<std::uint64_t>(normal), reinterpret_cast<std::uint64_t>(entity), 0};
+        if (!Native(native::kGetShapeTestResult, result, 6, nullptr) || (hitFlag[0] & 0xFF) == 0) return false;
+        return entity[0] == 0 || std::none_of(mine.begin(), mine.end(), [&](const std::uint64_t* own) {
+                   return entity[0] == own[0] && entity[1] == own[1];
+               });
+    };
+    bool way = true;  // the next line is the way there
+    const auto clear = [&](spot::Place a, spot::Place b) {
+        if (!way) return !stopped(a, from + kDoor, b, from + kDoor, car, {});
+        way = false;
+        // The first half metre too: with your face to a wall, the rest of the line starts on its other side.
+        const float mid = me[2] - kFeet + kDoor;
+        return !stopped({}, mid, a, mid, refs.me, {car, refs.car}) && !stopped(a, mid, b, from + kDoor, car, {refs.me, refs.car});
+    };
+    CarRef(refs);
+    int picked = -1, tight = -1;
+    if (HasNative(native::kStartShapeTestNow) && HasNative(native::kGetShapeTestResult)) {
+        for (int i = 0; i < spot::kPlaces && picked < 0; ++i) {
+            float at[2], z = 0.0f;
+            world(spot::Candidate(i, size), at);
+            const bool found = ground(at, z);
+            const float feet = me[2] - kFeet;
+            // Never moved over an edge or up a wall to find room.
+            const bool level = found && std::fabs(z - feet) < 2.5f;
+            if (i > 0 && !level) continue;
+            from = level ? z : feet;
+            way = true;
+            const spot::Room room = spot::Look(i, size, clear);
+            if (room == spot::Room::Free) picked = i;
+            if (room == spot::Room::Tight && tight < 0) tight = i;
+        }
+        // Rather against something than on the other side of a wall.
+        if (picked < 0) Note("Spawn: no free place around the player, so it went to the best one", tight);
+        else if (picked > 0) Note("Spawn: something is in the way in front, so it went to free place", picked);
+        if (picked < 0) picked = tight;
+    }
+    float at[2], z = 0.0f;
+    world(spot::Candidate(std::max(picked, 0), size), at);
+    if (!ground(at, z)) z = me[2];
+    spawning_.at[0] = at[0];
+    spawning_.at[1] = at[1];
+    spawning_.at[2] = z + 0.6f;
+    spawning_.heading = heading[0] & 0xFFFFFFFFu;
+    spawning_.placed = true;
+    return true;
+}
+
 void GameActions::SettleSpawned(const std::uint64_t* car, bool inFront) {
     // The game's spawn cheat puts a vehicle 2 m up in the air and its physics
-    // may stay asleep there. It goes 5.8 m in front of the player (unless
-    // the player is already in it), on the ground below, facing the player's
-    // way, woken up and nudged down so it lands at once.
+    // may stay asleep there. It goes in front of the player (unless the player
+    // is already in it), on the ground below, facing the player's way, woken
+    // up and nudged down so it lands at once. The place is chosen once: by the
+    // second time the player may be sitting in it.
     Refs refs;
     if (!PlayerRef(refs)) return;
-    if (inFront) {
-        const std::uint64_t args[4] = {refs.me[0], refs.me[1], PackXy(0.0f, 5.8f), Bits(0.0f)};
-        std::uint64_t to[4] = {};
-        if (Native(native::kGetOffsetInWorldCoords, args, 4, to)) {
-            float z = FloatOf(to[1]);
-            alignas(16) std::uint64_t ground[2] = {}, normal[4] = {};
-            const std::uint64_t probe[4] = {to[0], Bits(z + 3.0f), reinterpret_cast<std::uint64_t>(ground),
-                                            reinterpret_cast<std::uint64_t>(normal)};
-            std::uint64_t hit[4] = {};
-            if (Native(native::kGetGroundZAndNormal, probe, 4, hit) && (hit[0] & 0xFF) != 0) {
-                const float g = FloatOf(ground[0]);
-                if (std::isfinite(g) && std::fabs(g - z) < 25.0f) z = g;
-            }
-            Place(car, to[0], Bits(z + 0.6f), false);
-            std::uint64_t heading[4] = {};
-            if (Native(native::kGetEntityHeading, refs.me, 2, heading)) {
-                const std::uint64_t turn[3] = {car[0], car[1], heading[0] & 0xFFFFFFFFu};
-                Native(native::kSetEntityHeading, turn, 3, nullptr);
-            }
-        }
+    if (inFront && (spawning_.placed || ChooseSpot(car, refs))) {
+        Place(car, PackXy(spawning_.at[0], spawning_.at[1]), Bits(spawning_.at[2]), false);
+        const std::uint64_t turn[3] = {car[0], car[1], spawning_.heading};
+        Native(native::kSetEntityHeading, turn, 3, nullptr);
     }
     const std::uint64_t onGround[5] = {car[0], car[1], 0, 0, 0};
     Native(native::kSetVehicleOnGroundProperly, onGround, 5, nullptr);

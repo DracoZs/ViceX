@@ -1729,6 +1729,7 @@ void GameActions::CallSpawn(std::uint64_t model, bool inside) {
     // Found over the next seconds, once the game has made it.
     spawning_.key = model;
     spawning_.settle = 0;
+    spawning_.placed = false;
     spawning_.inside = inside;
     spawning_.next = frames_.load() + 5;
     spawning_.until = frames_.load() + 600;
@@ -1991,6 +1992,13 @@ void GameActions::StepLanding() {
     Note("Explosive landing: blasts", 1 + ring);
 }
 
+// Through people, vehicles and walls, or solid again.
+void GameActions::Ghost(const std::uint64_t* entity, bool through) {
+    if (!HasNative(nat::kSetEntityCollision)) return;
+    const std::uint64_t args[5] = {entity[0], entity[1], through ? 0u : 1u, 0, 0};
+    Native(nat::kSetEntityCollision, args, 5, nullptr);
+}
+
 void GameActions::StepFly(unsigned long long frame) {
     const unsigned long long now = GetTickCount64();
     if (now - flyAt_.load() >= 750) {
@@ -1999,6 +2007,7 @@ void GameActions::StepFly(unsigned long long frame) {
         flying_.on = false;
         const std::uint64_t unfreeze[3] = {flying_.entity[0], flying_.entity[1], 0};
         Native(native::kFreezeEntityPosition, unfreeze, 3, nullptr);
+        Ghost(flying_.entity, false);
         if (!trip_.on) trip_.safeUntil = frame + 300;
         return;
     }
@@ -2025,10 +2034,16 @@ void GameActions::StepFly(unsigned long long frame) {
         trip_.safeUntil = ~0ull;
         flying_.on = true;
         flying_.tick = now;
+        flying_.nextGhost = frame;
         return;
     }
     const float dt = std::min(static_cast<float>(now - flying_.tick) / 1000.0f, 0.1f);
     flying_.tick = now;
+    if (frame >= flying_.nextGhost) {
+        // Again now and then: turning No collision off, or a scene, sets it back.
+        flying_.nextGhost = frame + 30;
+        Ghost(flying_.entity, true);
+    }
     if (cam_.on) return;  // the keys move Free camera
     const std::uint32_t input = flyInput_.load();
     const auto unpack = [input](int shift) { return static_cast<std::int8_t>((input >> shift) & 0xFF) / 100.0f; };
@@ -4000,7 +4015,7 @@ bool GameActions::AimPoint(Refs& refs, float hit[3]) {
     if (!Sane(from)) return false;
     float dir[3];
     angle::Direction(AsFloat(rot[0]), AsFloat(rot[1]), dir);
-    constexpr float kReach = 400.0f;
+    constexpr float kReach = 1000.0f;
     const float to[3] = {from[0] + dir[0] * kReach, from[1] + dir[1] * kReach, from[2] + dir[2] * kReach};
     // Everything (-1), the player left out, 7 as the game's scripts pass.
     const std::uint64_t probe[8] = {PackXy(from[0], from[1]), FloatBits(from[2]), PackXy(to[0], to[1]), FloatBits(to[2]),
@@ -4023,6 +4038,16 @@ bool GameActions::AimPoint(Refs& refs, float hit[3]) {
     return false;
 }
 
+bool GameActions::ThrowsIt(const std::uint64_t* me) {
+    if (!HasNative(native::kGetCurrentPedWeapon) || !HasNative(native::kGetWeaponGroup)) return false;
+    static const std::uint32_t kThrown = Joaat("GROUP_THROWN");
+    alignas(16) std::uint64_t weapon[2] = {};
+    const std::uint64_t ask[5] = {me[0], me[1], reinterpret_cast<std::uint64_t>(weapon), 0, 1};
+    if (!Native(native::kGetCurrentPedWeapon, ask, 5, nullptr) || weapon[0] == 0) return false;
+    std::uint64_t group[4] = {};
+    return Native(native::kGetWeaponGroup, weapon, 1, group) && static_cast<std::uint32_t>(group[0]) == kThrown;
+}
+
 void GameActions::StepShots(unsigned long long frame) {
     const bool explode = Recent(shotAt_[kShotExplode]), fire = Recent(shotAt_[kShotFire]),
                teleport = Recent(shotAt_[kShotTeleport]);
@@ -4036,7 +4061,8 @@ void GameActions::StepShots(unsigned long long frame) {
     std::uint64_t shooting[4] = {};
     const bool byNative = Native(native::kIsPedShooting, refs.me, 2, shooting) && (shooting[0] & 0xFF) != 0;
     const bool byTiming = ShotByTiming();
-    if (!byNative && !byTiming) return;
+    if (!byTiming && (!byNative || shotClock_.Tells())) return;
+    if (ThrowsIt(refs.me)) return;
     if (aim && frame >= nextAim_) {
         nextAim_ = frame + 3;
         AimAssist(refs);

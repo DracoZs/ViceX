@@ -21,6 +21,7 @@
 #include "gta6/Challenges.h"
 #include "gta6/SavedLists.h"
 #include "gta6/SceneFile.h"
+#include "gta6/ClearSpot.h"
 #include "gta6/ShotClock.h"
 #include "gta6/GameActions.h"
 #include "gta6/HostJump.h"
@@ -262,12 +263,70 @@ void Shots() {
     constexpr std::uintptr_t kFists = 0x2637536d0, kPistol = 0x26375d720;
     Check(!clock.Fired(kFists, 0) && !clock.Fired(kFists, 0), "nothing fired with bare hands");
     Check(!clock.Fired(kPistol, 0), "drawing a weapon isn't a shot");
+    Check(!clock.Tells(), "until its time moves, IS_PED_SHOOTING is asked too");
     Check(clock.Fired(kPistol, 0x993f), "the first shot counts");
+    Check(clock.Tells(), "from then on only its time counts: one shot, one effect");
     Check(!clock.Fired(kPistol, 0x993f), "and only once");
     Check(clock.Fired(kPistol, 0x9c82), "the second shot counts");
     Check(!clock.Fired(kFists, 0) && !clock.Fired(kPistol, 0x9c82), "drawing one fired before isn't a shot");
+    Check(!clock.Tells(), "another weapon shows for itself whether its time moves");
     clock.Forget();
     Check(!clock.Fired(kPistol, 0xa000), "nor is the first reading after losing sight of it");
+}
+
+// Where a spawned vehicle goes: walls and cars here are boxes, and a line is
+// clear when none of its points, 10 cm apart, is in one.
+void ClearSpots() {
+    namespace spot = vicex::gta6::spot;
+    struct Box {
+        float left, right, back, front;
+    };
+    std::vector<Box> boxes;
+    const spot::Size car = spot::Sane(1.9f, 4.7f);
+    int tight = -1;
+    const auto pick = [&](const spot::Size& size) {
+        tight = -1;
+        for (int i = 0; i < spot::kPlaces; ++i) {
+            const spot::Room room = spot::Look(i, size, [&](spot::Place a, spot::Place b) {
+                    for (int s = 0; s <= 200; ++s) {
+                        const float t = static_cast<float>(s) / 200.0f, x = a.right + (b.right - a.right) * t, y = a.ahead + (b.ahead - a.ahead) * t;
+                        for (const Box& box : boxes) {
+                            if (x > box.left && x < box.right && y > box.back && y < box.front) return false;
+                        }
+                    }
+                    return true;
+                });
+            if (room == spot::Room::Free) return i;
+            if (room == spot::Room::Tight && tight < 0) tight = i;
+        }
+        return -1;
+    };
+    Check(pick(car) == 0 && spot::Candidate(0, car).ahead == 5.8f, "an open street: where cars have always gone");
+    boxes = {{-1.0f, 1.0f, 4.0f, 8.0f}};
+    Check(pick(car) == 1, "a car parked there: next to it");
+    boxes = {{-50.0f, 50.0f, 3.0f, 3.3f}};
+    const int wall = pick(car);
+    Check(wall == 3, "a wall right in front: beside you, not behind the wall");
+    boxes = {{-50.0f, 50.0f, 3.0f, 3.3f}, {1.6f, 1.9f, -50.0f, 50.0f}, {-1.9f, -1.6f, -50.0f, 50.0f}};
+    Check(pick(car) == 5, "walls on three sides: behind you");
+    boxes.push_back({-50.0f, 50.0f, -3.0f, -2.7f});
+    Check(pick(car) == -1 && tight == -1, "a small room: none is free, and a wall is on the way to each");
+    boxes = {{-50.0f, 50.0f, 0.6f, 0.8f}, {-50.0f, 50.0f, -8.0f, -7.6f}, {-9.0f, 9.0f, -3.0f, -2.6f}, {4.0f, 4.4f, -50.0f, 50.0f}, {-4.4f, -4.0f, -50.0f, 50.0f}};
+    boxes.push_back({2.4f, 2.8f, 1.0f, 1.4f});
+    boxes.push_back({-2.8f, -2.4f, -1.6f, -1.2f});
+    Check(pick(car) == -1 && tight == 3, "nowhere is free: against something beside you rather than behind the wall in front");
+    boxes = {{-50.0f, 50.0f, 0.6f, 0.8f}, {1.2f, 3.6f, -0.4f, 0.1f}, {-3.6f, -1.2f, -0.4f, 0.1f}, {-1.0f, 1.0f, -8.0f, -4.0f}};
+    Check(pick(car) >= 6, "a wall in front, something at both sides and a car behind: behind it to one side");
+    boxes = {{2.2f, 3.0f, 5.0f, 6.0f}};
+    Check(pick(car) == 0, "a lamp post beside it isn't in the way");
+    for (const spot::Size& size : {car, spot::Sane(16.3f, 19.8f), spot::Sane(0.6f, 1.8f), spot::Sane(3.3f, 13.2f)}) {
+        for (int i = 0; i < spot::kPlaces; ++i) {
+            const spot::Place p = spot::Candidate(i, size);
+            Check(std::fabs(p.right) - size.width * 0.5f > 0.9f || std::fabs(p.ahead) - size.length * 0.5f > 0.9f, "never on top of the player, whatever its size");
+        }
+    }
+    const spot::Size odd = spot::Sane(NAN, -3.0f);
+    Check(odd.width == 2.0f && odd.length == 4.8f, "a size the game can't tell: an ordinary car's");
 }
 
 void Aim() {
@@ -1560,6 +1619,7 @@ int main() {
     StatMapWalk();
     Aim();
     Shots();
+    ClearSpots();
     WardrobeKinds();
     ItemKinds();
     SavedLists();

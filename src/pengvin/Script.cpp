@@ -782,6 +782,7 @@ void Script::StepFly() {
         if (!fly_.on) return;
         // Let go: falls from there, unhurt for a while.
         Call(native::kFreezeEntityPosition, {fly_.who.a, fly_.who.b, 0});
+        Call(nat::kSetEntityCollision, {fly_.who.a, fly_.who.b, 1, 0, 0});
         fly_.on = false;
         KeepSafe(10000.0);
         return;
@@ -792,7 +793,10 @@ void Script::StepFly() {
         if (!Call(native::kGetEntityCoords, {who.a, who.b, 0}, &at)) return;
         const Vec3 from{AsFloat(at[0]), AsFloat(at[0], 1), AsFloat(at[1])};
         if (!Finite(from.x, from.y, from.z)) return;
-        if (fly_.on) Call(native::kFreezeEntityPosition, {fly_.who.a, fly_.who.b, 0});
+        if (fly_.on) {
+            Call(native::kFreezeEntityPosition, {fly_.who.a, fly_.who.b, 0});
+            Call(nat::kSetEntityCollision, {fly_.who.a, fly_.who.b, 1, 0, 0});
+        }
         fly_ = {true, who, from, now_};
         Call(native::kFreezeEntityPosition, {who.a, who.b, 1});
         OnMe(native::kSetEntityInvincible, 1);
@@ -800,6 +804,11 @@ void Script::StepFly() {
     }
     const float dt = std::clamp(static_cast<float>(now_ - fly_.last) / 1000.0f, 0.0f, 0.1f);
     fly_.last = now_;
+    if (now_ >= fly_.nextGhost) {
+        // Through people, vehicles and walls: again now and then, as No collision's end sets it back.
+        fly_.nextGhost = now_ + 500.0;
+        Call(nat::kSetEntityCollision, {who.a, who.b, 0, 0, 0});
+    }
     const float forward = flyForward_, right = flyRight_, up = flyUp_;
     if (trip_.on || (forward == 0.0f && right == 0.0f && up == 0.0f)) return;
     Cells rot;

@@ -296,7 +296,9 @@ brand::Rgba RainbowColor(double nowMs) {
 }  // namespace
 
 Trainer::Trainer(IGame& game) : game_(game) {
-    menu_.sound = [this](UiSound sound) { game_.UiSound(sound); };
+    menu_.sound = [this](UiSound sound) {
+        if (menuSounds_) game_.UiSound(sound);
+    };
     menu_.trace = [this](const std::string& what) { game_.Trace("Menu: " + what); };
     menu_.note = [this](const std::string& key, bool on) { return game_.OptionNote(key, on); };
     catalog_ = game_.VehicleCatalog();
@@ -680,6 +682,7 @@ void Trainer::RegisterSettings() {
         {"menu.chase_colors", &chaseWhenWanted_, true},
         {"menu.animated_logo", &animatedLogo_, true},
         {"menu.reduce_motion", &reduceMotion_, false},
+        {"menu.sounds", &menuSounds_, true},
         {"hologram.scanlines", &holoScanlines_, true},
         {"hologram.light_sweep", &holoSweep_, true},
         {"hologram.color_split", &holoColorSplit_, true},
@@ -1767,6 +1770,7 @@ void Trainer::BuildSettings(int page, int hologram, int profiles) {
     menu_.AddChoice(page, "Menu style", {"Obsidian", "Hologram", "Aurora", "Sidebar"}, &menuStyleIndex_);
     menu_.AddToggle(page, "Animated logo", &animatedLogo_);
     menu_.AddToggle(page, "Reduce motion", &reduceMotion_);
+    if (game_.HasUiSounds()) menu_.AddToggle(page, "Menu sounds", &menuSounds_);
     menu_.AddChoice(page, "Welcome screen", {"Every start", "New versions", "Off"}, &welcomeIndex_);
     menu_.AddChoice(page, "Open menu key", kOpenKeys, &openKeyIndex_,
                     [this](int) { Notify("The menu now opens with " + OpenKeyName()); });
@@ -2028,6 +2032,7 @@ void Trainer::AddHelp() {
         {"Settings/Menu style", "Sidebar lists the sections beside their options. Aurora and Obsidian are one list, Hologram is glass"},
         {"Settings/Animated logo", "A light traces the X in the menu's header once each time the menu opens"},
         {"Settings/Reduce motion", "Nothing on the menu moves by itself: no slides, sweep, flicker or flashing police colors"},
+        {"Settings/Menu sounds", "The little sounds of moving, choosing and going back in the menu. The game's own sound stays as it is"},
         {"Settings/Open menu key", "Keyboard key that opens ViceX"},
         {"Settings/Gamepad open", "Gamepad buttons that open ViceX. On PlayStation: R1 + right, L1 + R1 or L3 + R3 (both sticks pressed in). Off leaves the gamepad to the game"},
         {"Settings/Favorite shortcuts", "Run your first nine favorites without the menu, in the order they're listed"},

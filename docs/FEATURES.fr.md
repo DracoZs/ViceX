@@ -1,4 +1,4 @@
-# Fonctions de ViceX (2.2.2)
+# Fonctions de ViceX (2.2.3)
 
 Toutes les options du menu de ViceX, page par page, avec leur ligne d'aide. Généré à partir du menu par `tools/dev/vicex-features.cpp` : ne pas modifier à la main. Les options vérifiées sur chaque hôte sont dans [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -596,6 +596,7 @@ Toutes les options du menu de ViceX, page par page, avec leur ligne d'aide. Gén
 - **Couleurs de poursuite si recherché** (activable): Le menu clignote rouge et bleu pendant les poursuites
 - **Logo animé** (activable): Une lumière parcourt le X du logo une fois à chaque ouverture du menu
 - **Réduire les animations** (activable): Rien ne bouge tout seul dans le menu : pas de glissements, de balayage, de scintillement ni de couleurs de police clignotantes
+- **Sons du menu** (activable): Les petits sons quand vous vous déplacez, choisissez ou revenez en arrière dans le menu. Le son du jeu ne change pas
 - **Écran de bienvenue** (choix): L'accueil au démarrage du jeu : une fois par nouvelle version, à chaque fois ou jamais
 - **Raccourcis des favoris** (choix): Lance vos neuf premiers favoris sans le menu, dans l'ordre de la liste
 - **Touches directes** (choix): Les touches données aux options : K sur une option lui en donne une. Sélectionner retire celle affichée

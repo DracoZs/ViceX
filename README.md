@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>A free story mode trainer for GTA VI on PC.</b><br>
-  441 options, 12 languages, no telemetry. Press <kbd>F4</kbd> and play by your own rules.
+  442 options, 12 languages, no telemetry. Press <kbd>F4</kbd> and play by your own rules.
 </p>
 
 <p align="center">

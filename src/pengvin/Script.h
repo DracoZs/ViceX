@@ -249,6 +249,7 @@ private:
         Ref who;
         Vec3 at;
         double last = 0.0;
+        double nextGhost = 0.0;
     } fly_;
     std::vector<Push> pushes_;
     int pushTicks_ = 0;

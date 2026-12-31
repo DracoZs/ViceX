@@ -1,4 +1,4 @@
-# Funciones de ViceX (2.2.2)
+# Funciones de ViceX (2.2.3)
 
 Todas las opciones del menú de ViceX, página a página, con su línea de ayuda. Generado a partir del menú por `tools/dev/vicex-features.cpp`: no lo edites a mano. Qué opciones están verificadas en cada host está en [docs/v2/08-compatibility.md](v2/08-compatibility.md).
 
@@ -596,6 +596,7 @@ Todas las opciones del menú de ViceX, página a página, con su línea de ayuda
 - **Colores de persecución con búsqueda** (activable): El menú parpadea en rojo y azul mientras la policía te persigue
 - **Logo animado** (activable): Una luz recorre la X de la cabecera una vez cada vez que abres el menú
 - **Reducir movimiento** (activable): Nada del menú se mueve solo: sin deslizamientos, barrido, parpadeo ni colores de policía destellando
+- **Sonidos del menú** (activable): Los sonidos al moverte, elegir y volver en el menú. El sonido del juego se queda como está
 - **Pantalla de bienvenida** (selección): La bienvenida al empezar el juego: una vez con cada versión nueva, siempre o nunca
 - **Atajos de favoritos** (selección): Ejecuta tus nueve primeros favoritos sin el menú, en el orden de la lista
 - **Teclas directas** (selección): Las teclas que diste a opciones: K sobre una opción le da una. Seleccionar quita la que se ve

@@ -118,6 +118,7 @@ public:
     void ReduceMotion(bool on) override { reduceMotion_ = on; }
     void BlockGameInputThisFrame() override;
     void UiSound(vicex::UiSound sound) override { PlayUiSound(sound); }
+    bool HasUiSounds() const override { return true; }
     void Trace(const std::string& what) override;
     void HideHudThisFrame() override {}
 

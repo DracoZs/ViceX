@@ -1275,11 +1275,15 @@ private:
     void StepLoading();
     void ModelWork();  // in a script thread
     void CallSpawn(std::uint64_t model, bool inside);
+    bool ChooseSpot(const std::uint64_t* car, Refs& refs);
     void SettleSpawned(const std::uint64_t* car, bool inFront);
     // Shots: whether the weapon in hand just fired (the time of its last shot moved),
     // where the camera looks at a person or vehicle, and an explosion of the
     // game's own code (ADD_EXPLOSION's when that's missing).
     bool ShotByTiming();
+    // Whether what's in hand is thrown (a grenade): letting go of it isn't a shot.
+    bool ThrowsIt(const std::uint64_t* me);
+    void Ghost(const std::uint64_t* entity, bool through);
     bool AimedAtEntity(float hit[3]);
     bool Explode(const float at[3], int type);
     bool Recent(const std::atomic<unsigned long long>& at) const { return GetTickCount64() - at.load() < 750; }
@@ -1395,6 +1399,9 @@ private:
         int settle = 0;  // found and theirs: the tries left to put it in place (FinishSpawned)
         unsigned long long next = 0, until = 0;
         std::uint64_t were[2] = {};  // the vehicle you were in when it was asked: not the new one
+        bool placed = false;         // where it goes is chosen (ChooseSpot)
+        float at[3] = {};
+        std::uint64_t heading = 0;
     } spawning_;
     struct Loading {
         std::uint64_t model = 0;  // 0: nothing
@@ -1439,6 +1446,7 @@ private:
         std::uint64_t entity[2] = {};
         float at[3] = {};
         unsigned long long tick = 0;
+        unsigned long long nextGhost = 0;  // the update it's told again to go through things
     } flying_;
     // The native running now, and its lock as it was before the call.
     struct Flight {
